@@ -129,6 +129,7 @@ node tools/install-to-profile.mjs
 
 * 任务完成或等待输入时，手机收到提醒；
 * 触发远程重启后，下一条推送（或在微信里发一句话）会带上新生成的公网地址。
+另外还有「微信 ClawBot」渠道，在面板里点「扫码绑定微信」扫码即可，不用填 key。
 
 ---
 
@@ -140,6 +141,7 @@ node tools/install-to-profile.mjs
 * **架构细则**：形态、桥的宿主内生命周期、目录与关键常量见 [`docs/SPEC-ARCHITECTURE.md`](docs/SPEC-ARCHITECTURE.md)；
 * **网络端口**：默认监听 `0.0.0.0:43127`（占用自动顺延至 `43128`，可用 `DSH_MOBILE_PORT` 显式指定）；
 * **外网访问**：内置出站型 Cloudflare Quick Tunnel，无需公网 IP 与端口映射。
+* **固定域名**：也可以在桌面「固定域名」面板配 Cloudflare Named Tunnel（填隧道 Token），地址不再每次启动变化。
 
 > **版本与变更账**：逐版的对外变化（修复 / 契约变更 / 已知边界）见 [`CHANGELOG.md`](CHANGELOG.md)，最新一节对应当前 `package.json` 的 `version`；逐笔施工账在 `git log` 与 flow change 卡里。本仓从 `0.2.0` 起维护这份变更账。
 
