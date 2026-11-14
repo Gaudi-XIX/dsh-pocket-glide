@@ -22,7 +22,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { apply, notReadyBody, describeListenFailure } from '../lib/index.js'
+import { apply, notReadyBody, describeListenFailure, __pocketTestState } from '../lib/index.js'
 import { defaultDshHome } from '../lib/constants.js'
 
 const indexSrc = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
@@ -53,6 +53,8 @@ function fakeContainer(options = {}) {
   const lines = []
   const provided = []
   const routes = []
+  /** @type {Array<(hostCtx: any) => void>} */
+  const injectCallbacks = []
   const hostCtx = {
     logger: {
       info: (message) => lines.push(`info ${message}`),
@@ -92,10 +94,35 @@ function fakeContainer(options = {}) {
   const ctx = {
     logger: hostCtx.logger,
     inject(_deps, callback) {
+      injectCallbacks.push(callback)
       callback(hostCtx)
     },
   }
-  return { ctx, hostCtx, lines, provided, routes }
+  return {
+    ctx,
+    hostCtx,
+    lines,
+    provided,
+    routes,
+    /**
+     * Replay one cordis epoch reload: dispose the effect the old epoch left
+     * behind, then run the inject callback again — the order `_unload()` →
+     * `_reload()` uses. The teardown is deferred one macrotask so a reload can
+     * cancel it; give that decision a turn before the caller asserts.
+     */
+    async reload() {
+      const old = hostCtx.disposers.splice(0)
+      for (const teardown of old) {
+        try {
+          await teardown?.()
+        } catch {
+          /* the disposer is best effort in a test */
+        }
+      }
+      for (const callback of injectCallbacks) callback(hostCtx)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    },
+  }
 }
 
 test('M1: the composition root registers no pocket service', () => {
@@ -118,6 +145,10 @@ async function dispose(container) {
       /* the disposer is best effort in a test */
     }
   }
+  // The bridge stop is deferred one macrotask so an epoch reload can cancel it;
+  // a real teardown has no successor, so wait for it to land. The holder clears
+  // `bridge` only after stop() and the file-log health read have both returned.
+  await waitFor(() => __pocketTestState(container.ctx)?.bridge === undefined)
 }
 
 test('M1: a successful start produces zero error lines', async () => {
@@ -368,6 +399,60 @@ test('RC-1: the dispose path reports the file-log counters once they are abnorma
     const degraded = container.lines.filter((line) => line.includes('pocket file log degraded'))
     assert.equal(degraded.length, 1, `exactly one summary line: ${container.lines.join(' | ')}`)
     assert.match(degraded[0], /writeFailures=[1-9]/, 'the failing counter is named')
+  } finally {
+    await dispose(container)
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('J3: the fix introduces no switch or fixed tunnel domain', () => {
+  // Design D3: the decoupling must hold unconditionally. A flag would let the
+  // old "restart the tunnel on every epoch bump" behaviour back in, and a pinned
+  // domain would contradict the quick-tunnel contract in lib/tunnel.js. This is
+  // the test-side twin of the acceptance grep, kept here so a future edit that
+  // adds one fails in CI rather than in a hand-run command.
+  assert.doesNotMatch(
+    indexSrc,
+    /decouple.*(flag|switch|toggle)|fixed.*domain|DSH_POCKET_.*(RELOAD|DECOUPLE)/i
+  )
+})
+
+test('J1: an epoch reload keeps one ready line, live routes and the same tunnel', async () => {
+  // The defect: a `connection`/`webServer` re-provide (or a config commit) bumped
+  // the inject fiber's `_revision`, disposed the lifecycle effect, and the bridge
+  // — cloudflared, tunnel, routes — died with it. A fresh quick tunnel means a
+  // new `*.trycloudflare.com` hostname and a phone that has to re-pair. After the
+  // fix the bridge belongs to the composition root: an epoch reload must be a
+  // no-op for it.
+  const root = mkdtempSync(join(tmpdir(), 'pocket-index-reload-'))
+  const savedDshHome = process.env.DSH_HOME
+  const container = fakeContainer()
+  try {
+    process.env.DSH_HOME = root
+    apply(container.ctx, { locale: 'zh', port: 0 })
+    await waitFor(() => container.lines.some((line) => line.includes('Pocket bridge ready')))
+    const before = __pocketTestState(container.ctx)?.bridge
+    assert.ok(before, 'the bridge must be up before the reload')
+    const tunnelBefore = before.tunnelInstance
+
+    await container.reload()
+
+    assert.equal(
+      container.lines.filter((line) => line.includes('Pocket bridge ready')).length,
+      1,
+      `an epoch reload must not start the bridge again: ${container.lines.join(' | ')}`
+    )
+    assert.ok(container.routes.length > 0, 'the pairing routes were registered')
+    assert.equal(
+      container.routes.every((route) => !route.disposed),
+      true,
+      'the host routes survive an epoch reload'
+    )
+    const after = __pocketTestState(container.ctx)?.bridge
+    assert.equal(after, before, 'the same bridge instance survives an epoch reload')
+    assert.equal(after?.tunnelInstance, tunnelBefore, 'the tunnel instance did not change')
   } finally {
     await dispose(container)
     if (savedDshHome === undefined) delete process.env.DSH_HOME
