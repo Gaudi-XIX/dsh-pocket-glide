@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs'
 import { LanMobileBridge } from '../lib/bridge.js'
 
 const bridgeSource = readFileSync(new URL('../lib/bridge.js', import.meta.url), 'utf8')
-const STALE_MAX_MS = 120000
+const STALE_MAX_MS = 60000
 
 function makeBridge({ calls = [], value = null } = {}) {
   const bridge = Object.create(LanMobileBridge.prototype)
