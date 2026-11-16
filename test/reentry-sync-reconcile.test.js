@@ -118,7 +118,7 @@ function swFns(log) {
     Response,
     { open: async () => ({ put: async (k) => { log.puts.push(String(k)) }, match: async () => undefined }) },
     fetchImpl, URL, () => 0,
-    (t) => typeof t === 'string' && t.indexOf('"ws":') !== -1 && t.indexOf('"sess":{"items":[{"') !== -1,
+    (t) => typeof t === 'string' && t.includes('"ws":') && t.includes('"sess":{"items":[{"'),
     65536, 10000, 'pocket-v3', '/__shell__',
   )
 }
