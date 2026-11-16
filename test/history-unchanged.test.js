@@ -1,0 +1,189 @@
+// S2-2: history answers stop carrying event bytes once the session's own stream
+// already painted them. The signal is the collector's frame seq (a PEEK, so the
+// phone's own poller is untouched), compared against our last-answer water mark.
+// What must stay true:
+//   1. the first healthy poll pays one full answer and records a baseline;
+//   2. a second poll with no new frame answers {unchanged:true} with NO events;
+//   3. a new frame makes the next poll pay full again;
+//   4. a beforeSeq pull-older NEVER answers unchanged (it is a different cursor);
+//   5. a missing / down / failed / replaced collector fails open to the full page;
+//   6. an unchanged answer still carries throughSeq + hasMore;
+//   7. the page consumes value.unchanged on the applyHistory chain, not as an
+//      empty page that would blank what the stream already painted.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { LanMobileBridge } from '../lib/bridge.js'
+
+const bridgeSource = readFileSync(new URL('../lib/bridge.js', import.meta.url), 'utf8')
+const pagesSource = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
+
+function userRecord(text, time) {
+  return { seq: 1, event: { type: 'user/message', time, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text }] }, stream: 'x', header: 'h', meta: 'm' } } }
+}
+
+// A minimal stand-in for createSessionEventCollector: poll() is a PEEK that
+// returns the CURRENT frame seq regardless of what cursor it was handed.
+function makeCollector({ generation = 'gen-1', connected = true, failure = null, seq = 0 } = {}) {
+  return {
+    generation,
+    state: () => ({ connected, failure }),
+    poll: () => ({ events: [], latestSeq: seq, overflow: false }),
+    touch: () => {},
+    idleMs: () => 0,
+    stop: () => {},
+  }
+}
+
+function makeHistoryBridge({ collector = null, hasMore = false } = {}) {
+  const bridge = Object.create(LanMobileBridge.prototype)
+  bridge.logs = []
+  bridge.log = () => {}
+  bridge.locale = () => 'zh'
+  bridge.now = () => Date.now()
+  bridge.noteSavings = () => {}
+  bridge.cachedSettings = async () => ({ ok: true, value: {} })
+  // These three record-keeping methods touch internal buckets; stub them so the
+  // test exercises the answer wiring, not the telemetry serialization.
+  bridge.noteRecordSavings = () => {}
+  bridge.noteSessionFilePaths = () => {}
+  bridge.noteHistoryAttempt = () => {}
+  const notes = []
+  bridge.noteHistoryAnswer = (events, unchanged) => { notes.push({ events, unchanged }) }
+  const pageCalls = []
+  bridge._pageCalls = pageCalls
+  bridge.invokeHarness = async (endpoint, args) => {
+    assert.equal(endpoint, 'session/page')
+    pageCalls.push(args.request)
+    return { ok: true, value: { records: [userRecord('hello', Date.now())], hasMore } }
+  }
+  bridge.cachedSessionList = async () => ({
+    ok: true,
+    value: { items: [{ sessionId: 's1', updatedAt: 1, projections: { asOfSeq: 42 } }] },
+  })
+  bridge.sessionEventCollectors = new Map()
+  if (collector) bridge.sessionEventCollectors.set('s1', collector)
+  return { bridge, notes, pageCalls }
+}
+
+const read = (bridge, extra = {}) => bridge.readSessionHistory({ sessionId: 's1', maxMessages: 30, ...extra })
+
+test('first healthy poll pays one full answer and records the collector baseline', async () => {
+  const collector = makeCollector({ seq: 0 })
+  const { bridge, notes, pageCalls } = makeHistoryBridge({ collector })
+  const result = await read(bridge)
+  assert.equal(result.ok, true)
+  assert.ok(Array.isArray(result.value.events), 'the full answer still carries events')
+  assert.equal(result.value.throughSeq, 42, 'the explicit Host cursor is on the answer')
+  assert.equal(notes.length, 1)
+  assert.equal(notes[0].unchanged, false)
+  assert.deepEqual(bridge._historyUnchangedSeq.get('s1'), { generation: 'gen-1', seq: 0 })
+  assert.equal(pageCalls.length, 1, 'the Host page is still fetched — we only drop answer bytes')
+})
+
+test('a second poll with no new frame answers unchanged with no events', async () => {
+  const collector = makeCollector({ seq: 0 })
+  const { bridge, notes } = makeHistoryBridge({ collector })
+  await read(bridge) // baseline
+  const result = await read(bridge)
+  assert.equal(result.ok, true)
+  assert.equal(result.value.unchanged, true)
+  assert.equal(result.value.events, undefined, 'the unchanged answer omits events entirely')
+  assert.equal(result.value.throughSeq, 42)
+  assert.equal(result.value.hasMore, false)
+  assert.equal(notes[1].unchanged, true)
+  assert.deepEqual(notes[1].events, [], 'noteHistoryAnswer sees an empty event list')
+})
+
+test('a new frame makes the next poll pay full again and moves the water mark', async () => {
+  let seq = 0
+  const collector = makeCollector()
+  collector.poll = () => ({ events: [], latestSeq: seq, overflow: false })
+  const { bridge, notes } = makeHistoryBridge({ collector })
+  await read(bridge) // baseline at seq 0
+  seq = 1
+  const result = await read(bridge)
+  assert.equal(result.value.unchanged, undefined, 'a changed stream is not marked unchanged')
+  assert.ok(Array.isArray(result.value.events))
+  assert.equal(notes[1].unchanged, false)
+  assert.equal(bridge._historyUnchangedSeq.get('s1').seq, 1)
+})
+
+test('a beforeSeq pull-older never answers unchanged', async () => {
+  const collector = makeCollector({ seq: 0 })
+  const { bridge } = makeHistoryBridge({ collector })
+  await read(bridge) // baseline; a following no-frame poll WOULD be unchanged
+  const result = await read(bridge, { beforeSeq: 10 })
+  assert.equal(result.value.unchanged, undefined, 'beforeSeq is a different cursor; it always gets the full page')
+  assert.ok(Array.isArray(result.value.events))
+})
+
+test('a missing collector fails open to the full page', async () => {
+  const { bridge } = makeHistoryBridge({ collector: null })
+  const result = await read(bridge)
+  assert.equal(result.value.unchanged, undefined)
+  assert.ok(Array.isArray(result.value.events))
+  assert.equal(bridge._historyUnchangedSeq.get('s1'), undefined, 'no collector leaves no water mark')
+})
+
+test('a down or failed follow fails open on every poll', async () => {
+  for (const opts of [{ connected: false }, { failure: 'boom' }]) {
+    const { bridge } = makeHistoryBridge({ collector: makeCollector({ ...opts, seq: 0 }) })
+    await read(bridge)
+    const result = await read(bridge)
+    assert.equal(result.value.unchanged, undefined, JSON.stringify(opts))
+    assert.equal(bridge._historyUnchangedSeq.get('s1'), undefined, 'a degraded follow clears the water mark')
+  }
+})
+
+test('a replaced collector (new generation) fails open even at the same seq', async () => {
+  const first = makeCollector({ generation: 'g1', seq: 5 })
+  const { bridge } = makeHistoryBridge({ collector: first })
+  await read(bridge) // baseline 5 / g1
+  bridge.sessionEventCollectors.set('s1', makeCollector({ generation: 'g2', seq: 5 }))
+  const result = await read(bridge)
+  assert.equal(result.value.unchanged, undefined, 'seq numbers are not shared across collector generations')
+  assert.deepEqual(bridge._historyUnchangedSeq.get('s1'), { generation: 'g2', seq: 5 })
+})
+
+test('an unreadable seq fails open', async () => {
+  const collector = makeCollector({ seq: 0 })
+  collector.poll = () => ({ events: [], latestSeq: undefined, overflow: false })
+  const { bridge } = makeHistoryBridge({ collector })
+  const result = await read(bridge)
+  assert.equal(result.value.unchanged, undefined)
+  assert.ok(Array.isArray(result.value.events))
+})
+
+test('an unchanged answer still carries hasMore when the page has more', async () => {
+  const collector = makeCollector({ seq: 0 })
+  const { bridge } = makeHistoryBridge({ collector, hasMore: true })
+  await read(bridge)
+  const result = await read(bridge)
+  assert.equal(result.value.unchanged, true)
+  assert.equal(result.value.hasMore, true, 'hasMore survives the short-circuit')
+  assert.equal(result.value.throughSeq, 42)
+})
+
+test('bridge builds the unchanged answer in-band and keeps both noteHistoryAnswer call sites', () => {
+  assert.ok(bridgeSource.includes('this.noteHistoryAnswer([], true)'),
+    'the unchanged branch must record an empty answer')
+  assert.ok(bridgeSource.includes('this.noteHistoryAnswer(events, false)'),
+    'the full-answer call site must remain')
+  const unchanged = bridgeSource.indexOf('unchanged: true')
+  assert.ok(unchanged >= 0, 'the unchanged answer branch is gone')
+  const throughSeq = bridgeSource.indexOf('throughSeq,', unchanged)
+  const hasMore = bridgeSource.indexOf('hasMore: value.hasMore === true', unchanged)
+  assert.ok(throughSeq > unchanged && hasMore > unchanged,
+    'the unchanged answer still carries throughSeq and hasMore')
+  assert.ok(bridgeSource.includes('historyUnchangedWitness(sessionId, beforeSeq)'),
+    'the fail-open decision is wired into the answer path')
+})
+
+test('the page consumes value.unchanged on the applyHistory chain', () => {
+  const at = pagesSource.indexOf('value.unchanged')
+  assert.ok(at >= 0, 'the page has no unchanged consumption branch')
+  const applyAt = pagesSource.indexOf('applyHistory(value,pending,initial)', at)
+  assert.ok(applyAt > at && applyAt - at < 200,
+    'the unchanged branch sits immediately before applyHistory, not on a different path')
+})
