@@ -46,7 +46,10 @@ const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}
 
 test('R1 AC1 new path: the re-entry arm reconciles once, between first frame and startListPoll', () => {
   assert.equal(count(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')"), 1, 'guard present exactly once')
-  assert.equal(count(bootBranch, 'void fillListFromServer()'), 1, 'exactly one list reconciliation in this trip')
+  // Anchor followed to the marked form by change 2026-11-18-bugfix-pocket-glide-reentry-reconcile-freshness
+  // T2: this call now carries {reentry:true} so the bridge can force a real catalogue read.
+  // invariant (exactly one reconciliation per trip) unchanged; assertion is stronger (marker checked).
+  assert.equal(count(bootBranch, 'void fillListFromServer({reentry:true})'), 1, 'exactly one list reconciliation in this trip, carrying the reentry marker')
   assert.equal(count(bootBranch, 'bootListPartial=false;'), 1, 'the gate that would issue a 2nd list read is suppressed')
   assert.equal(count(bootBranch, "rpc('session.list'"), 0, 'no direct rpc in the arm (synonym variant)')
   assert.equal(count(bootBranch, 'listPing'), 0, 'no listPing-style direct call (synonym variant)')
@@ -102,9 +105,9 @@ test('R1 AC3 a new session is unread and drives the red-dot flag', () => {
 test('R1 AC4 LIST_POLL_MS stays 60000 and the re-entry does not wait for it', () => {
   assert.equal(count(js, 'const SESSION_CACHE_MAX=4,LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the 60s beat is intact (no high-frequency downgrade)')
   assert.equal(has(extractFunction(js, 'startListPoll'), 'LIST_POLL_MS'), true, 'startListPoll still schedules on LIST_POLL_MS')
-  const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'void fillListFromServer()')
+  const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'void fillListFromServer({reentry:true})')
   assert.equal(count(guard, 'setTimeout'), 0, 'the reconciliation is not deferred to a timer')
-  assert.equal(count(bootBranch, 'void fillListFromServer()'), 1, 'this trip completes the reconciliation once, without the poll beat')
+  assert.equal(count(bootBranch, 'void fillListFromServer({reentry:true})'), 1, 'this trip completes the reconciliation once, carrying the reentry marker, without the poll beat')
 })
 
 // --- R1 AC5 / the service worker (assert.rejects, never assert.throws) ---
@@ -160,7 +163,7 @@ test('R1 AC5 zero-round-trip cached answer is intact', () => {
 test('R1 AC6 old path unchanged, no switch introduced', () => {
   assert.equal(has(bootBranch, '}else{await loadListData()}'), true, 'cold start still takes loadListData()')
   assert.equal(count(js, 'if(bootListPartial&&boot!==handoffBoot)void fillListFromServer();'), 1, 'the original partial-boot gate is intact')
-  const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'void fillListFromServer()')
+  const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'void fillListFromServer({reentry:true})')
   assert.equal(count(guard, 'sessionStorage.getItem'), 0, 'no new config switch read in the re-entry arm')
   assert.equal(count(guard, 'localStorage.getItem'), 0, 'no new localStorage switch in the re-entry arm')
   assert.equal(has(src, "window.__POCKET_BOOT_STATE__==='shell'"), true, 'the guard reuses the bridge-produced boot state, not a new flag')
