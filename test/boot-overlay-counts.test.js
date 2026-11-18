@@ -81,7 +81,7 @@ function fakeRows() {
 // bots+rooms=botSessions 一并钉进夹具：第 0 行只读 botSessions 单键，卡片不自己加。
 const SUMMARY = { ready: true, workspaces: 4, sessions: 4, messages: 3, bots: 2, botSessions: 3, rooms: 1 }
 
-function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, bootPayload = { stageSummary: SUMMARY } } = {}) {
+function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY } } = {}) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -118,6 +118,9 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, bootPa
     setItem: (key, value) => store.set(key, String(value)),
     removeItem: (key) => store.delete(key),
   }
+  // 判据 1／AC2：引导页在 location.replace('/') 之前写一次 pocketBootedAt，那是张单次票
+  // ——落地页读到即删。harness 用它模拟「刚从引导页过来」那一趟。
+  if (ticket) store.set('pocketBootedAt', String(ticket))
   // 「这一趟画出来的样子」：真页面先 renderWorkspaces() 再读 DOM，替身把画出来的行数做成
   // harness 的入参，读的那一刻是多少就是多少。
   const painted = { cards, rows }
@@ -136,7 +139,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, bootPa
     return new Promise(() => {})
   }
 
-  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,BOOT_OVERLAY_MAX_MS}`
+  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,BOOT_OVERLAY_MAX_MS,setLegs:(p)=>{reentryLegs=p}}`
   const make = new Function(
     '$',
     'setTimeout',
@@ -171,6 +174,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, bootPa
   return {
     ...api,
     rows: slots,
+    store,
     overlay,
     tick,
     rpcCalls,
@@ -327,10 +331,12 @@ test('反方向：DOM 画的与摘要不一致时，卡上只认摘要', () => {
 //             第一行中心 elementFromPoint 命中 DIV.switch-overlay、inRow=false
 //             ⇒「能滑、点不进去」；
 //   t=9.94 s  遮罩才收，命中才变成行内元素 STRONG。
-// 三条闸各管一段：M5 收卡不等网络往返、M6 遮罩不吃点击、M7 到点必须收（fail-closed）。
+// 三条闸各管一段：M5 非重进那趟收卡不等网络往返、M6 遮罩不吃点击、M7 到点必须收（fail-closed）。
+// 重进那趟要等「列表读 + 尾巴腿」两腿落地（R3），但那两腿是并发发起的，仍由 M7 的上界兜底，
+// 所以「永不永久停在遮罩上」这条判据不因本卡而放松。
 // ---------------------------------------------------------------------------
 
-test('M5 列表画完即收遮罩：不等任何网络往返', async () => {
+test('M5 非重进那趟列表画完即收遮罩：不等任何网络往返', async () => {
   const h = harness({ bootPayload: { stageSummary: SUMMARY } })
   try {
     assert.equal(h.overlay.hidden, false, '露过卡才有「收卡」这回事')
@@ -361,6 +367,97 @@ test('M7 遮罩有硬上界：到点必须收起，绝不永久停在「正在�
     assert.equal(h.overlay.hidden, true, '到点必须收起，让页面自己的失败态与重试浮出来')
     assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, 'fail-closed 不写「已就绪」')
     assert.equal(h.ovState[4], -1, '第 5 格仍留白，不补写任何占位读数')
+  } finally {
+    h.stop()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 判据 1／2（卡 2026-11-18-feature-pocket-reentry-overlay-merge-wait）：
+// 重进那趟的露卡门与收卡门
+//
+// 壳形态（关闭后外面点链接进来）没有尾巴包 ⇒ `stageSummary.messages` 恒为 null
+// （lib/bridge.js 的 `if (!withTails) fitShellBudget` 分支无条件覆盖）。旧门要求
+// `typeof messages === 'number'`，于是重进这趟 ovSummary 恒 null、卡根本不露。现在
+// messages 不进这道门，第四格由 reentryTails 那条腿用真条数回填；回填不到就留白。
+// ---------------------------------------------------------------------------
+
+test('R1 引导页那张票只消费一次：带票那趟不露卡，票当场作废，下一趟照露', () => {
+  const withTicket = harness({ ticket: '1794965153066' })
+  try {
+    assert.equal(withTicket.overlay.hidden, true, '刚从引导页过来那一趟不许再露第二张卡')
+    assert.equal(withTicket.store.has('pocketBootedAt'), false, '票读到即删：残留会把之后每次外部进入都永久压住')
+    assert.equal(withTicket.ovState.indexOf(-1), 0, '没露卡就不写任何一格读数')
+  } finally {
+    withTicket.stop()
+  }
+  const external = harness()
+  try {
+    assert.equal(external.overlay.hidden, false, '外部进入／刷新（没有票）每一趟都露卡')
+    assert.equal(external.ovState[0], 3, '露卡那一帧第 0 格就是真值')
+  } finally {
+    external.stop()
+  }
+})
+
+test('R2 壳形态 messages 为 null 也露卡：第四格留白，不写 0 假数，fail-closed 收卡', async () => {
+  const h = harness({ bootPayload: { stageSummary: { ...SUMMARY, messages: null } } })
+  try {
+    assert.equal(h.overlay.hidden, false, 'messages 不在露卡门里：壳形态恒 null，卡仍要露')
+    assert.equal(h.ovState[3], -1, '第四格不拿 null 当 0')
+    assert.equal(h.rows[3].cell.textContent, '', '第四行留白——读到 0 与根本没读到必须能分辨')
+    h.bootMark()
+    await h.ovSettle()
+    assert.equal(h.ovState[4], -1, '有格没真值就不写「已就绪」')
+    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, 'fail-closed 不写末行')
+    assert.equal(h.overlay.hidden, true, '缺一格也照样收卡，不把页面堵在这张卡上')
+  } finally {
+    h.stop()
+  }
+})
+
+test('R3 重进那趟收卡等两腿：两腿都落地才收卡，不等齐不收', async () => {
+  const h = harness()
+  try {
+    let releaseTails = null
+    const tailsLeg = new Promise((r) => {
+      releaseTails = r
+    })
+    const listRead = new Promise((r) => setTimeout(r, 150))
+    h.setLegs(Promise.all([listRead, tailsLeg]))
+    h.bootMark()
+    let settled = false
+    const pending = h.ovSettle().then(() => {
+      settled = true
+    })
+    await new Promise((r) => setTimeout(r, 300))
+    assert.equal(settled, false, '尾巴腿还没落地就不许收卡')
+    releaseTails()
+    await pending
+    assert.equal(settled, true, '两腿都落地之后才收卡')
+  } finally {
+    h.stop()
+  }
+})
+
+test('R4 腿失败不挂死：ovSettle 照样 resolve，遮罩最终收掉', async () => {
+  const h = harness()
+  try {
+    let failLeg = null
+    const leg = new Promise((_, reject) => {
+      failLeg = reject
+    })
+    h.setLegs(leg)
+    h.bootMark()
+    let settled = false
+    const pending = h.ovSettle().then(() => {
+      settled = true
+    })
+    failLeg(new Error('leg down'))
+    await pending
+    assert.equal(settled, true, '腿 reject 不许把收卡流程挂死')
+    h.tick(600)
+    assert.equal(h.overlay.hidden, true, '末行停留走完遮罩要收掉')
   } finally {
     h.stop()
   }

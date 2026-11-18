@@ -1169,7 +1169,12 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //             （M5 删掉 ovSettle 里那趟 await requestVisibleTails 与 filled 判据，−94）；
 //    −179 js：剪掉 M5 之后没有调用点的 visibleTailsFilled 谓词（判据 §4b/M5 把它变成死字节）。
 //             该谓词的语义断言原样留在 test/boot-ready-visible-rows.test.js 的沙箱内。
-const ASSET_BUDGET_BYTES = 309_000
+// 2026-11-18 重进并发腿（change 2026-11-18-feature-pocket-reentry-overlay-merge-wait）：
+// 主页脚本新增 reentryTails + 内联 bootPreloadIds（含移进 IIFE 后的缩进），zh 实测 304_640 B、
+// en 304_534 B，原档 309_000 只剩 4_360 B 余量（低于 8_000 硬底）⇒ 有意上调到 313_000
+// （余量回到 8_360 / 8_466 B）。
+// 下一批改动前必须先瘦身，不许再直接抬这一行。
+const ASSET_BUDGET_BYTES = 313_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 const ASSET_MIN_HEADROOM_BYTES = 8_000

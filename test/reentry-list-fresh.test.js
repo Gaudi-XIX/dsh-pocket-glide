@@ -132,10 +132,12 @@ test('T3-5 only the shell re-entry calling site carries reentry:true', () => {
   assert.equal(count(pageSource, 'fillListFromServer('), 3, 'one definition plus two call sites')
   assert.equal(count(pageSource, 'opts&&opts.reentry===true'), 1, 'the guard lives in fillListFromServer only')
   assert.equal(count(pageSource, 'reentry:true'), 1, 'the marker literal appears exactly once in the page')
-  assert.equal(count(pageSource, 'void fillListFromServer({reentry:true})'), 1, 'one marked call')
+  // 2026-11-18 重进并发腿把这一句从 void fire-and-forget 改成与尾巴腿同一同步点发射的
+  // Promise.all，标记与调用点都不变（本卡判据 2：两腿必须并发发起）。
+  assert.equal(count(pageSource, 'fillListFromServer({reentry:true})'), 1, 'one marked call')
   assert.equal(count(pageSource, 'void fillListFromServer();'), 1, 'the partial-boot top-up call stays unmarked')
   const shell = slice(pageSource, "if(window.__POCKET_BOOT_STATE__==='shell')", 'try{')
-  assert.ok(shell.includes('void fillListFromServer({reentry:true})'), 'the marked call sits inside the shell arm')
+  assert.ok(shell.includes('fillListFromServer({reentry:true})'), 'the marked call sits inside the shell arm')
 })
 
 // --- T3-6 tails:false 键缺失契约 --------------------------------------------
