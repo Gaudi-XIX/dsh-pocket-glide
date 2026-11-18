@@ -216,13 +216,16 @@ test('the new panel i18n keys exist in both locales side by side', () => {
 // ---------------------------------------------------------------------------
 
 test('both connection pages warm the shell the moment they load', () => {
-  const pin = renderPairingPinPage('zh', null)
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
-  for (const [name, html] of [['pairing', pin], ['reconnect', reconnect]]) {
-    assert.match(html, /const shellReady=\(async\(\)=>/, `${name} starts the shell download at page level`)
-    assert.ok(!html.includes('const prefetch='), `${name} no longer defers the warm-up into the handoff`)
-    assert.match(html, /Promise\.all\(\[shellReady/, `${name} waits on that page-level warm-up, not a second copy`)
-  }
+  assert.match(reconnect, /const shellReady=\(async\(\)=>/, 'reconnect starts the shell download at page level')
+  assert.ok(!reconnect.includes('const prefetch='), 'reconnect no longer defers the warm-up into the handoff')
+  assert.match(reconnect, /Promise\.all\(\[shellReady/, 'reconnect waits on that page-level warm-up, not a second copy')
+  // R1：配对页也在页载即启温（匿名 IIFE，不赋名、不被等），但已被明确为「跳转前置不得 await」。
+  const pin = renderPairingPinPage('zh', null)
+  assert.match(pin, /\(async\(\)=>\{if\(!SHELL_ASSETS\)return;/, 'pairing still starts the shell download at page load')
+  assert.equal(pin.includes('const shellReady='), false, 'pairing keeps the warm-up anonymous and unawaited (R1)')
+  assert.equal(pin.includes('Promise.all([shellReady'), false, 'pairing never waits on the warm-up before navigating (R1)')
+  assert.ok(!pin.includes('const prefetch='), 'pairing no longer defers the warm-up into the handoff')
 })
 
 // 2026-10-29 卡二 §2 A9（保留项守卫）：过渡卡改成按数据推进之后，删掉了 70ms 节拍与
@@ -230,41 +233,49 @@ test('both connection pages warm the shell the moment they load', () => {
 // 顺手改掉：① 壳预热被 12s 界住（挂死的 WebView 里 rAF 会停，没有这条就永远停在第四行）；
 // ② 界住之后仍然报一次「打不开」，不是静默继续；③ reconnect 页失败后给出重试按钮。
 test('a stalled shell warm-up is bounded and still reports a failed open', () => {
-  const pages = [
-    ['pairing', renderPairingPinPage('zh', null)],
-    ['reconnect', renderMobileReconnectPage('zh', 'tunnel')],
-  ]
-  for (const [name, html] of pages) {
-    assert.match(
-      html,
-      /new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/,
-      `${name} bounds the shell warm-up with a 12s race (a parked WebView must not hang the ladder forever)`
-    )
-    assert.match(
-      html,
-      /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
-      `${name} still reports a failed open when the app never comes up`
-    )
-  }
-  const reconnect = pages[1][1]
+  // reconnect 仍等壳预热，所以仍必须被 12s 界住（挂死的 WebView 里 rAF 会停）。
+  const reconnect = renderMobileReconnectPage('zh', 'tunnel')
+  assert.match(
+    reconnect,
+    /new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/,
+    'reconnect bounds the shell warm-up with a 12s race (a parked WebView must not hang the ladder forever)'
+  )
+  assert.match(
+    reconnect,
+    /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
+    'reconnect still reports a failed open when the app never comes up'
+  )
+  // R1：配对页不再等壳预热（匿名 IIFE，无 await），就没有「永远停在第四行」可守，
+  // 12s race 随等待一起删；「打不开」的 4000 看门狗保留。
+  const pin = renderPairingPinPage('zh', null)
+  assert.equal(/new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/.test(pin), false,
+    'pairing has no warm-up race to bound (R1: nothing awaits the warm-up)')
+  assert.match(
+    pin,
+    /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
+    'pairing still reports a failed open via the 4000 watchdog'
+  )
   assert.match(reconnect, /again\.id='stageRetry'/, 'reconnect keeps its retry button after a failed stage run')
   assert.match(reconnect, /catch\(e\)\{diag\('stage3',e\)\}/, 'reconnect keeps swallowing the row-4 warm-up failure instead of failing the page')
 })
 
 test('the handoff reads go out in one batch; neither guide page walks a ladder', () => {
-  const pin = renderPairingPinPage('zh', null)
+  // reconnect 仍保留四腿、一次性落定；R1 后配对页删掉四腿预载，验完 PIN 直接跳转。
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
-  // workspace + session list + boot are independent; the four reads are still
-  // built up front and settled as one batch. The row-by-row ladder is gone.
+  assert.match(reconnect, /const reads=\[\s*withRetry\(\(\)=>rpc\('workspace\.list'\)\)/, 'reconnect builds all reads up front')
+  assert.match(reconnect, /reads\.forEach\(p=>p\.catch\(\(\)=>\{\}\)\)/, 'reconnect disarms the not-yet-awaited legs')
+  assert.match(reconnect, /await Promise\.all\(reads\)/, 'reconnect settles them as one batch')
+  assert.ok(reconnect.includes('markBooted();'), 'reconnect still marks the boot before handing off')
+  const pin = renderPairingPinPage('zh', null)
+  assert.equal(pin.includes('const reads=['), false, 'pairing builds no read batch (R1: no preload before the jump)')
+  assert.equal(pin.includes('await Promise.all(reads)'), false, 'pairing waits on no read batch before navigating (R1)')
+  assert.ok(pin.includes('markBooted();'), 'pairing still marks the boot before handing off')
+  assert.ok(pin.includes("location.replace('/')"), 'pairing still hands off to the landing page (R1)')
   for (const [name, html] of [['pairing', pin], ['reconnect', reconnect]]) {
-    assert.match(html, /const reads=\[\s*withRetry\(\(\)=>rpc\('workspace\.list'\)\)/, `${name} builds all reads up front`)
-    assert.match(html, /reads\.forEach\(p=>p\.catch\(\(\)=>\{\}\)\)/, `${name} disarms the not-yet-awaited legs`)
-    assert.match(html, /await Promise\.all\(reads\)/, `${name} settles them as one batch`)
     assert.equal(html.includes('boot-step'), false, `${name} paints no ladder row`)
     assert.equal(html.includes('STAGE_ROWS'), false, `${name} carries no row table`)
     assert.equal(html.includes('stageRunner(openRow)'), false, `${name} has no row runner`)
     assert.equal(html.includes('gateLadder()'), false, `${name} has no ladder gate call`)
-    assert.ok(html.includes('markBooted();'), `${name} still marks the boot before handing off`)
   }
   const source = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
   assert.equal(source.split('const stageRunner=(setStep)=>{').length - 1, 1, 'the shared runner organ is kept once')

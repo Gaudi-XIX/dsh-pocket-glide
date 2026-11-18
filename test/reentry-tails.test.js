@@ -209,9 +209,12 @@ test('B6 真 0 不算留白：全部批 complete 且 messages 为 0 时写 0', a
   assert.equal(sum, 0, '空会话的真读数就是 0')
 })
 
-test('B7 第四格写回与阶梯刷新：成功写真数，失败写 -1', async () => {
+test('B7 第四格写回：成功写真数，失败写 -1，且不再越权去推阶梯', async () => {
   const okState = [-1, -1, -1, -1, 0]
-  let refreshed = 0
+  // R2/R3 后阶梯按行自推（beat 每拍自己轮 lock(i)），reentryTails 只写 ovState[3]，
+  // 不再需要（也不允许）去调阶梯的 refresh。这里把三个阶梯方法都做成一调就抛，
+  // 任何人再往 reentryTails 里塞 ovLadder.refresh()/settleLast()/halt() 都会直接红。
+  const noLadderCall = () => { throw new Error('reentryTails must not nudge the ladder: the beat loop polls lock(i) itself') }
   const make = (rpcImpl) =>
     new Function(
       'rpc',
@@ -236,14 +239,14 @@ test('B7 第四格写回与阶梯刷新：成功写真数，失败写 -1', async
       10,
       30,
       okState,
-      { refresh: () => (refreshed += 1) },
+      { refresh: noLadderCall, settleLast: noLadderCall, halt: noLadderCall },
       0,
     )
   await make(() => Promise.resolve({ complete: true, messages: 5, tails: {} }))(
     boot()
   )
   assert.equal(okState[3], 5, '全部批完整 ⇒ 第四格写真数')
-  assert.ok(refreshed >= 1, '写完要推动阶梯')
+  // 若 reentryTails 越权去调阶梯，noLadderCall 已在上面抛出，用例直接红：阶梯自推由 beat 负责。
   await assert.rejects(() => make(() => Promise.reject(new Error('x')))(boot()), /x/)
   assert.equal(okState[3], -1, '失败 ⇒ 第四格回到留白（上抛之前先写 -1）')
 })

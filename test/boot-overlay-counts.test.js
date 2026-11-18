@@ -196,28 +196,43 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
   }
 }
 
+// 出货页这张卡 stepMs=200（判据 R3 ≥180ms 下限）：一拍只推一行。旧语义里 seed() 一帧
+// 就把四行写满，现在按行推进，所以推进量按 stepMs 计，不再按 70ms。
+const STEP_MS = 200
 function advance(h, beats = 4) {
-  for (let k = 0; k < beats; k += 1) h.tick(70)
+  for (let k = 0; k < beats; k += 1) h.tick(STEP_MS)
+}
+// 走完全程：前四行逐拍定稿 → ovReady 把「已就绪」交给阶梯 → 末行落地 → 停留 500ms 收卡。
+function runToDone(h) {
+  advance(h, 4)
+  h.ovReady()
+  h.tick(STEP_MS)
+  h.tick(500)
 }
 
 test('L1 第一、二行取本次 boot 摘要的行数，不取 payload 全量长度', () => {
   const h = harness({ cards: 4, rows: 4, payloadWs: 4, payloadRows: 402 })
   try {
     assert.equal(h.overlay.hidden, false, '冷启动这一趟卡必须显形')
-    // 判据 1／3a：露卡那一帧三格就是摘要真值——不 tick、不等 70ms 阶梯。
-    assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群', '第 0 行＝三区画出行数合计（只读 botSessions 单键，bots 2 + rooms 1）')
-    assert.equal(h.rows[1].cell.textContent, '4 个工作区', '露卡那一帧工作区格就是真值（判据 1／3a）')
-    assert.equal(h.rows[2].cell.textContent, '4 个会话', '露卡那一帧会话格就是真值')
-    assert.equal(h.rows[3].cell.textContent, '3 条消息', '露卡那一帧消息格就是真值')
-    assert.equal(h.rows[0].cell._final, true, 'BOT 与群格出生即定稿')
-    assert.equal(h.rows[1].cell._final, true, '工作区格出生即定稿')
-    assert.equal(h.rows[2].cell._final, true, '会话格出生即定稿')
-    assert.equal(h.rows[3].cell._final, true, '消息格出生即定稿')
-    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '出生不写末行')
+    // 判据 R2：露卡那一帧不定稿任何一行——值先进 ovState，写文字的是阶梯一拍一行。
+    for (const slot of h.rows) assert.equal(slot.cell._final, false, '露卡那一帧没有哪一行被定稿')
+    // 判据 3a／1：第 0 行取 botSessions（bots 2 + rooms 1=3），不是 payload 全长。
+    h.tick(STEP_MS)
+    assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群', '第 0 行＝三区画出行数合计（只读 botSessions 单键）')
+    assert.equal(h.rows[0].cell._final, true, '第 0 行第一拍定稿')
+    assert.equal(h.rows[1].cell._final, false, '同一帧不许把第 1 行一起定稿（判据 R2/R3）')
+    h.tick(STEP_MS)
+    assert.equal(h.rows[1].cell.textContent, '4 个工作区', '第 1 行取摘要的工作区数')
+    h.tick(STEP_MS)
+    assert.equal(h.rows[2].cell.textContent, '4 个会话', '第 2 行取摘要的会话数，不是 payload 的 402 行')
+    h.tick(STEP_MS)
+    assert.equal(h.rows[3].cell.textContent, '3 条消息', '第 3 行取摘要的消息数')
     assert.equal(h.ovState[0], 3, '第 0 槽＝boot 摘要的 botSessions（bots 2 + rooms 1）')
     assert.equal(h.ovState[1], 4, '第 1 槽＝boot 摘要的 4 张 .ws-card')
     assert.equal(h.ovState[2], 4, '第 2 槽＝boot 摘要的 4 行 .task-row，不是 payload 的 402 行')
+    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '前四行刚定稿，末行还没写')
     h.ovReady()
+    h.tick(STEP_MS)
     assert.equal(h.rows[4].cell.textContent, '已就绪')
     h.tick(500)
     assert.equal(h.overlay.hidden, true, '末行写「已就绪」并停留之后才收卡')
@@ -226,24 +241,30 @@ test('L1 第一、二行取本次 boot 摘要的行数，不取 payload 全量�
   }
 })
 
-test('L2 出生即真值、末格未就绪前不成值、fail-closed 收卡不补 0', () => {
+test('L2 逐行定稿、末格未就绪前不成值、fail-closed 收卡不补 0', () => {
   const h = harness({ cards: 2, rows: 6 })
   try {
-    // 判据 1／3a：门内有可用摘要 ⇒ 前三格在露卡那一帧就是真值，不需要任何 tick。
+    // 判据 1／3a：门内有可用摘要 ⇒ 露卡；写法按 R2/R3 逐拍走，不在一帧里写满。
     assert.equal(h.overlay.hidden, false, '有可用摘要就露卡')
+    h.tick(STEP_MS)
     assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群')
+    assert.equal(h.rows[1].cell._final, false, '第 1 行还没轮到自己')
+    h.tick(STEP_MS)
     assert.equal(h.rows[1].cell.textContent, '4 个工作区')
+    h.tick(STEP_MS)
     assert.equal(h.rows[2].cell.textContent, '4 个会话')
-    assert.equal(h.rows[3].cell.textContent, '3 条消息')
     assert.equal(h.ovState[4], -1, '第 5 格（就绪文案）未就绪前不写')
     assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '末行不许写「已就绪」')
+    assert.equal(h.rows[3].cell.textContent, '', '第 3 行还没轮到自己，留白（不定稿成空白）')
     // 纵深防御的 fail-closed 路（经过门内写数后公开路径已不可达，靠改写替身状态覆盖）：
-    // 四格里缺一格 ⇒ halt 收卡、不写「已就绪」、已定稿的读数不被补写成占位 0（判据 R15-5）。
+    // 第四格迟迟没有真值 ⇒ halt 收卡、不写「已就绪」、已定稿的读数不被补写成占位 0（判据 R15-5）。
     h.ovState[3] = -1
     h.ovReady()
     assert.equal(h.overlay.hidden, true, '还有行没读到真值 ⇒ halt 并收卡离场')
     assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '末行不许写「已就绪」')
-    assert.equal(h.rows[3].cell.textContent, '3 条消息', '收口时不许改写已定稿的读数，也不补写占位 0')
+    assert.equal(h.rows[3].cell.textContent, '', '缺值的那行保持留白，不写 0')
+    assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群', '收口时不许改写已定稿的读数')
+    assert.equal(h.rows[2].cell.textContent, '4 个会话', '已定稿的读数保持原值')
   } finally {
     h.stop()
   }
@@ -356,8 +377,9 @@ test('M5 非重进那趟列表画完即收遮罩：不等任何网络往返', as
     await h.ovSettle()
     assert.equal(h.rpcCalls.tails, 0, 'ovSettle 不许发起任何 rpc，更不许等它')
     assert.equal(h.ovState[4], '已就绪', '四格都有真值 ⇒ 按摘要定稿「已就绪」')
-    h.tick(500)
-    assert.equal(h.overlay.hidden, true, '末行停留 500ms 后收卡')
+    // 前四行要逐拍定稿（4×200ms）＋末行一拍＋停留 500ms，一起推完再验收卡。
+    h.tick(2000)
+    assert.equal(h.overlay.hidden, true, '前四行定稿、末行停留之后收卡')
     assert.equal(h.rpcCalls.tails, 0, '收卡全程零网络往返')
   } finally {
     h.stop()
@@ -396,19 +418,21 @@ test('M7 没有人为等待上限：列表请求 15 秒还没回，卡既不 hal
 // messages 不进这道门，第四格由 reentryTails 那条腿用真条数回填；回填不到就留白。
 // ---------------------------------------------------------------------------
 
-test('R1 引导页那张票只消费一次：带票那趟不露卡，票当场作废，下一趟照露', () => {
+test('R1 引导页那张票只作残留清理：它不再压住落地卡，带票那趟照样露卡', () => {
+  // 判据 R1：PIN 验证通过就跳落地页，等待搬到落地卡上——票（pocketBootedAt）不再是
+  // 「这次进入要不要露卡」的第二套判据，读到即删，只当残留清理。
   const withTicket = harness({ ticket: '1794965153066' })
   try {
-    assert.equal(withTicket.overlay.hidden, true, '刚从引导页过来那一趟不许再露第二张卡')
-    assert.equal(withTicket.store.has('pocketBootedAt'), false, '票读到即删：残留会把之后每次外部进入都永久压住')
-    assert.equal(withTicket.ovState.indexOf(-1), 0, '没露卡就不写任何一格读数')
+    assert.equal(withTicket.overlay.hidden, false, '带票那趟照样露卡：落地卡自己等真数据')
+    assert.equal(withTicket.store.has('pocketBootedAt'), false, '票读到即删：残留不会积下来')
+    assert.equal(withTicket.ovState.indexOf(-1), 4, '露卡同步块只把四格真值写进 ovState（第 5 格仍空）')
   } finally {
     withTicket.stop()
   }
   const external = harness()
   try {
     assert.equal(external.overlay.hidden, false, '外部进入／刷新（没有票）每一趟都露卡')
-    assert.equal(external.ovState[0], 3, '露卡那一帧第 0 格就是真值')
+    assert.equal(external.ovState[0], 3, '露卡那一帧第 0 格就有值（写文字仍由阶梯逐拍做）')
   } finally {
     external.stop()
   }
@@ -593,16 +617,24 @@ test('单测 4：两个引导页不再画阶梯，主页仍按表画五行', () 
   assert.deepEqual(painted, ROW_LABELS, '主页唯一保留五行阶梯，顺序仍由表决定')
 })
 
-test('单测 4：引导页保留连接与交接，不再有阶梯行', () => {
-  for (const [name, html] of [
-    ['reconnect', renderMobileReconnectPage('zh')],
-    ['pairing', renderPairingPinPage('zh')],
-  ]) {
-    const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
-    assert.ok(script.includes("withRetry(()=>rpc('workspace.list'))"), `${name}: 工作区读取仍在`)
-    assert.ok(script.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), `${name}: boot 载荷仍写盘`)
-    assert.equal(script.split('markBooted();').length - 1, 1, `${name}: 只交接一次`)
-    assert.ok(script.includes("location.replace('/')"), `${name}: 仍回主页`)
-    assert.equal(script.includes('STAGE_ROWS'), false, `${name}: 阶梯行表已删`)
-  }
+test('单测 4：重连页保留连接与交接；PIN 页不再预载数据，只交接（R1）', () => {
+  const script = (html) => [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
+  const reconnect = renderMobileReconnectPage('zh')
+  const recScript = script(reconnect)
+  assert.ok(recScript.includes("withRetry(()=>rpc('workspace.list'))"), 'reconnect: 工作区读取仍在')
+  assert.ok(recScript.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), 'reconnect: boot 载荷仍写盘')
+  assert.equal(recScript.split('markBooted();').length - 1, 1, 'reconnect: 只交接一次')
+  assert.ok(recScript.includes("location.replace('/')"), 'reconnect: 仍回主页')
+  assert.equal(recScript.includes('STAGE_ROWS'), false, 'reconnect: 阶梯行表已删')
+
+  const pin = renderPairingPinPage('zh')
+  const pinScript = script(pin)
+  // 判据 R1：PIN 之后不在本页等数据——四腿预载与 boot 载荷写盘都随跳转前的等待一起删掉，
+  // 等待搬到落地卡上（主页冷启动卡自己逐行等真值）。
+  assert.equal(pinScript.includes('const reads=['), false, 'pairing: 不再有四腿预载')
+  assert.equal(pinScript.includes("sessionStorage.setItem('dsh-pocket-glide-boot'"), false, 'pairing: 不再写 boot 载荷')
+  assert.equal(pinScript.includes('await Promise.all(reads)'), false, 'pairing: 跳转前不再 await 预载')
+  assert.equal(pinScript.split('markBooted();').length - 1, 1, 'pairing: 只交接一次')
+  assert.ok(pinScript.includes("location.replace('/')"), 'pairing: 仍回主页')
+  assert.equal(pinScript.includes('STAGE_ROWS'), false, 'pairing: 阶梯行表已删')
 })

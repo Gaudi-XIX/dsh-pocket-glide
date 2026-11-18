@@ -110,15 +110,21 @@ test('setCount still writes a literal (the text labels: 已连接 / 就绪)', ()
 
 test('both bootstrap pages carry the climbing organs exactly once', () => {
   const count = (s, needle) => s.split(needle).length - 1
-  for (const [name, html] of [
-    ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
-    ['pairing', renderPairingPinPage('zh', null, {})],
+  for (const [name, html, wired] of [
+    ['reconnect', renderMobileReconnectPage('zh', 'lan', {}), true],
+    // 2026-11-18 R1：配对页验完 PIN 就跳转，不再预取四腿、也不再往阶梯上画数，
+    // 所以共享块里的器官照旧各一份，但画数那一步不再接到配对页上。
+    ['pairing', renderPairingPinPage('zh', null, {}), false],
   ]) {
     const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
     assert.equal(count(scripts, 'function countUp('), 1, `${name}: one countUp definition`)
     assert.equal(count(scripts, 'function stepCountEl('), 1, `${name}: one stepCountEl definition`)
     assert.equal(count(scripts, 'function paintStageSums('), 1, `${name}: one place paints the summary onto the ladder`)
-    assert.ok(count(scripts, 'paintStageSums(') >= 2, `${name}: that one place is actually wired into the page`)
+    if (wired) {
+      assert.ok(count(scripts, 'paintStageSums(') >= 2, `${name}: that one place is actually wired into the page`)
+    } else {
+      assert.equal(count(scripts, 'paintStageSums('), 1, `${name}: the painter ships but is never wired (R1: no preload on the PIN page)`)
+    }
     assert.ok(scripts.includes('sum.workspaces') && scripts.includes('sum.sessions') && scripts.includes('sum.messages'), `${name}: all three counted rows come from the summary`)
   }
 })
@@ -218,7 +224,14 @@ test('neither bootstrap page ships a ladder rail, but both still connect and han
     assert.equal(count(scripts, 'gateLadder();'), 0, `${name}: no ladder gate call`)
     assert.equal(scripts.includes('stageRunner(openRow)'), false, `${name}: no row runner`)
     assert.equal(count(scripts, 'countCrawl('), 0, `${name}: no in-flight odometer`)
-    assert.ok(scripts.includes("withRetry(()=>rpc('workspace.list'))"), `${name}: the workspace read still goes out`)
+    if (name === 'reconnect') {
+      assert.ok(scripts.includes("withRetry(()=>rpc('workspace.list'))"), 'reconnect: the workspace read still goes out')
+    } else {
+      // R1: 配对页不再预取四腿——workspace.list 等预载读不再出现，只留验 PIN 与跳转。
+      assert.equal(scripts.includes("withRetry(()=>rpc('workspace.list'))"), false,
+        'pairing: no four-read preload on the PIN page (R1)')
+      assert.ok(scripts.includes('verifyPin('), 'pairing: the PIN is still verified')
+    }
     assert.equal(count(scripts, 'markBooted();'), 1, `${name}: the boot is still recorded once`)
   }
 })

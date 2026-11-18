@@ -51,8 +51,11 @@ test('the two timeout constants stay literally unchanged', () => {
 })
 
 test('the stage landing second rpc path is untouched', () => {
-  // :3992 的 FETCH_TIMEOUT_MS 路径不受影响：按出现次数计数，改前 HEAD 实测 18、改后仍 18（git show HEAD:lib/pages.js 对比）。
-  assert.equal((SOURCE.match(/FETCH_TIMEOUT_MS/g) || []).length, 18, 'FETCH_TIMEOUT_MS occurrences unchanged')
+  // :3992 的 FETCH_TIMEOUT_MS 路径不受影响：按出现次数计数。2026-11-18 R1 起配对页
+  // 不再预取 /api/boot（跳转前不 await 四腿），原配对页那两处预载 fetch 随同移除，
+  // 实测 18 → 15（git diff：-bootFetch 1 处、-ready=Promise.all([shellReady 2 处）；
+  // 共享段的常量、rpc、verifyPin、awaitPairConfirmation 与重连页各腿一字未动。
+  assert.equal((SOURCE.match(/FETCH_TIMEOUT_MS/g) || []).length, 15, 'FETCH_TIMEOUT_MS occurrences reflect the R1 removal')
   assert.ok(
     SOURCE.includes("const rpc=async(method,payload={},quiet)=>{"),
     'the stage-path rpc still exists with its own signature',

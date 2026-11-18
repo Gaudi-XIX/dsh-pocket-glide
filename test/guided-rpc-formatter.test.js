@@ -264,16 +264,18 @@ test('every countUp() call site passes a formatter, never a bare expression', ()
 })
 
 // ---------------------------------------------------------------------------
-// PIN 阶梯第 4 格的真值来源（change
-// 2026-11-04-bugfix-pocket-pin-ladder-messages-and-reentry-hang）
+// 引导页 boot 腿的第 4 格真值来源（change
+// 2026-11-04-bugfix-pocket-pin-ladder-messages-and-reentry-hang；2026-11-18 R1 迁移）
 // ---------------------------------------------------------------------------
 //
-// 首次配对的 PIN 页上，`bootPreloadIds()` 给不出任何 id，`bgTails()` 于是直接交回
+// 2026-11-04：首次配对的 PIN 页上 `bootPreloadIds()` 给不出任何 id，`bgTails()` 直接交回
 // null（lib/pages.js 的 `if(ids.length===0)return null`）——`session.tails` 根本不发，
-// 那一次 boot 里 `stage.messages` 也就没有第二个来源，第 4 格「同步消息数量」永远是空白。
-// 修好的这一格接的是本次 `/api/boot` **自己算出来的** `stageSummary.messages`
-// （桥侧 = countVisibleMessageUnits(tails)，见 lib/bridge.js 的 buildMobileBoot）。
-// 下面执行的是出货脚本里那一条腿的原文，不是复述一遍。
+// 那一次 boot 里 `stage.messages` 没有第二个来源，第 4 格「同步消息数量」永远空白。修法
+// 接的是本次 `/api/boot` **自己算出来的** `stageSummary.messages`（桥侧 =
+// countVisibleMessageUnits(tails)，见 lib/bridge.js 的 buildMobileBoot）。
+// 2026-11-18 R1：PIN 页验完 PIN 就跳转、不再预取 /api/boot，这条 boot 腿只活在**重连页**，
+// 所以它的回归锁也落在重连页上（PIN 页已无此腿，D1/下方用例均跑重连页）。执行的仍是出货
+// 脚本里那一条腿的原文，不是复述一遍。
 
 /** 出货页里那条 boot 腿的原文（`withRetry(async()=>{const bootFetch=...return parsed})`）。 */
 function bootLegSource(script) {
@@ -322,45 +324,45 @@ const bootAnswer = (messages) => ({
   }
 })
 
-test('PIN page: the boot leg paints all four cells from that boot summary — even with no tail packs', async () => {
-  const { api, counts, script } = buildHarness({ html: renderPairingPinPage('zh') })
+test('reconnect page: the boot leg paints all four cells from that boot summary — even with no tail packs', async () => {
+  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
   const { value } = await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(7), bgPack: null })
   assert.deepEqual(
     counts.map((count) => count.textContent),
-    ['', '1 个 BOT 与群', '1 个工作区', '2 个会话', '7 条消息', '准备中'],
+    ['1 个 BOT 与群', '1 个工作区', '2 个会话', '7 条消息', '准备中'],
     'every counted cell takes its number from the /api/boot stageSummary, not from a leg stage'
   )
   assert.equal(value.stageSummary.messages, 7, 'the leg still hands the payload to the caller')
   assert.equal(api.sumsReady(), true, 'one complete summary also satisfies the ready gate')
 })
 
-test('PIN page: a boot that never answers leaves row 4 blank — no 0 seed, no fake', async () => {
-  const { api, counts, script } = buildHarness({ html: renderPairingPinPage('zh') })
+test('reconnect page: a boot that never answers leaves row 4 blank — no 0 seed, no fake', async () => {
+  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
   // 配对完成之前 /api/boot 就是 401；网络失败时更是 null。两种都不许先画一个 0。
   const { value } = await runBootLeg(script, api.paintStageSums, { boot: { ok: false, status: 401, json: async () => ({}) } })
   assert.equal(value, null, 'no payload, nothing to paint')
   assert.deepEqual(
     counts.map((count) => count.textContent),
-    ['', '', '', '', '', '准备中'],
+    ['', '', '', '', '准备中'],
     'the ladder stays exactly as the template painted it'
   )
 })
 
-test('PIN page: row 4 takes its number once — a later summary cannot rewrite it', async () => {
-  const { api, counts, script } = buildHarness({ html: renderPairingPinPage('zh') })
+test('reconnect page: row 4 takes its number once — a later summary cannot rewrite it', async () => {
+  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
   await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(9) })
-  assert.equal(counts[4].textContent, '9 条消息')
+  assert.equal(counts[3].textContent, '9 条消息')
   await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(11) })
-  assert.equal(counts[4].textContent, '9 条消息', 'cell._set: one value per cell, no second rewrite')
+  assert.equal(counts[3].textContent, '9 条消息', 'cell._set: one value per cell, no second rewrite')
 })
 
-test('PIN page: the tail pack still merges into the stored boot, and row 4 keeps the boot number', async () => {
-  const { api, counts, script } = buildHarness({ html: renderPairingPinPage('zh') })
+test('reconnect page: the tail pack still merges into the stored boot, and row 4 keeps the boot number', async () => {
+  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
   const { value, storage } = await runBootLeg(script, api.paintStageSums, {
     boot: bootAnswer(4),
     bgPack: { tails: { s1: { events: [] } }, messages: 40 }
   })
-  assert.equal(counts[4].textContent, '4 条消息', 'row 4 is the boot summary, not the wider tail pack')
+  assert.equal(counts[3].textContent, '4 条消息', 'row 4 is the boot summary, not the wider tail pack')
   assert.equal(value.stageSummary.messages, 4, 'the local tail pack must never overwrite the boot truth we store')
   assert.ok(value.tails.s1, 'the tail pack is still merged into the payload the app document reads')
   const stored = JSON.parse([...storage.values()][0])
@@ -427,15 +429,21 @@ test('PIN page: the real tail leg never paints a counted cell, quiet or not', as
   )
 })
 
-test('PIN page: with the real tail leg in the chain row 4 still keeps the boot number', async () => {
-  const { api, counts, script } = tailLegHarness()
+test('reconnect page: with the real tail leg in the chain row 4 still keeps the boot number', async () => {
+  // R1 后 PIN 页不再有 boot 腿，这条链只在重连页上成立；夹具沿用尾包腿的认领方式。
+  const { api, counts, script } = buildHarness({
+    html: renderMobileReconnectPage('zh', 'tunnel', {}),
+    workspaces: [{ name: 'w1', sessionIds: ['s1', 's2'] }],
+    tailStage: 40,
+    tailMessages: 40
+  })
   await settleStageReads(api)
   const { value, storage } = await runBootLeg(script, api.paintStageSums, {
     boot: bootAnswer(4),
     bgTails: api.bgTails
   })
   assert.equal(
-    counts[4].textContent,
+    counts[3].textContent,
     '4 条消息',
     'the boot number, not the wider tail pack that came back through the real rpc hop'
   )
@@ -459,22 +467,26 @@ test('D1 reconnect page: the same boot leg paints its four cells from stageSumma
 
 test('APPLY: neither guide page paints a ladder, yet both still connect and hand off', () => {
   const count = (s, needle) => s.split(needle).length - 1
-  for (const [name, html] of [
-    ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
-    ['pairing', renderPairingPinPage('zh')],
-  ]) {
-    const script = extractScript(html)
-    assert.equal(html.includes('boot-step'), false, `${name}: no ladder row`)
-    assert.equal(script.includes('STAGE_ROWS'), false, `${name}: no row table`)
-    assert.equal(script.includes('gateLadder();'), false, `${name}: no ladder gate call`)
-    assert.ok(script.includes("withRetry(()=>rpc('workspace.list'))"), `${name}: the workspace read still goes out`)
-    assert.ok(script.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), `${name}: boot payload still stored`)
-    assert.equal(count(script, 'markBooted();'), 1, `${name}: hand-off marked once`)
-  }
+  // 两页都不画阶梯。重连页仍四腿并发并写 boot 载荷；R1 后配对页删了四腿预载，
+  // 只留验 PIN 与跳转——所以「读还在、载荷还在」只对重连页成立。
+  const reconnect = extractScript(renderMobileReconnectPage('zh', 'lan', {}))
+  assert.equal(reconnect.includes('STAGE_ROWS'), false, 'reconnect: no row table')
+  assert.equal(reconnect.includes('gateLadder();'), false, 'reconnect: no ladder gate call')
+  assert.ok(reconnect.includes("withRetry(()=>rpc('workspace.list'))"), 'reconnect: the workspace read still goes out')
+  assert.ok(reconnect.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), 'reconnect: boot payload still stored')
+  assert.equal(count(reconnect, 'markBooted();'), 1, 'reconnect: hand-off marked once')
+  const pairing = extractScript(renderPairingPinPage('zh'))
+  assert.equal(pairing.includes('STAGE_ROWS'), false, 'pairing: no row table')
+  assert.equal(pairing.includes('gateLadder();'), false, 'pairing: no ladder gate call')
+  assert.equal(pairing.includes("withRetry(()=>rpc('workspace.list'))"), false, 'pairing: no four-read preload (R1)')
+  assert.equal(pairing.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), false, 'pairing: no boot payload preload (R1)')
+  assert.ok(pairing.includes('verifyPin('), 'pairing: still verifies the PIN')
+  assert.ok(pairing.includes("location.replace('/')"), 'pairing: still hands off to the landing page')
+  assert.equal(count(pairing, 'markBooted();'), 1, 'pairing: hand-off marked once')
 })
 
 test('D2 a boot summary missing one field leaves that cell blank and never writes 已就绪', async () => {
-  const { api, counts, script } = buildHarness({ html: renderPairingPinPage('zh') })
+  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
   const partial = {
     ok: true,
     async json() {
@@ -489,8 +501,8 @@ test('D2 a boot summary missing one field leaves that cell blank and never write
     boot: partial,
     bgPack: { tails: { s1: { events: [] } }, messages: 40 }
   })
-  assert.equal(counts[4].textContent, '', 'no messages field: the messages cell stays blank')
+  assert.equal(counts[3].textContent, '', 'no messages field: the messages cell stays blank')
   assert.equal(api.sumsReady(), false, 'an incomplete summary must not pass the ready gate')
-  assert.equal(counts[5].textContent, '准备中', 'and the preparing row never claims 已就绪')
+  assert.equal(counts[4].textContent, '准备中', 'and the preparing row never claims 已就绪')
   assert.equal(value.stageSummary.messages, undefined, 'the local tail pack must not fill the missing truth')
 })

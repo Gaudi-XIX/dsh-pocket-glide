@@ -402,9 +402,10 @@ test('AC-7 the page side keeps exactly its handoff fetches and this file never f
   const pages = readFileSync(join(REPO, 'lib', 'pages.js'), 'utf8')
   // 2026-11-06 N2 之前这里是 2（配对页 + 重连页）。首帧裁决卡给**主页**加了第三条：
   // 薄文档（boot=handoff）取不到 stash 时自取 /api/boot，否则只能等 RPC 腿（503/65 s）。
-  // 三条仍是各自唯一的写死点，没有第四套拼装逻辑。
-  assert.equal(pages.match(/fetch\('\/api\/boot'/g).length, 3,
-    'pairing page, reconnect page, and the home document fallback may fetch the payload')
+  // 2026-11-18 R1 起配对页验证 PIN 后立刻跳转、不再预取 /api/boot（等待搬到落地卡），
+  // 写死点剩重连页与主页兜底两条，各自唯一，没有第四套拼装逻辑。
+  assert.equal(pages.match(/fetch\('\/api\/boot'/g).length, 2,
+    'reconnect page and the home document fallback may fetch the payload; the pairing page no longer does (R1)')
   assert.equal(pages.match(/reconcileBoot|bootFromCache/g), null,
     'the second unconditional fetch stays deleted (card A removed it)')
   const self = readFileSync(join(HERE, 'handoff-boot-dedup.test.js'), 'utf8')
