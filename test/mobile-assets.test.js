@@ -1170,9 +1170,9 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //    −179 js：剪掉 M5 之后没有调用点的 visibleTailsFilled 谓词（判据 §4b/M5 把它变成死字节）。
 //             该谓词的语义断言原样留在 test/boot-ready-visible-rows.test.js 的沙箱内。
 // 2026-11-18 重进并发腿（change 2026-11-18-feature-pocket-reentry-overlay-merge-wait）：
-// 主页脚本新增 reentryTails + 内联 bootPreloadIds（含移进 IIFE 后的缩进），zh 实测 304_640 B、
-// en 304_534 B，原档 309_000 只剩 4_360 B 余量（低于 8_000 硬底）⇒ 有意上调到 313_000
-// （余量回到 8_360 / 8_466 B）。
+// 主页脚本新增 reentryTails + 内联 bootPreloadIds（含移进 IIFE 后的缩进），原档 309_000 只剩
+// 4_360 B 余量（低于 8_000 硬底）⇒ 有意上调到 313_000。终稿实测（181dc72）：zh 304_802 B、
+// en 304_696 B，余量 8_198 / 8_304 B——离 8_000 硬底只剩 198 B，比上调时的估计又少了 162 B。
 // 下一批改动前必须先瘦身，不许再直接抬这一行。
 const ASSET_BUDGET_BYTES = 313_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
