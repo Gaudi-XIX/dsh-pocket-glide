@@ -556,15 +556,6 @@ test('M6 遮罩不吃点击：出货页里遮罩整体关掉指针事件', () =>
 // T7 单测 4：三面行序与行数（同一个表，三个面各自的行集）
 // ---------------------------------------------------------------------------
 
-/** 页面脚本里序列化的那张行表（唯一来源就是 lib/pages.js 的文案表）。 */
-function stageRowsOfPage(html) {
-  const at = html.indexOf('const STAGE_ROWS=')
-  assert.ok(at > 0, '每一面都从同一个表派生出自己的行集')
-  const end = html.indexOf(';const labels=', at)
-  assert.ok(end > at, '行集紧跟着就是 labels 的推导')
-  return JSON.parse(html.slice(at + 'const STAGE_ROWS='.length, end))
-}
-
 const ROW_LABELS = [
   '同步 BOT 与群',
   '同步工作区',
@@ -586,45 +577,32 @@ test('单测 4：主页启动卡 5 行，标签逐字且按表序', () => {
     '每一格带着自己那行的量词；末行没有量词（它是「准备页面」，不数东西）')
 })
 
-test('单测 4：PIN 页 6 行＝连接行 + 五行表', () => {
-  const html = renderPairingPinPage('zh')
-  const rows = stageRowsOfPage(html)
-  assert.deepEqual(rows.map((row) => row.label), ROW_LABELS, 'PIN 也吃同一张表')
-  assert.ok(html.includes('"stepServer":"正在连接服务器"'), '连接行是 PIN 面独有的那一行，文案仍是原文')
-  const labelsSource = html.slice(html.indexOf('const labels='), html.indexOf('const lastRow='))
-  assert.ok(/stepServer/.test(labelsSource), 'labels 的第一项是连接行')
-  assert.ok(/STAGE_ROWS\.map/.test(labelsSource), '其余 5 行从表里来，不是手抄')
-  assert.equal(6, rows.length + 1, '连接行 + 表五行 = 六行阶梯')
-})
-
-test('单测 4：重连页 5 行＝表本身，没有连接行', () => {
-  const html = renderMobileReconnectPage('zh')
-  const rows = stageRowsOfPage(html)
-  assert.deepEqual(rows.map((row) => row.label), ROW_LABELS, '重连面与主页同一组标签')
-  assert.equal(rows.length, 5, '五行的阶梯')
-  assert.equal(/"stepServer":/.test(html), false, '重连面没有连接行——那是 PIN 面独有的')
-  const labelsSource = html.slice(html.indexOf('const labels='), html.indexOf('const lastRow='))
-  assert.ok(/STAGE_ROWS\.map/.test(labelsSource), 'labels 直接由表推出')
-  assert.equal(/stepWorkspace|stepSessionList|stepSession|stepPrepare/.test(labelsSource), false,
-    '四条手抄的 step* 已经退场，行文案只有表一个来源')
-})
-
-test('单测 4：三面的数字格落在自己那一行（PIN 2..4，重连 1..3）', () => {
-  for (const [html, base] of [
-    [renderPairingPinPage('zh'), 2],
-    [renderMobileReconnectPage('zh'), 1],
+test('单测 4：两个引导页不再画阶梯，主页仍按表画五行', () => {
+  for (const [name, html] of [
+    ['reconnect', renderMobileReconnectPage('zh')],
+    ['pairing', renderPairingPinPage('zh')],
   ]) {
-    const table = stageRowsOfPage(html)
-    // 这一面真正画出来的标签序列：PIN 在表前多一行连接行，重连没有。
-    const labels = /"stepServer":/.test(html) ? ['正在连接服务器', ...table.map((row) => row.label)] : table.map((row) => row.label)
-    assert.equal(labels[0], base === 2 ? '正在连接服务器' : '同步 BOT 与群', 'BOT 与群那一行在表首；PIN 的连接行在它前面')
-    const botRow = labels.indexOf('同步 BOT 与群')
-    assert.equal(botRow, base - 1, `BOT 与群那一行是第 ${base - 1} 格，工作区紧跟在它后面`)
-    for (const [offset, label] of ['同步工作区', '同步会话列表', '同步消息数量'].entries()) {
-      assert.equal(labels[base + offset], label, `第 ${base + offset} 格是「${label}」`)
-      const unit = table.find((row) => row.label === label).unit
-      assert.ok(unit && unit.length > 0, `「${label}」这一格带量词（它数东西）`)
-    }
-    assert.equal(labels[labels.length - 1], '准备页面', '末行永远是准备页面')
+    assert.equal(html.includes('boot-step'), false, `${name}: 没有阶梯行`)
+    assert.equal(html.includes('class="bsc"'), false, `${name}: 没有计数格`)
+    assert.equal(html.includes('boot-step'), false, `${name}: 没有阶梯行标签`)
+    assert.equal(html.includes('准备中'), false, `${name}: 没有准备中标签`)
+  }
+  const home = renderMobilePage({ locale: 'zh', boot: null })
+  const painted = [...home.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
+    .map((m) => m[1])
+  assert.deepEqual(painted, ROW_LABELS, '主页唯一保留五行阶梯，顺序仍由表决定')
+})
+
+test('单测 4：引导页保留连接与交接，不再有阶梯行', () => {
+  for (const [name, html] of [
+    ['reconnect', renderMobileReconnectPage('zh')],
+    ['pairing', renderPairingPinPage('zh')],
+  ]) {
+    const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
+    assert.ok(script.includes("withRetry(()=>rpc('workspace.list'))"), `${name}: 工作区读取仍在`)
+    assert.ok(script.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), `${name}: boot 载荷仍写盘`)
+    assert.equal(script.split('markBooted();').length - 1, 1, `${name}: 只交接一次`)
+    assert.ok(script.includes("location.replace('/')"), `${name}: 仍回主页`)
+    assert.equal(script.includes('STAGE_ROWS'), false, `${name}: 阶梯行表已删`)
   }
 })

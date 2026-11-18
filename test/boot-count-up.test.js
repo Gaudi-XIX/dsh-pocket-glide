@@ -195,9 +195,8 @@ test('the shared block ships no rolling counter and no probe bookkeeping', () =>
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],
   ]) {
-    const spans = [...html.matchAll(/<span class="bsc"[^>]*>/g)].map((m) => m[0])
-    assert.ok(spans.length > 0, `${name}: the counted cells ship`)
-    for (const span of spans) assert.equal(/data-/.test(span), false, `${name}: a counted cell ships no marker`)
+    assert.equal(html.includes('boot-step'), false, `${name}: no ladder row ships`)
+    assert.equal(html.includes('class="bsc"'), false, `${name}: no counted cell ships`)
   }
 })
 test('the gate is off by default, so the app-shell path is unchanged', () => {
@@ -207,22 +206,20 @@ test('the gate is off by default, so the app-shell path is unchanged', () => {
   assert.equal(text(0), '3 个工作区', 'without gateLadder() the count paints at once')
 })
 
-test('both bootstrap pages gate the ladder and hand each row its number as it opens', () => {
+test('neither bootstrap page ships a ladder rail, but both still connect and hand off', () => {
   const count = (s, needle) => s.split(needle).length - 1
   for (const [name, html] of [
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],
   ]) {
     const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
-    assert.equal(count(scripts, 'gateLadder();'), 1, `${name}: the gate is opened once, before the reads go out`)
-    assert.equal(
-      count(scripts, 'const openRow=(n)=>{setStep(n);if(n===lastRow)return;releaseCount(n)};'),
-      1,
-      `${name}: entering a row is what opens it — a row with no reading yet stays blank`,
-    )
-    assert.equal(count(scripts, 'const stage=stageRunner(openRow);'), 1, `${name}: the runner drives rows through openRow`)
-    assert.ok(count(scripts, 'await stage(') >= 3, `${name}: every row is walked one after another`)
+    assert.equal(html.includes('boot-step'), false, `${name}: no ladder CSS or row markup`)
+    assert.equal(scripts.includes('STAGE_ROWS'), false, `${name}: no row table`)
+    assert.equal(count(scripts, 'gateLadder();'), 0, `${name}: no ladder gate call`)
+    assert.equal(scripts.includes('stageRunner(openRow)'), false, `${name}: no row runner`)
     assert.equal(count(scripts, 'countCrawl('), 0, `${name}: no in-flight odometer`)
+    assert.ok(scripts.includes("withRetry(()=>rpc('workspace.list'))"), `${name}: the workspace read still goes out`)
+    assert.equal(count(scripts, 'markBooted();'), 1, `${name}: the boot is still recorded once`)
   }
 })
 
@@ -271,20 +268,16 @@ test('the conversation row counts messages, not preloaded packs', () => {
   assert.equal(reconnect.text(3), '5 msg', 'and shows stageSummary.messages on row 3')
 })
 
-test('the ladder rows are born blank — no 0 seed, no probe marker', () => {
-  // 判据 C1.1/C1.3（2026-11-03 用户 m00236①(a)：「先显示一遍 000 再弹真值」）：三个计数格
-  // 从渲染到真值到达之前 textContent 恒为空串，出厂模板里没有 0 预填、计数格上没有任何标记；
-  // 末行仍是「准备中」/preparing——它没有数字可写。
-  const html = renderMobileReconnectPage('zh', 'lan', {})
-  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
-  assert.ok(
-    script.includes("(i===lastRow?(ZH?'准备中':'preparing'):'')"),
-    'counted rows are born with an empty cell and the last row says 准备中',
-  )
-  const spans = [...html.matchAll(/<span class="bsc"[^>]*>/g)].map((m) => m[0])
-  assert.ok(spans.length > 0, 'the counted cells ship')
-  for (const span of spans) assert.equal(/data-/.test(span), false, 'a counted cell ships bare — the probe marker is gone for good')
-  assert.equal(script.includes("'0'+(units[i]"), false, 'no row template pre-fills 0')
+test('the two guide pages ship no ladder rows at all', () => {
+  for (const [name, html] of [
+    ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
+    ['pairing', renderPairingPinPage('zh', null, {})],
+  ]) {
+    assert.equal(html.includes('boot-step'), false, `${name}: no row markup`)
+    assert.equal(html.includes('class="bsc"'), false, `${name}: no count cell`)
+    assert.equal(html.includes('准备中'), false, `${name}: no preparing-row label`)
+    assert.equal(html.includes('preparing'), false, `${name}: no english preparing-row label`)
+  }
 })
 // 2026-10-25 真机回归：ROW_UNIT 的量词工厂里写了页面变量 `zh`，而工厂是在
 // **Node 侧**（生成页面时）求值的——`zh` 只活在生成的页面脚本里。于是点「连接」

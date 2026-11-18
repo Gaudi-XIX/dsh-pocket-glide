@@ -251,38 +251,24 @@ test('a stalled shell warm-up is bounded and still reports a failed open', () =>
   assert.match(reconnect, /catch\(e\)\{diag\('stage3',e\)\}/, 'reconnect keeps swallowing the row-4 warm-up failure instead of failing the page')
 })
 
-test('the handoff reads go out in one batch, and the ladder only ever climbs', () => {
+test('the handoff reads go out in one batch; neither guide page walks a ladder', () => {
   const pin = renderPairingPinPage('zh', null)
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
-  // workspace + session list + boot are independent, and the bridge dedupes the
-  // catalogue itself: three serial round trips become one. They are built up front
-  // (the backend starts loading them all at once — user 2026-10-21: "后端肯定是
-  // 提前加载"), then awaited row by row so the ladder walks one row at a time and a
-  // row's number is opened the instant the ladder enters it (2026-10-22).
+  // workspace + session list + boot are independent; the four reads are still
+  // built up front and settled as one batch. The row-by-row ladder is gone.
   for (const [name, html] of [['pairing', pin], ['reconnect', reconnect]]) {
-    assert.match(html, /const reads=\[\s*withRetry\(\(\)=>rpc\('workspace\.list'\)\)/, `${name} builds all three reads up front`)
+    assert.match(html, /const reads=\[\s*withRetry\(\(\)=>rpc\('workspace\.list'\)\)/, `${name} builds all reads up front`)
     assert.match(html, /reads\.forEach\(p=>p\.catch\(\(\)=>\{\}\)\)/, `${name} disarms the not-yet-awaited legs`)
-    assert.match(html, /await stage\([^,]+,\s*\(\)=>reads\[\d\]\)/, `${name} walks the rows in order`)
-    // 6B-3（2026-11-03 判据 C1）：阶梯越过某行时只点亮它，不替它写数字——真值没来时那一行
-    // 保持留白，不落回 0+单位（用户 m00236①(a)：冷启动不许先闪一遍 000）；末行早返回等
-    // 完成文字，其余行才 releaseCount 交出真值。
-    assert.match(
-      html,
-      /const openRow=\(n\)=>\{setStep\(n\);if\(n===lastRow\)return;releaseCount\(n\)\};/,
-      `${name} opens a row's number as the ladder enters it, leaving the rows it passes blank`
-    )
-    assert.match(html, /const stage=stageRunner\(openRow\);/, `${name} the runner drives the rows through openRow`)
-    assert.match(html, /gateLadder\(\)/, `${name} opens the count gate before the reads go out`)
-  }
-  // Rows are awaited in index order, so a late answer can never light a later row
-  // first; the runner still only advances, which is what keeps the ladder monotone.
-  for (const [name, html] of [['pairing', pin], ['reconnect', reconnect]]) {
-    assert.match(html, /if\(index\+1>high\)\{high=index\+1;setStep\(index\+1\)\}/, `${name} stageRunner only advances`)
+    assert.match(html, /await Promise\.all\(reads\)/, `${name} settles them as one batch`)
+    assert.equal(html.includes('boot-step'), false, `${name} paints no ladder row`)
+    assert.equal(html.includes('STAGE_ROWS'), false, `${name} carries no row table`)
+    assert.equal(html.includes('stageRunner(openRow)'), false, `${name} has no row runner`)
+    assert.equal(html.includes('gateLadder()'), false, `${name} has no ladder gate call`)
+    assert.ok(html.includes('markBooted();'), `${name} still marks the boot before handing off`)
   }
   const source = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
-  assert.equal(source.split('const stageRunner=(setStep)=>{').length - 1, 1, 'one copy of the stage runner, shared')
+  assert.equal(source.split('const stageRunner=(setStep)=>{').length - 1, 1, 'the shared runner organ is kept once')
 })
-
 // ---------------------------------------------------------------------------
 // 「点进去就要生成网络连接」（用户 2026-10-10）：开机自启被明确否决，但打开配对页这个
 // 动作本身就是意图——所以页面加载即自己起公网隧道，不必再点第二次。

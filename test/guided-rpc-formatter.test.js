@@ -50,16 +50,11 @@ function buildHarness({
 } = {}) {
   const script = extractScript(html)
   const counts = []
-  // 出厂模板的计数格出生是空串、末行是「准备中」（判据 C1.1/C1.3）；夹具照抄，
-  // 「rpc() 不画阶梯」就表现为「种子原样还在」，而不是手抄一份「0+量词」当种子。
-  const rowsAt = script.indexOf('const STAGE_ROWS=')
-  const rowsEnd = script.indexOf(';const labels=', rowsAt)
-  assert.ok(rowsAt >= 0 && rowsEnd > rowsAt, 'the page serialises its stage rows')
-  const STAGE_ROWS = JSON.parse(script.slice(rowsAt + 'const STAGE_ROWS='.length, rowsEnd))
-  const leadingRow = /"stepServer":/.test(script)
-  const total = rows === null ? STAGE_ROWS.length + (leadingRow ? 1 : 0) : rows
+  // 2026-11-18：引导页不再序列化行表。sharedStageScript() 的计数器官仍留在共享段，
+  // 这里保留一个固定 6 格替身 DOM 去跑它们，但页面本身不再画阶梯。
+  const total = rows === null ? (/"stepServer":/.test(script) ? 6 : 5) : rows
   const seeds = Array.from({ length: total }, () => '')
-  seeds[total - 1] = /"stepServer":/.test(script) ? '准备中' : '准备中'
+  seeds[total - 1] = '准备中'
   const children = Array.from({ length: total }, (_, i) => {
     const count = stubElement({ textContent: seeds[i] })
     counts.push(count)
@@ -460,6 +455,22 @@ test('D1 reconnect page: the same boot leg paints its four cells from stageSumma
   )
   assert.equal(value.stageSummary.sessions, 2, 'the stored truth is the boot summary itself')
   assert.equal(api.sumsReady(), true, 'all four cells plus ready came from one complete summary')
+})
+
+test('APPLY: neither guide page paints a ladder, yet both still connect and hand off', () => {
+  const count = (s, needle) => s.split(needle).length - 1
+  for (const [name, html] of [
+    ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
+    ['pairing', renderPairingPinPage('zh')],
+  ]) {
+    const script = extractScript(html)
+    assert.equal(html.includes('boot-step'), false, `${name}: no ladder row`)
+    assert.equal(script.includes('STAGE_ROWS'), false, `${name}: no row table`)
+    assert.equal(script.includes('gateLadder();'), false, `${name}: no ladder gate call`)
+    assert.ok(script.includes("withRetry(()=>rpc('workspace.list'))"), `${name}: the workspace read still goes out`)
+    assert.ok(script.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), `${name}: boot payload still stored`)
+    assert.equal(count(script, 'markBooted();'), 1, `${name}: hand-off marked once`)
+  }
 })
 
 test('D2 a boot summary missing one field leaves that cell blank and never writes 已就绪', async () => {

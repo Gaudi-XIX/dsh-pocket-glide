@@ -65,17 +65,17 @@ test('R1 both submitPin paths enter the waiting state before their first await',
   }
 })
 
-test('R3 the fourth row is the message count on all three faces', () => {
+test('R3 the retired message-count row label is nowhere on the two guide pages', () => {
   assert.equal(SOURCE.split('同步会话内容').length - 1, 0, 'the retired label is gone from lib/')
   assert.equal(SOURCE.split('Syncing conversation').length - 1, 0, 'the retired English label is gone from lib/')
   assert.equal(SOURCE.split("'同步消息数量'").length - 1, 1, 'the new zh label lives on the one shared table')
-  assert.equal(SOURCE.split('Syncing message count').length - 1, 2, 'the new en label lives on the table and its comment')
+  assert.equal(SOURCE.split('Syncing message count').length - 1, 1, 'the new en label lives on the one shared table')
   assert.ok(SOURCE.includes("' 条消息'") && SOURCE.includes("' messages'"), 'the units did not move')
   for (const [name, page] of [
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],
   ]) {
-    assert.ok(page.includes('同步消息数量'), `${name}: the fourth row carries the new label`)
+    assert.equal(page.includes('同步消息数量'), false, `${name}: no ladder row label ships`)
     assert.equal(page.includes('同步会话内容'), false, `${name}: the old label is nowhere in the document`)
   }
 })
