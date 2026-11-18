@@ -149,6 +149,21 @@ try {
         Log "[warn] PostKill 钩子抛错，仍继续拉起：$($_.Exception.Message)"
       }
     }
+
+    # 清理累积的 dsh-auth-* cookies（防止 127.0.0.1 端口随机累积突破 16KB 导致 431 启动崩溃）
+    try {
+      $cleanScript = Join-Path $selfDir 'clean-auth-cookies.mjs'
+      if (Test-Path -LiteralPath $cleanScript) {
+        $prevPref = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $cleanOut = (& node $cleanScript 2>&1) -join ' | '
+        $cleanExit = $LASTEXITCODE
+        $ErrorActionPreference = $prevPref
+        Log "Cookie 清理结果：$cleanOut (exit=$cleanExit)"
+      }
+    } catch {
+      Log "[warn] Cookie 清理抛错，仍继续拉起：$($_.Exception.Message)"
+    }
   }
   } catch {
     # 关闭阶段无论出什么错，都必须往下走到第 2 步的拉起。

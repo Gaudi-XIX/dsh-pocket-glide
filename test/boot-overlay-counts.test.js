@@ -124,8 +124,11 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
   // 「这一趟画出来的样子」：真页面先 renderWorkspaces() 再读 DOM，替身把画出来的行数做成
   // harness 的入参，读的那一刻是多少就是多少。
   const painted = { cards, rows }
+  // 重进腿真失败时，收卡门把网络自己的错交给 showError 写进 #listError：替身给一个真实节点，
+  // 好用「错误条有没有内容」这一条断言兜住「静默放人进空白页」。
+  const listError = { textContent: '' }
   const documentStub = {
-    getElementById: (id) => (id === 'bootOverlay' ? overlay : null),
+    getElementById: (id) => (id === 'bootOverlay' ? overlay : id === 'listError' ? listError : null),
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? painted.cards : sel === '.task-row' ? painted.rows : 0),
   }
   const $ = (id) => documentStub.getElementById(id)
@@ -139,7 +142,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     return new Promise(() => {})
   }
 
-  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,BOOT_OVERLAY_MAX_MS,setLegs:(p)=>{reentryLegs=p}}`
+  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,setLegs:(p)=>{reentryLegs=p}}`
   const make = new Function(
     '$',
     'setTimeout',
@@ -183,6 +186,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
       if (p.rows !== undefined) painted.rows = p.rows
     },
     stop: () => timers.clear(),
+    listError,
   }
 }
 
