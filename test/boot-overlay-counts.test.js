@@ -157,6 +157,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     'takeHandoffBoot',
     'cachedBoot',
     'requestVisibleTails',
+    'showError',
     body,
   )
   // workspaces / sessionSummaries 是诱饵：真页面作用域里这两个数是 payload 全量，卡片不该读它们。
@@ -172,6 +173,11 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     () => bootPayload,
     null,
     requestVisibleTailsStub,
+    // 真页面里 showError(id,error) 把 error.message 写进容器；替身照做，别处不用它。
+    (id, error) => {
+      const box = documentStub.getElementById(id)
+      if (box) box.textContent = String((error && error.message) || '')
+    },
   )
 
   return {
@@ -358,19 +364,23 @@ test('M5 非重进那趟列表画完即收遮罩：不等任何网络往返', as
   }
 })
 
-test('M7 遮罩有硬上界：到点必须收起，绝不永久停在「正在进入 Pocket」', () => {
+test('M7 没有人为等待上限：列表请求 15 秒还没回，卡既不 halt 也不 hidden，等数据真回来才收', () => {
   const h = harness({ bootPayload: { stageSummary: SUMMARY } })
   try {
-    assert.equal(h.overlay.hidden, false, '露过卡才上闸')
-    assert.ok(typeof h.BOOT_OVERLAY_MAX_MS === 'number' && h.BOOT_OVERLAY_MAX_MS > 0, '上界是个正数毫秒值')
-    // 列表迟迟画不出来 ⇒ bootDrawn 永不 resolve，收卡那条路根本走不到。
+    assert.equal(h.overlay.hidden, false, '露过卡才有「收卡」这回事')
+    let halted = 0
+    const realHalt = h.ovLadder.halt
+    h.ovLadder.halt = () => {
+      halted += 1
+      realHalt.call(h.ovLadder)
+    }
+    // 列表迟迟画不出来 ⇒ bootDrawn 永不 resolve：没有任何定时器能把它强行收掉。
     void h.ovSettle()
-    h.tick(h.BOOT_OVERLAY_MAX_MS - 1)
-    assert.equal(h.overlay.hidden, false, '上界之前不许收卡')
-    h.tick(1)
-    assert.equal(h.overlay.hidden, true, '到点必须收起，让页面自己的失败态与重试浮出来')
-    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, 'fail-closed 不写「已就绪」')
-    assert.equal(h.ovState[4], -1, '第 5 格仍留白，不补写任何占位读数')
+    h.tick(15000)
+    assert.equal(h.overlay.hidden, false, '15 秒没回也不许收卡——卡上没有任何人为上界')
+    assert.equal(halted, 0, '不许走 halt 那条 fail-closed 出口（真机上那一下就是行上的删除线）')
+    assert.equal(SHIPPED.includes('BOOT_OVERLAY_MAX_MS'), false, '出货页里不再有这个人为上界常量')
+    assert.equal(SHIPPED.includes('ovWatchdog'), false, '出货页里不再有到点闭卡的看门狗')
   } finally {
     h.stop()
   }
@@ -504,28 +514,32 @@ test('R5 列表腿 10s 才回（冷启动实测 9976ms）：卡陪着等，不�
   }
 })
 
-test('R6 尾巴腿超预算：卡按新上界收，不早收，第四格留白', () => {
+test('R6 请求真失败（reject）：留白收卡 + #listError 亮出网络自己的错，不静默', async () => {
   const h = harness()
   try {
-    h.setLegs(new Promise(() => {}))
+    h.setLegs(Promise.reject(new Error('socket hang up')))
     h.bootMark()
-    void h.ovSettle()
-    h.tick(h.BOOT_OVERLAY_MAX_MS - 1)
-    assert.equal(h.overlay.hidden, false, '上界之前不收卡')
-    h.tick(1)
-    assert.equal(h.overlay.hidden, true, '到点收起，fail-closed')
+    await h.ovSettle()
+    assert.equal(h.overlay.hidden, true, '网络报错就收卡（这是网络自己报的，不是我们掐表）')
     assert.equal(h.ovState[4], -1, '没收齐就不写「已就绪」')
+    assert.ok(String(h.listError.textContent).includes('socket hang up'), '#listError 亮的是网络自己的原文')
   } finally {
     h.stop()
   }
 })
 
-test('R7 出货页的上界与两条腿的预算对得上：13000 / 尾巴腿 10500', () => {
-  assert.ok(/BOOT_OVERLAY_MAX_MS=13000/.test(SHIPPED), '上界必须覆盖 max(列表腿 12000, 尾巴腿 10500) + 停留 + 余量')
+test('R7 出货页两条腿都不设人为超时：走 RPC_NO_TIMEOUT，全局 12000 档不动', () => {
+  assert.equal(SHIPPED.includes('BOOT_OVERLAY_MAX_MS'), false, '人为上界常量已删除')
+  assert.ok(/const RPC_NO_TIMEOUT=0;/.test(SHIPPED), '「不限时」是一个具名档位，不是随手一个 0')
   assert.ok(
-    /rpc\('session\.tails',\{sessions:batch\},10500\)/.test(SHIPPED),
-    '尾巴腿自己的上界要比桥侧 10000ms 松，才能拿到 complete:false 而不是页侧先 abort'
+    /rpc\('session\.tails',\{sessions:batch\},RPC_NO_TIMEOUT\)/.test(SHIPPED),
+    '尾巴腿不掐表：桥什么时候答就什么时候算'
   )
+  assert.ok(
+    /rpc\('session\.list',sessReq,reentry\?RPC_NO_TIMEOUT:undefined\)/.test(SHIPPED),
+    '列表腿只在重进那趟不掐表，其余调用仍走默认预算'
+  )
+  assert.ok(/RPC_TIMEOUT_MS=12000/.test(SHIPPED), '全局只读请求的 12 秒档没被动过')
 })
 
 test('M6 遮罩不吃点击：出货页里遮罩整体关掉指针事件', () => {

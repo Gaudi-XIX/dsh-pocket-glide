@@ -90,6 +90,7 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
     'TAIL_COVER_MAX',
     'ovState',
     'ovLadder',
+    'RPC_NO_TIMEOUT',
     SRC + '\nreturn reentryTails',
   )
   const fn = api(
@@ -115,6 +116,7 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
     30,
     [-1, -1, -1, -1, 0],
     { refresh: () => {} },
+    0,
   )
   return { fn, calls, applied, preloadInputs, maxInFlight: () => maxInFlight }
 }
@@ -183,14 +185,15 @@ test('B3 任一批 complete!==true 就留白：第四格 -1，已到的尾包照
   assert.equal(h.applied.length >= 1, true, '拿回来的尾包仍要落 tailCache —— 能用的先用')
 })
 
-test('B4 一批 reject 也留白：第四格 -1，不抛给调用方', async () => {
+test('B4 一批 reject 就上抛：第四格先回留白，异常交给收卡门去亮 #listError', async () => {
   const h = legsFor({
     ids: Array.from({ length: 20 }, (_, i) => 's' + i),
     rpcImpl: (method, payload, index) =>
       index === 0 ? Promise.reject(new Error('boom')) : Promise.resolve({ complete: true, messages: 1, tails: {} }),
   })
-  const sum = await h.fn(boot())
-  assert.equal(sum, null, '失败不抛，交留白')
+  // 传输层真失败与「桥自报 incomplete」是两回事：前者必须让收卡门看得见（用户要看得到错），
+  // 后者只留白。所以这里上抛，而不是静默吞掉。
+  await assert.rejects(() => h.fn(boot()), /boom/)
 })
 
 test('B5 空集是 vacuous complete：不发 rpc，第四格交真值 0', async () => {
@@ -221,6 +224,7 @@ test('B7 第四格写回与阶梯刷新：成功写真数，失败写 -1', async
       'TAIL_COVER_MAX',
       'ovState',
       'ovLadder',
+    'RPC_NO_TIMEOUT',
       SRC + '\nreturn reentryTails',
     )(
       rpcImpl,
@@ -233,14 +237,15 @@ test('B7 第四格写回与阶梯刷新：成功写真数，失败写 -1', async
       30,
       okState,
       { refresh: () => (refreshed += 1) },
+      0,
     )
   await make(() => Promise.resolve({ complete: true, messages: 5, tails: {} }))(
     boot()
   )
   assert.equal(okState[3], 5, '全部批完整 ⇒ 第四格写真数')
   assert.ok(refreshed >= 1, '写完要推动阶梯')
-  await make(() => Promise.reject(new Error('x')))(boot())
-  assert.equal(okState[3], -1, '失败 ⇒ 第四格回到留白')
+  await assert.rejects(() => make(() => Promise.reject(new Error('x')))(boot()), /x/)
+  assert.equal(okState[3], -1, '失败 ⇒ 第四格回到留白（上抛之前先写 -1）')
 })
 
 // B0 静态作用域守卫：reentryTails 必须与 ovState / ovLadder 同处一个词法作用域。

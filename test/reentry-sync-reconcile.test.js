@@ -63,7 +63,14 @@ test('R1 AC1 new path: the re-entry arm reconciles once, between first frame and
 
 test('R1 AC1 one round trip carries this trip fingerprint', () => {
   assert.equal(count(fillList, 'const sessReq=listFingerprint?{fingerprint:listFingerprint}:{};'), 1, 'fingerprint is reused, not cleared or forged')
-  assert.equal(count(fillList, "rpc('session.list',sessReq)"), 1, 'exactly one session.list round trip')
+  // 2026-11-18 人为超时全撤：重进那趟把第三参显式写成 0（不限时），非重进仍传 undefined 走默认。
+  // 断言改成前缀匹配，次数不变式（一趟只发一次 session.list）不放松。
+  assert.equal(count(fillList, "rpc('session.list',sessReq"), 1, 'exactly one session.list round trip')
+  assert.equal(
+    count(fillList, "rpc('session.list',sessReq,reentry?RPC_NO_TIMEOUT:undefined)"),
+    1,
+    'the re-entry trip asks for no artificial timeout; other callers keep the default budget'
+  )
   assert.equal(has(js, 'try{const fp=sessionStorage.getItem(' + "'dsh_pocket_list_fp'" + ');if(fp)listFingerprint=fp}catch{}'), true, 'this trip restores its fingerprint from sessionStorage')
 })
 
