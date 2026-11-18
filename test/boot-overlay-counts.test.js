@@ -463,6 +463,67 @@ test('R4 腿失败不挂死：ovSettle 照样 resolve，遮罩最终收掉', asy
   }
 })
 
+test('R5 列表腿 10s 才回（冷启动实测 9976ms）：卡陪着等，不提前收，也不许划删除线', async () => {
+  const h = harness()
+  try {
+    let releaseList = null
+    const listLeg = new Promise((r) => {
+      releaseList = r
+    })
+    // 尾巴腿先回：第四格此时已有真数（真机上那趟就是这样——行上有数，卡却在 9s 到点被收走）。
+    h.setLegs(Promise.all([listLeg, Promise.resolve(6)]))
+    h.bootMark()
+    let halted = 0
+    const realHalt = h.ovLadder.halt
+    h.ovLadder.halt = () => {
+      halted += 1
+      realHalt.call(h.ovLadder)
+    }
+    let settled = false
+    const pending = h.ovSettle().then(() => {
+      settled = true
+    })
+    // 旧上界 9000 会在这一刻 halt 收卡、把没收尾的末行划掉；新上界必须还在等列表腿。
+    h.tick(9999)
+    assert.equal(h.overlay.hidden, false, '10 秒前不许收卡：冷启动那趟列表腿就要读满 10 秒')
+    assert.equal(settled, false, '两腿没齐就不收卡')
+    assert.equal(halted, 0, '腿还在跑就不许走 halt（真机上那一下就是行上的删除线）')
+    releaseList()
+    await pending
+    assert.equal(h.ovState[4], '已就绪', '四格齐了走 settleLast 写「已就绪」')
+    assert.equal(halted, 0, '正常收尾不碰 halt')
+    h.tick(500)
+    assert.equal(h.overlay.hidden, true, '末行停留 500ms 后收卡')
+    assert.equal(halted, 0, '收卡也不许用 halt 那条 fail-closed 出口')
+  } finally {
+    h.stop()
+  }
+})
+
+test('R6 尾巴腿超预算：卡按新上界收，不早收，第四格留白', () => {
+  const h = harness()
+  try {
+    h.setLegs(new Promise(() => {}))
+    h.bootMark()
+    void h.ovSettle()
+    h.tick(h.BOOT_OVERLAY_MAX_MS - 1)
+    assert.equal(h.overlay.hidden, false, '上界之前不收卡')
+    h.tick(1)
+    assert.equal(h.overlay.hidden, true, '到点收起，fail-closed')
+    assert.equal(h.ovState[4], -1, '没收齐就不写「已就绪」')
+  } finally {
+    h.stop()
+  }
+})
+
+test('R7 出货页的上界与两条腿的预算对得上：13000 / 尾巴腿 10500', () => {
+  assert.ok(/BOOT_OVERLAY_MAX_MS=13000/.test(SHIPPED), '上界必须覆盖 max(列表腿 12000, 尾巴腿 10500) + 停留 + 余量')
+  assert.ok(
+    /rpc\('session\.tails',\{sessions:batch\},10500\)/.test(SHIPPED),
+    '尾巴腿自己的上界要比桥侧 10000ms 松，才能拿到 complete:false 而不是页侧先 abort'
+  )
+})
+
 test('M6 遮罩不吃点击：出货页里遮罩整体关掉指针事件', () => {
   // 遮罩是一块全屏 fixed 覆盖层，只要它还在（hidden=false）就会接住所有点：真机上
   // elementFromPoint 命中的是 DIV.switch-overlay 而不是行。卡里没有任何可点控件，
