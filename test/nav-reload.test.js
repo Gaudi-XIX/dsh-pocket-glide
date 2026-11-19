@@ -18,6 +18,7 @@
 //      bottom).
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mobilePageAssets } from '../lib/pages.js'
 
 const js = mobilePageAssets({ locale: 'zh' }).js
@@ -71,9 +72,10 @@ test('A an unchanged catalogue repaints nothing, so the mandatory re-fetch keeps
 })
 
 test('A the manual refresh still forces the read', () => {
-  // The gate lives in showSessionList only. The button and the error paths call
-  // refreshList directly, so a reader who wants the truth always gets it.
-  assert.match(js, /\$\('listRefresh'\)\.onclick=[\s\S]*?refreshList\(true\)/, 'the list refresh button bypasses the window')
+  // 2026-11-20 session-sync-placeholder: the header button is gone (user: it was
+  // not discoverable). What still forces the truth: the error-box retry wired to
+  // refreshList(true), and refreshList itself. No binding may come back.
+  assert.ok(!js.includes('listRefresh'), 'the header refresh button is fully removed from the script')
   assert.match(js, /async function refreshList\(showFeedback=false\)\{beginListGlow\(\);try\{await loadListData\(\)/, 'refreshList itself never asks permission')
 })
 
@@ -88,9 +90,12 @@ test('A the manual refresh still forces the read', () => {
 // list dim; endListGlow keeps both on for ≥400ms so a fast read does not flash.
 // ---------------------------------------------------------------------------
 
-test('A2 the glow marks the list and the header button, with a 400ms floor', () => {
+test('A2 the glow marks the list, with a 400ms floor', () => {
+  // 2026-11-20 session-sync-placeholder: there is no header button anymore, so the
+  // dim on #workspaces is the whole visibility story; the 400ms floor stays.
   const glow = sliceTo('function beginListGlow()', 'let tabWasHidden=document.hidden;')
-  assert.match(glow, /function beginListGlow\(\)\{[\s\S]*?\$\('workspaces'\)\.classList\.add\('is-refreshing'\)[\s\S]*?btn\.classList\.add\('spinning'\)/, 'begin dims the list and spins the header button')
+  assert.match(glow, /function beginListGlow\(\)\{[\s\S]*?\$\('workspaces'\)\.classList\.add\('is-refreshing'\)/, 'begin dims the list while the read runs')
+  assert.ok(!glow.includes('spinning'), 'no header button left to spin')
   assert.match(glow, /function endListGlow\(\)\{[\s\S]*?Math\.max\(0,400-\(Date\.now\(\)-listGlowAt\)\)/, 'end keeps the indicator on for at least 400ms — a fast read must not flash')
   assert.match(glow, /finally\{endListGlow\(\)\}\}/, 'refreshList retires the glow on success and failure alike')
 })
@@ -106,11 +111,13 @@ test('A2 the glow covers the return paths, the quiet poll stays invisible', () =
   assert.match(js, /void resumeOnReturn\(true\)\.finally\(startListPoll\)/, 'the background poll stays quiet — no glow, no banner')
 })
 
-test('A2 the manual button hands spinning to the glow and keeps only its guard', () => {
+test('A2 the removed manual button leaves no binding behind', () => {
   // The old onclick painted and unpainted its own spinner with a bare 400ms
-  // timeout; that logic now lives in begin/endListGlow where every path shares
-  // it. What must stay at the button is the re-entry guard against double reads.
-  assert.match(js, /\$\('listRefresh'\)\.onclick=\(\)=>\{if\(\$\('listRefresh'\)\.classList\.contains\('spinning'\)\)return;refreshList\(true\)\}/, 'guard stays, spinner choreography is the glow\'s job')
+  // timeout; that logic lives in begin/endListGlow where every path shares it.
+  // The header button was removed outright (2026-11-20 session-sync-placeholder),
+  // so the guard went with it — a re-introduced button without this removal is
+  // exactly the regression this negative assertion exists to catch.
+  assert.ok(!js.includes("$('listRefresh')"), 'no onclick or lookup for the removed button may remain')
 })
 
 test('A2 the dim lives in the stylesheet and honours reduced motion', () => {
@@ -280,9 +287,11 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   )
   // R14-4.3：会话打开路径（命中/未命中/补拉/失败）一律不许出现骨架或占位文案，
   // 「允许 loadingShell() 的场景」为空集。原来这条断言要求
-  // `if(!painted)$('messages').innerHTML=loadingShell()`，现在改成更严的两条：
-  // ① 没画出来就保持空容器；② 整个 openSession 里没有任何 loadingShell 调用点。
-  assert.match(open, /if\(!painted\)\$\('messages'\)\.innerHTML=''/, 'an unpainted open leaves the box empty, not a skeleton')
+  // `if(!painted)$('messages').innerHTML=loadingShell()`，后来改成
+  // `if(!painted)$('messages').innerHTML=''`；本卡把两处空串改写为
+  // `waitRowHtml()`（sessionBlank 时返回空串，blank 会话仍是空容器），
+  // 断言随之钉新形态；「无骨架」与「无 loadingShell」两条继续钉。
+  assert.match(open, /if\(!painted\)\$\('messages'\)\.innerHTML=waitRowHtml\(\)/, 'an unpainted open shows the syncing wait row, not a skeleton')
   assert.ok(!open.includes('loadingShell()'), 'and no skeleton is written on any path through openSession (R14-4.3)')
 })
 
@@ -329,4 +338,46 @@ test('B the transcript reset still happens before the instant paint', () => {
     'the reset precedes the seed',
   )
   assert.match(open, /schedulePoll\(\)/, 'and the poll that reconciles is still armed')
+})
+
+// ---------------------------------------------------------------------------
+// W — 2026-11-20 session-sync-placeholder: the sync wait row, the removal of the
+// manual refresh button, and the returning-list repaint order
+// ---------------------------------------------------------------------------
+
+test('W the sync wait row is written on the two entry paths, after the paint verdict', () => {
+  const open = sliceTo('async function openSession(id,title', 'function handleHistory')
+  assert.match(
+    open,
+    /if\(!sessionCache\.has\(id\)&&\(!tv\|\|!tv\.filled\)&&!sessionBlank\)\{\$\('messages'\)\.innerHTML=waitRowHtml\(\);await fillTail\(id\)/,
+    'the cold-fetch branch shows the wait row before its longest wait (and not for a blank session)',
+  )
+  assert.match(
+    open,
+    /if\(!painted\)\$\('messages'\)\.innerHTML=waitRowHtml\(\)/,
+    'an unpainted entry shows the wait row instead of an empty box',
+  )
+  assert.ok(
+    open.indexOf('const painted=paintInstantSession(') < open.indexOf("if(!painted)$('messages').innerHTML=waitRowHtml()"),
+    'the wait row only follows a failed paint verdict — a session whose pixels landed never sees it',
+  )
+})
+
+test('W the returning list repaints the current rows before the quiet resume', () => {
+  const show = sliceTo('async function showSessionList()', 'function paintInstantHistory')
+  assert.match(
+    show,
+    /renderWorkspaces\(\);void resumeOnReturn\(true\);startListPoll\(\)/,
+    'the exact statement the change applies',
+  )
+  assert.ok(
+    show.indexOf('renderWorkspaces()') < show.indexOf('resumeOnReturn(true)'),
+    'the local repaint strictly precedes the quiet refetch, or the return reads stale',
+  )
+})
+
+test('W the removed refresh button has zero occurrences in lib/pages.js, file scope', () => {
+  const source = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
+  assert.equal((source.match(/#listRefresh/g) || []).length, 0, 'the CSS/selector hook: expected 0')
+  assert.equal((source.match(/listRefresh/g) || []).length, 0, 'any trace of the identifier: expected 0')
 })

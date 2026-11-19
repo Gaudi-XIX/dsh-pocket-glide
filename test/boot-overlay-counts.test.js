@@ -622,7 +622,10 @@ test('单测 4：主页启动卡 5 行，标签逐字且按表序', () => {
   assert.deepEqual(rows.map((row) => row.label), ROW_LABELS, '主页是五行：BOT 与群在最前，准备页面在最后')
   assert.equal(rows.length, 5, '行数由表长决定，不是写死的 4')
   const html = renderMobilePage({ locale: 'zh', boot: null })
-  const painted = [...html.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
+  // 2026-11-20 session-sync-placeholder：运行时的同步等待行（waitRowHtml，.js 内）
+  // 不是静态画出的 boot-step——先剥掉 <script> 段再数，别把脚本文本里的模板碎片当行。
+  const dom = html.replace(/<script[\s\S]*?<\/script>/g, '')
+  const painted = [...dom.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
     .map((m) => m[1])
   assert.deepEqual(painted, ROW_LABELS, '出货文档里真的画了这五行，顺序一致')
   const units = [...html.matchAll(/class="bsc" data-unit="([^"]*)"/g)].map((m) => m[1])
@@ -641,7 +644,9 @@ test('单测 4：两个引导页不再画阶梯，主页仍按表画五行', () 
     assert.equal(html.includes('准备中'), false, `${name}: 没有准备中标签`)
   }
   const home = renderMobilePage({ locale: 'zh', boot: null })
-  const painted = [...home.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
+  // 同上：剥掉 <script> 段再数，别把脚本文本里的同步等待行模板碎片当行。
+  const dom = home.replace(/<script[\s\S]*?<\/script>/g, '')
+  const painted = [...dom.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
     .map((m) => m[1])
   assert.deepEqual(painted, ROW_LABELS, '主页唯一保留五行阶梯，顺序仍由表决定')
 })

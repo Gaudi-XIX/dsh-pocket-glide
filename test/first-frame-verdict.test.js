@@ -41,7 +41,6 @@ function runVerdict(html, options = {}) {
   const fetchCalls = []
   const box = makeEl('div')
   box.hidden = true // the document ships `<div id="firstFrameVerdict" hidden>`
-  const refresh = makeEl('button')
   const docState = { rows: options.rows ?? 0 }
   const rows = () => (docState.rows
     ? Array.from({ length: docState.rows }, () => ({ ...makeEl('article'), className: 'task-row' }))
@@ -53,7 +52,6 @@ function runVerdict(html, options = {}) {
     querySelector(selector) { return selector.includes('.task-row') ? rows()[0] ?? null : null },
     getElementById(id) {
       if (id === 'firstFrameVerdict') return box
-      if (id === 'listRefresh') return refresh
       return null
     },
     createElement(tag) { return makeEl(tag) },
@@ -87,7 +85,7 @@ function runVerdict(html, options = {}) {
   vm.runInNewContext(script, context, { filename: 'first-frame.js' })
   // The boot-fallback race timer (4.5 s) is registered before the verdict timer.
   const limitTimer = timers[timers.length - 1]
-  return { context, beacons, timers, limitTimer, box, refresh, docState, fetchCalls }
+  return { context, beacons, timers, limitTimer, box, docState, fetchCalls }
 }
 
 test('AC-P1 a thin document with no stash fetches /api/boot itself and settles painted', async () => {
@@ -132,7 +130,6 @@ test('AC-P2 a thin document with everything offline settles failed with a visibl
   assert.equal(run.box.hidden, false, 'the failure face must be visible')
   assert.equal(run.box.children[0].textContent, '这台手机这一趟没有连上宿主，列表拿不到。')
   assert.equal(run.box.children[1].textContent, '怎么拿新地址')
-  assert.equal(run.refresh.style.display, 'none', 'cold never offers the refresh button')
 })
 
 test('AC-P3 the cold help expands to the same three lines /bye ships, and says refresh is useless', async () => {
@@ -165,7 +162,11 @@ test('AC-P4 a hot (payload-bearing) document shows no connecting copy and keeps 
   // the document already holds data, with no `connecting` class on the status dot.
   assert.match(html, /<div id="status" class="status" role="status"/)
   assert.match(html, /<span id="statusText" class="status-text" aria-hidden="true"><\/span>/)
-  assert.match(html, /<button id="listRefresh"/, 'the data-level retry stays available')
+  // T4.6（2026-11-20-fix-pocket-session-sync-placeholder）: header 的 #listRefresh 已删，
+  // 「数据级重试还在」的真实落点是失败块的重试接线（verdict script 内 saw 分支
+  // b.onclick → refreshList(true)），不再寄托在 header 按钮上。
+  const verdict = verdictScript(html)
+  assert.match(verdict, /b\.onclick=function\(\)\{box\.hidden=true;box\.textContent='';try\{refreshList\(true\)\}/, 'the data-level retry stays available')
   // The failure copy itself never mentions connecting: both faces are data-level.
   const script = verdictScript(html)
   assert.doesNotMatch(script, /连接/)

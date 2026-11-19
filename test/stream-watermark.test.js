@@ -523,3 +523,26 @@ test('SEAM-3 with an icon in hand the brand row renders it', () => {
   assert.ok(!bare.includes('/brand-logo'), 'the twin drops its gated fallback too')
   assert.ok(!bare.includes('<img'), 'and shows no image at all when there is nothing to show')
 })
+
+// ---------------------------------------------------------------------------
+// 2026-11-20 session-sync-placeholder — the sync wait row and the blank session
+// ---------------------------------------------------------------------------
+
+test('W taskState never reports running for a blank session', () => {
+  const state = extractFunction(js, 'taskState')
+  const taskState = new Function(`${state}; return taskState`)()
+  assert.equal(taskState({ blank: true }), 'blank', 'a session with no sent messages is blank')
+  assert.notEqual(taskState({ blank: true }), 'running', 'and it must never light the running dot (T5.2)')
+  assert.notEqual(taskState({ blank: true, running: undefined, descendantRunning: undefined }), 'running', 'nor by omission of the flags')
+})
+
+test('W the sync wait row is empty for a blank session and names the sync step otherwise', () => {
+  const fn = extractFunction(js, 'waitRowHtml')
+  const esc = (s) => s
+  const L = { syncingMessages: '正在同步最新的消息' }
+  const run = (sessionBlank) => new Function('sessionBlank', 'esc', 'L', `${fn}; return waitRowHtml()`)(sessionBlank, esc, L)
+  assert.equal(run(true), '', 'a blank session never gets the wait row — it stays a blank container (T5.4)')
+  const row = run(false)
+  assert.match(row, /class="boot-step is-active"/, 'the pending sync renders as an active boot step')
+  assert.ok(row.includes(L.syncingMessages), 'and its label is L.syncingMessages, escaped')
+})

@@ -574,6 +574,9 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const closeSessionSettings = noop, resetOptimisticMessages = noop, resumeSend = noop
     const syncPendingQuestion = noop, aj = noop, stopSubagentTicker = noop, renderSubagentBar = noop
     const fillTail = () => Promise.resolve(), paintInstantSession = () => false
+    // waitRowHtml 是等待行的真实现依赖（esc/L/sessionBlank）；本测试只钉视图切换，
+    // 不钉等待行内容（那归 test/nav-reload.test.js W1 / stream-watermark W 区），给空串桩。
+    const waitRowHtml = () => ''
     const openRealtime = noop, fetchProjectionsNow = noop, refreshSubagentRowsIfNeeded = noop
     const startEarlierParts = noop, armSkeletonWatchdog = noop, schedulePoll = noop
     const ensureTranscriptFilled = noop, loadHistory = () => Promise.resolve()
