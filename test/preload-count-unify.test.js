@@ -289,7 +289,7 @@ test('T6.2b messages 为 number 时出卡：第四行按同一口径写下发的
     assert.equal(h.overlay.hidden, false, '六格齐 ⇒ 露卡')
     assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
     advance(h)
-    assert.equal(h.rows[3].cell.textContent, '5 条', '第四行＝桥侧下发的同一个数')
+    assert.equal(h.rows[3].cell.textContent, '5 条消息', '第四行＝桥侧下发的同一个数')
     assert.equal(h.ovState[3], 5, '第 3 槽就是那个数，页侧没再算一遍')
     h.ovReady()
     h.tick(STEP_MS)
@@ -308,7 +308,7 @@ test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
   try {
     assert.equal(h.overlay.hidden, false, 'typeof 0 === "number" ⇒ 门放行')
     advance(h)
-    assert.equal(h.rows[3].cell.textContent, '0 条', '第四行写 0 条')
+    assert.equal(h.rows[3].cell.textContent, '0 条消息', '第四行写 0 条消息')
   } finally {
     h.stop()
   }

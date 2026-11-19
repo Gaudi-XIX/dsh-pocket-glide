@@ -226,7 +226,7 @@ test('L1 第一、二行取本次 boot 摘要的行数，不取 payload 全量�
     h.tick(STEP_MS)
     assert.equal(h.rows[2].cell.textContent, '4 个会话', '第 2 行取摘要的会话数，不是 payload 的 402 行')
     h.tick(STEP_MS)
-    assert.equal(h.rows[3].cell.textContent, '3 条', '第 3 行取摘要的消息数')
+    assert.equal(h.rows[3].cell.textContent, '3 条消息', '第 3 行取摘要的消息数')
     assert.equal(h.ovState[0], 3, '第 0 槽＝boot 摘要的 botSessions（bots 2 + rooms 1）')
     assert.equal(h.ovState[1], 4, '第 1 槽＝boot 摘要的 4 张 .ws-card')
     assert.equal(h.ovState[2], 4, '第 2 槽＝boot 摘要的 4 行 .task-row，不是 payload 的 402 行')
@@ -315,7 +315,7 @@ test('读数跟着摘要走：页面画了几行都不改卡上的数，payload 
     assert.equal(b.ovState[2], 9)
     assert.equal(b.ovState[3], 1)
     assert.equal(b.rows[2].cell.textContent, '9 个会话')
-    assert.equal(b.rows[3].cell.textContent, '1 条')
+    assert.equal(b.rows[3].cell.textContent, '1 条消息')
   } finally {
     b.stop()
   }
@@ -348,7 +348,7 @@ test('反方向：DOM 画的与摘要不一致时，卡上只认摘要', () => {
     assert.equal(h.rows[0].cell.textContent, '6 个 BOT 与群')
     assert.equal(h.rows[1].cell.textContent, '2 个工作区')
     assert.equal(h.rows[2].cell.textContent, '3 个会话')
-    assert.equal(h.rows[3].cell.textContent, '5 条')
+    assert.equal(h.rows[3].cell.textContent, '5 条消息')
   } finally {
     h.stop()
   }
@@ -581,7 +581,7 @@ const ROW_LABELS = [
   '同步 BOT 与群',
   '同步工作区',
   '同步会话列表',
-  '预载消息',
+  '同步最新消息',
   '准备页面',
 ]
 
@@ -594,7 +594,7 @@ test('单测 4：主页启动卡 5 行，标签逐字且按表序', () => {
     .map((m) => m[1])
   assert.deepEqual(painted, ROW_LABELS, '出货文档里真的画了这五行，顺序一致')
   const units = [...html.matchAll(/class="bsc" data-unit="([^"]*)"/g)].map((m) => m[1])
-  assert.deepEqual(units, [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条', ''],
+  assert.deepEqual(units, [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条消息', ''],
     '每一格带着自己那行的量词；末行没有量词（它是「准备页面」，不数东西）')
 })
 
