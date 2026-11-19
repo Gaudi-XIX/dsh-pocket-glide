@@ -246,7 +246,7 @@ try {
     $title = if ($ok) { 'DSH 已重启' } else { 'DSH 已重启（未完全就位）' }
     # 正文说明原因并指路后续动作。
     $body  = if ($ok) {
-      '已就绪。回任意一句话拿新地址。'
+      "DSH 已重启，Pocket 已就绪。`n回复任意消息推送新地址。"
     } else {
       "gui=$gui bridge=$bridge，请回电脑看一眼。"
     }
