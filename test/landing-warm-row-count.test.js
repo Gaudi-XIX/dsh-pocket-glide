@@ -11,7 +11,7 @@
 // （隐藏工作区的成员、`origin === 'subagent'` 的行）。两个公共函数本体一个分支都没加（第 7 条
 // 用例拿 e1e7a8130485bc06bd451e5f040ac2efcc675fec 的原文对比钉死）；也没有偏移量、没有 clamp（第 6 条用例）。
 //
-// 残差按判据 `.agents/docs/ui-unify-pocket-bot-20261030.md:300-321` 的三分类处置：
+// 残差按判据 `F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-unify-pocket-bot-20261030.md:300-321` 的三分类处置：
 //   ① `blankRowVisible`（陈旧空白行）——**已闭合**：它和 `BLANK_ROW_VISIBLE_MS` 都是
 //      `lib/pages.js` 的既有导出（`:201` / `:291`），桥侧 import 后直接调，零复制、不动
 //      `lib/pages.js`。闭合用例见下面「陈旧空白行」与「地板」两条。
@@ -53,7 +53,7 @@ function makeBridge({ rows = [], items = [], pinnedSessionIds, hidden = 'w-bot',
 // 页面侧镜像：真 `renderWorkspaces` + 它读的页面全局
 // ---------------------------------------------------------------------------
 // 判据 1 是 `A === B`：A 是桥的 `pageWarmSummary('landing').rows`，B 是主页真正画出来的
-// `.task-row` 行数（`.agents/docs/ui-unify-pocket-bot-20261030.md:283-285`）。没有真机也要能
+// `.task-row` 行数（`F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-unify-pocket-bot-20261030.md:283-285`）。没有真机也要能
 // 验 A 与 B，所以这里把**页面的渲染器本体**从构建产物里抽出来跑：一个函数都不是重写的。
 //
 // 抽取器同 `test/list-bounds.test.js:90-114`（brace-match + 重名 fail-loud）：`indexOf` 只命中
@@ -178,7 +178,7 @@ const PAGE_TRAILER = [
   'let lastMessageAt={}',
   'let openedAtLedgerReady=true',
   'const sessionSummaries=projectSessionRows(fixture.rows)',
-  // 判据读的是「展开全部工作区后」的行数（`.agents/docs/ui-unify-pocket-bot-20261030.md:284`），
+  // 判据读的是「展开全部工作区后」的行数（`F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-unify-pocket-bot-20261030.md:284`），
   // 所以每张卡都算展开——未分组那一桶的 key 是空串，一并放进集合。
   "const expandedWsIds=new Set(fixture.workspaces.map((w)=>w.ungrouped?'':String(w.workspaceId??'')).concat(['']))",
   'const revealedLists=new Map()',
@@ -217,7 +217,7 @@ const minute = (n) => NOW - n * 60_000
 // 判据 1：A === B（±0）
 // ---------------------------------------------------------------------------
 test('A === B: the card and the landing paint the same number of rows, read three times in a row', () => {
-  // 判据 `.agents/docs/ui-unify-pocket-bot-20261030.md:317` 要求**必须**有这个用例：
+  // 判据 `F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-unify-pocket-bot-20261030.md:317` 要求**必须**有这个用例：
   // 单 part、无陈旧空白行、所有行都不跨 24h 窗口边界 ⇒ `A === B` 精确相等，连采 3 次都相等。
   const rows = [
     rowOf('s-1', minute(50)), rowOf('s-2', minute(30)), rowOf('s-3', minute(10)),

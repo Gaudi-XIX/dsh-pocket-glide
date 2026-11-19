@@ -644,7 +644,7 @@ test('E2 the read-only effort row still tells the truth about the current value'
 })
 
 test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-brand fill', () => {
-  // 2026-10-28 判据换向（.agents/docs/ui-dark-primary-fix-20261028.md + DESIGN.md「The Inverted
+  // 2026-10-28 判据换向（F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-dark-primary-fix-20261028.md + DESIGN.md「The Inverted
   // Primary Rule」）：上一版把深色主按钮改成「品牌蓝底 + 白字」，为的是消除 --ink 反转成近白
   // 带来的夜间高光；但 #fff on #6f86ff 只有 3.22:1，4.5 的正文门槛不达。现契约要求两侧同构：
   // 深色 --ink(#f5f5f6) 底 + --paper(#141416) 字 = 16.89:1。所以本测反过来钉「深色块里不许
@@ -699,7 +699,7 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
 })
 
 test('DM-2 the queue save button falls back to the inverted base, not a brand fill', () => {
-  // 2026-10-28 单 1（.agents/docs/ui-pocket-fix-batch-20261028.md）：`.queue-edit-btn.is-primary`
+  // 2026-10-28 单 1（F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-pocket-fix-batch-20261028.md）：`.queue-edit-btn.is-primary`
   // 把保存按钮写成 #fff on var(--brand)，浅色 4.33:1 / 深色 3.22:1，两侧都不到 4.5 的正文门槛。
   // 删掉这条覆盖后回落到 .queue-edit-btn 的 --surface 底 + --ink 字：浅色 16.39:1 / 深色 14.91:1。
   assert.doesNotMatch(css, /\.queue-edit-btn\.is-primary\{[^}]*background:var\(--brand\)/,
