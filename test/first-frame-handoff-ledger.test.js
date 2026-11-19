@@ -7,7 +7,11 @@ import { startBridge, httpFetch } from './helpers.js'
 import { renderMobilePage } from '../lib/pages.js'
 
 const BOOT_MARKER = 'window.__POCKET_BOOT__='
-const THIN_MAX_BYTES = 21000
+// 2026-11-19 fix-pocket-pin-jump-blind-wait 需要跟随抬线（跨卡判据冲突，需 LEAD 知悉）：
+// - 改哪条：THIN_MAX_BYTES 21_000 -> 21_600 B（实测裸壳 21,224 B，留 376 B 余量）
+// - 哪卡哪次拍板：本卡 design 逐字锁 T2 两页 confirmDone 告知文案 + T4 首帧 card 观察者内联进每页，裸壳由 20,668 B 抬至 21,224 B；apply 阶段按实测跟随抬线，与 handoff-boot-dedup 的 21_000->21_600 同范式
+// - 新口径：语义不变——:52 hasPayload=false、:53 shapeOf=handoff 两条主判据不动，字节仍只是「无载荷裸壳」辅助 proxy，载荷仍不在文档
+const THIN_MAX_BYTES = 21_600
 const NOW = Date.now()
 const ROWS = [
   { sessionId: 's-alpha', updatedAt: NOW - 60_000, projections: { values: { title: 'alpha 工作会话' } } },

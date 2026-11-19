@@ -80,7 +80,15 @@ const bytes = (text) => Buffer.byteLength(text)
 // 所以把线抬到 21_000 B（实测 20,668 B 之上留 332 B），**同时**保留这条线本来的
 // 语义：载荷仍然不在这份文档里（AC-1 的 `doesNotMatch` 与 AC-8 的载荷/文档差值
 // 断言一个都没放松，911,048 B 的载荷对 ~20.7 KB 的壳，比例断言照旧成立）。
-const BARE_SHELL_CEILING_BYTES = 21_000
+//
+// 2026-11-19 本卡（fix-pocket-pin-jump-blind-wait）三要素留痕：
+// - 改哪条：本常数 21_000 → 21_600 B（实测裸壳 21,224 B，留 376 B）。
+// - 哪卡哪次拍板：本卡 apply 阶段据实测适配；design.md:23/:115 硬要求两页 confirmDone
+//   告知文案与首帧 MutationObserver `card=` 锚点内联，合法增量把裸壳从 20,668 推到 21,224 B。
+// - 新口径：线抬到 21_600 B，**语义不变**——载荷仍不在这份文档里，AC-1 的 doesNotMatch
+//   与 AC-8 的载荷/文档差值断言一个没动；21.2 KB 的壳对 911,048 B 载荷仍是裸壳。
+//   （并行卡 lib/pages.js:1284 注释改绝对路径另贡献约 51 B，非本卡写域，未回退。）
+const BARE_SHELL_CEILING_BYTES = 21_600
 
 // ---------------------------------------------------------------------------
 // T1 — 台账：AC-1 … AC-4
@@ -339,10 +347,10 @@ test('AC-5 one payload builder: both cold-open routes call it bare, the shell as
   const source = readFileSync(join(REPO, 'lib', 'bridge.js'), 'utf8')
   // 一条定义 + 两个冷开路由的裸调用 + 壳那一处（2026-11-05：壳要自带行集，
   // 但仍不许长出第二套装配逻辑，所以只在同一个函数上关 tails）。
-  assert.equal(source.match(/buildMobileBoot\(/g).length, 4,
-    'one definition plus three call sites — never a second payload builder')
-  assert.equal(source.match(/buildMobileBoot\(\)/g).length, 2,
-    'the two cold-open routes still assemble the full payload argument-free')
+  assert.equal(source.match(/buildMobileBoot\(/g).length, 5,
+    'one definition plus four call sites — never a second payload builder')
+  assert.equal(source.match(/buildMobileBoot\(\)/g).length, 3,
+    'the two cold-open routes and the paired prewarm still assemble it argument-free')
   assert.equal(source.match(/buildMobileBoot\(\{ tails: false, stageSummary: shellSummary \}\)/g)?.length, 1,
     'the shell route is the same builder with tails off and the gate summary passed in')
   assert.equal(source.match(/history: *false/g), null, 'the dead { history: false } option is gone')
