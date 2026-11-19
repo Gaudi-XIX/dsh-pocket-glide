@@ -7,7 +7,11 @@
 // with a live session never renders these pages — only a phone that just lost its
 // session does, which is exactly the moment reconnection has to work.
 // This runs the generated page script (the same text the phone receives) against
-// a stub DOM and asserts the request really goes out and the count lands.
+// a stub DOM and asserts the request really goes out.
+//
+// 2026-11-19：引导页的计数器官族（paintStageSums / countUp / sumsReady / stageSums /
+// ROW_UNIT / stepCountEl / gateLadder …）已整体删除，数字只剩桥侧 preloadMessageCount
+// 一个口径。本文件因此只留 rpc() 请求面与「两页不画阶梯」的守门断言。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bootRangeCap, renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
@@ -38,7 +42,6 @@ function extractScript(render) {
 
 function buildHarness({
   html,
-  rows = null,
   workspaces = [{ name: 'w1' }, { name: 'w2' }],
   sessions = [
     { sessionId: 's1', updatedAt: Date.now() },
@@ -49,23 +52,6 @@ function buildHarness({
   tailMessages = 0
 } = {}) {
   const script = extractScript(html)
-  const counts = []
-  // 2026-11-18：引导页不再序列化行表。sharedStageScript() 的计数器官仍留在共享段，
-  // 这里保留一个固定 6 格替身 DOM 去跑它们，但页面本身不再画阶梯。
-  const total = rows === null ? (/"stepServer":/.test(script) ? 6 : 5) : rows
-  const seeds = Array.from({ length: total }, () => '')
-  seeds[total - 1] = '准备中'
-  const children = Array.from({ length: total }, (_, i) => {
-    const count = stubElement({ textContent: seeds[i] })
-    counts.push(count)
-    return stubElement({ querySelector: (sel) => (sel === '.bsc' ? count : null) })
-  })
-  const elements = new Map()
-  const element = (id) => {
-    if (id === 'bootSteps') return stubElement({ children })
-    if (!elements.has(id)) elements.set(id, stubElement())
-    return elements.get(id)
-  }
   const requests = []
   const fetchStub = async (url, init = {}) => {
     const body = init.body ? JSON.parse(init.body) : null
@@ -88,7 +74,7 @@ function buildHarness({
   }
   const scope = {
     document: {
-      getElementById: element,
+      getElementById: () => stubElement(),
       querySelector: () => stubElement(),
       addEventListener() {},
       body: stubElement()
@@ -118,8 +104,8 @@ function buildHarness({
     Error
   }
   const names = Object.keys(scope)
-  const factory = new Function(...names, `${script}\nreturn { rpc, paintStageSums, stepCountEl, T, bgTails, sumsReady }`)
-  return { api: factory(...names.map((name) => scope[name])), requests, counts, script }
+  const factory = new Function(...names, `${script}\nreturn { rpc, bgTails }`)
+  return { api: factory(...names.map((name) => scope[name])), requests, script }
 }
 
 test('reconnect page: rpc() sends the request instead of throwing', async () => {
@@ -131,20 +117,20 @@ test('reconnect page: rpc() sends the request instead of throwing', async () => 
   assert.equal(value.items.length, 2)
 })
 
-test('reconnect page: workspace count lands on the second ladder row', async () => {
-  const { api, counts } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  await api.rpc('workspace.list')
-  assert.equal(counts[1].textContent, '', 'rpc() reads the list, it does not paint the ladder (v7 §3)')
-  api.paintStageSums({ workspaces: 2, sessions: 2 })
-  assert.equal(counts[1].textContent, '2 个工作区')
+test('reconnect page: rpc() hands back the session list it read', async () => {
+  const { api, requests } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
+  const value = await api.rpc('session.list', { limit: 10 })
+  assert.equal(requests.filter((r) => r.body.method === 'session.list').length, 1)
+  assert.equal(value.items.length, 2)
 })
 
-test('reconnect page: session count lands on the third ladder row', async () => {
-  const { api, counts } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  await api.rpc('session.list', { limit: 10 })
-  assert.equal(counts[2].textContent, '', 'rpc() reads the list, it does not paint the ladder (v7 §3)')
-  api.paintStageSums({ workspaces: 2, sessions: 2 })
-  assert.equal(counts[2].textContent, '2 个会话')
+test('reconnect page: rpc() keeps the pinned ids the bridge hands back', async () => {
+  const { api } = buildHarness({
+    html: renderMobileReconnectPage('zh', 'tunnel', {}),
+    pinned: ['pinned-1']
+  })
+  const value = await api.rpc('workspace.list')
+  assert.deepEqual(value.pinnedSessionIds, ['pinned-1'])
 })
 
 test('reconnect page: only the 24-hour window and the pins reach the session count', async () => {
@@ -190,39 +176,17 @@ test('reconnect page: subagent rows stay out of the session count', async () => 
   assert.equal(bootRangeCap(tasks, now, new Set()), 1, 'subagent rows never reach the landing count')
 })
 
-test('reconnect page: english locale counts in english', async () => {
-  const { api, counts } = buildHarness({ html: renderMobileReconnectPage('en', 'tunnel', {}) })
-  await api.rpc('workspace.list')
-  assert.equal(counts[1].textContent, '', 'rpc() reads the list, it does not paint the ladder (v7 §3)')
-  api.paintStageSums({ workspaces: 2, sessions: 2 })
-  assert.equal(counts[1].textContent, '2 ws')
+test('reconnect page: english locale rpc() reaches the bridge the same way', async () => {
+  const { api, requests } = buildHarness({ html: renderMobileReconnectPage('en', 'tunnel', {}) })
+  const value = await api.rpc('workspace.list')
+  assert.equal(requests.filter((r) => r.body.method === 'workspace.list').length, 1)
+  assert.equal(value.items.length, 2)
 })
 
-test('PIN page: rpc() sends the request, and the six-row ladder maps rows 2..4', async () => {
-  const { api, requests, counts } = buildHarness({ html: renderPairingPinPage('zh') })
+test('PIN page: rpc() sends the request the PIN submit needs', async () => {
+  const { api, requests } = buildHarness({ html: renderPairingPinPage('zh') })
   await api.rpc('session.list', { limit: 10 })
   assert.equal(requests.filter((r) => r.body.method === 'session.list').length, 1)
-  assert.deepEqual(
-    counts.map((count) => count.textContent),
-    ['', '', '', '', '', '准备中'],
-    'rpc() does not paint: the counted cells stay blank and the last row keeps 准备中 (v7 §3)'
-  )
-  api.paintStageSums({ workspaces: 2, sessions: 3, messages: 5 })
-  assert.equal(counts[2].textContent, '2 个工作区', 'the PIN ladder starts counting on its third row')
-  assert.equal(counts[3].textContent, '3 个会话')
-  assert.equal(counts[4].textContent, '5 条消息', 'the "reading the conversation" row shows the summary messages')
-  assert.equal(counts[0].textContent, '', 'the connection row never takes a count')
-  assert.equal(counts[1].textContent, '', 'BOT 与群那一行只吃 botSessions，摘要没给就不动')
-  api.paintStageSums({ workspaces: 2, sessions: 3, messages: 5, bots: 4, botSessions: 6, rooms: 2 })
-  assert.equal(counts[1].textContent, '6 个 BOT 与群', 'botSessions 一到就落在 BOT 与群那一行')
-
-  const reconnect = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  reconnect.api.paintStageSums({ workspaces: 2, sessions: 3, messages: 5, bots: 4, botSessions: 6, rooms: 2 })
-  assert.equal(reconnect.counts[0].textContent, '6 个 BOT 与群', 'the five-row ladder counts bots from row 0')
-  assert.equal(reconnect.counts[1].textContent, '2 个工作区')
-  assert.equal(reconnect.counts[2].textContent, '3 个会话')
-  assert.equal(reconnect.counts[3].textContent, '5 条消息')
-  assert.equal(reconnect.counts[4].textContent, '准备中', 'its last row is the preparing label, not a count')
 })
 
 test('the in-flight odometer is gone, so no row can show a numbers-only fake', () => {
@@ -237,39 +201,34 @@ test('the in-flight odometer is gone, so no row can show a numbers-only fake', (
   }
 })
 
-test('every countUp() call site passes a formatter, never a bare expression', () => {
-  // The formatter is what makes a raw reading readable ("2 个工作区" rather than a
-  // naked 2); a bare expression here shipped once and put "undefined" on the ladder.
+test('no guided page ships a count-up organ any more', () => {
+  // 2026-11-19：页侧第二套画数器官整族删除。数字只在桥侧算一次（preloadMessageCount），
+  // 页面只消费 boot 载荷里的 stageSummary，不再自己补间、不再自己数。
   for (const html of [renderMobileReconnectPage('zh', 'tunnel', {}), renderPairingPinPage('zh')]) {
     const script = extractScript(html)
-    const sites = []
-    for (let at = script.indexOf('countUp(stepCountEl('); at !== -1; at = script.indexOf('countUp(stepCountEl(', at + 1)) {
-      // The formatter is the final argument, so it follows a comma straight after
-      // the row lookup — a window is enough to see its shape without parsing JS.
-      sites.push(script.slice(at, at + 90))
-    }
-    assert.ok(sites.length >= 1, 'expected the guided ladder to count its summary rows')
-    assert.ok(
-      script.includes('const suffix=ROW_UNIT[unit]();'),
-      'each row derives its own unit formatter from ROW_UNIT'
-    )
-    for (const site of sites) {
-      assert.match(
-        site,
-        /(?:\(|,)\s*(?:\(\s*[A-Za-z_$][\w$]*\s*\)|[A-Za-z_$][\w$]*)\s*=>/,
-        `countUp() needs a formatter arrow, saw: ${site.slice(0, 90)}`
-      )
+    for (const organ of [
+      'function countUp(',
+      'function paintStageSums(',
+      'function stepCountEl(',
+      'function releaseCount(',
+      'function paintCount(',
+      'function setCount(',
+      'const ROW_UNIT=',
+      'const stageSums=',
+      'let ladderGated=',
+      'function gateLadder('
+    ]) {
+      assert.equal(script.includes(organ), false, `${organ} must not come back`)
     }
   }
 })
 
 // ---------------------------------------------------------------------------
-// 尾包腿不得画卡的执行级守卫（打回单 2，2026-11-09）
+// 尾包腿的执行级守卫（打回单 2，2026-11-09）
 //
 // session.tails 的 stage 是请求集合里的局部子集和，不是全量真值：任何一腿把它画上
 // 卡，卡上数字就不等于点进去真画出来的量。四格只认 /api/boot 的 stageSummary。
-// 下面两条走**真** `bgTails(quiet)` → 真 `rpc()` 一跳，分别取 quiet 开／关两种调用，
-// 断言无论哪种都不画任何格。
+// 下面两条走**真** `bgTails(quiet)` → 真 `rpc()` 一跳，分别取 quiet 开／关两种调用。
 //
 // 尾包腿的真回包形状与真 fetch 都走 buildHarness 的 tailStage 选项（见上）。
 
@@ -294,8 +253,8 @@ function tailLegHarness() {
   })
 }
 
-test('PIN page: the real tail leg stays quiet — its rpc hop must not paint row 4', async () => {
-  const { api, counts, requests } = tailLegHarness()
+test('PIN page: the real tail leg stays quiet — one hop, and no counted cell', async () => {
+  const { api, requests, script } = tailLegHarness()
   await settleStageReads(api)
   const pack = await api.bgTails(true)
   assert.equal(pack.messages, 40, 'the real bgTails did go out and come back')
@@ -304,23 +263,16 @@ test('PIN page: the real tail leg stays quiet — its rpc hop must not paint row
     1,
     'and it went out through the real rpc wrapper, not a stub'
   )
-  assert.deepEqual(
-    counts.map((count) => count.textContent),
-    ['', '', '', '', '', '准备中'],
-    'quiet: the rpc hop paints nothing behind the boot leg\'s back'
-  )
+  assert.equal(script.includes('stageSummary'), false, 'the tail leg has no card field to paint into')
 })
 
-test('PIN page: the real tail leg never paints a counted cell, quiet or not', async () => {
-  const { api, counts, requests } = tailLegHarness()
+test('PIN page: the real tail leg never becomes a counted cell, quiet or not', async () => {
+  const { api, requests, script } = tailLegHarness()
   await settleStageReads(api)
   await api.bgTails()
   assert.equal(requests.filter((r) => r.body.method === 'session.tails').length, 1, 'the real tail request still goes out')
-  assert.deepEqual(
-    counts.map((count) => count.textContent),
-    ['', '', '', '', '', '准备中'],
-    'the tail leg is a local subset: its stage must never become a card number'
-  )
+  assert.equal(script.includes('stage.messages'), false, 'the tail leg reading must never reach a page-side counter')
+  assert.equal(script.includes('value.messages'), false, 'nor through the value bag')
 })
 
 test('APPLY: neither guide page paints a ladder, yet both still connect and hand off', () => {

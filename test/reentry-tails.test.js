@@ -79,6 +79,7 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
       }, 10)
     })
   }
+  const ovState = [-1, -1, -1, -1, 0]
   const api = new Function(
     'rpc',
     'applyBootTails',
@@ -114,11 +115,11 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
     {},
     10,
     30,
-    [-1, -1, -1, -1, 0],
+    ovState,
     { refresh: () => {} },
     0,
   )
-  return { fn, calls, applied, preloadInputs, maxInFlight: () => maxInFlight }
+  return { fn, calls, applied, preloadInputs, state: ovState, maxInFlight: () => maxInFlight }
 }
 
 const boot = (over = {}) => ({
@@ -131,7 +132,7 @@ const boot = (over = {}) => ({
 test('B1 按 TAIL_BATCH_MAX 切批并发发射：24 个 id ⇒ 3 批，批内 ≤10，三批同时在飞', async () => {
   const ids = Array.from({ length: 24 }, (_, i) => 's' + i)
   const h = legsFor({ ids })
-  const sum = await h.fn(boot())
+  await h.fn(boot())
   assert.equal(h.calls.length, 3, '24 个 id 按 10 切三批')
   for (const call of h.calls) {
     assert.equal(call.method, 'session.tails', '发的就是增量尾包那条 rpc')
@@ -143,7 +144,7 @@ test('B1 按 TAIL_BATCH_MAX 切批并发发射：24 个 id ⇒ 3 批，批内 �
     '分批按顺序切，不重不漏'
   )
   assert.equal(h.maxInFlight(), 3, '三批必须在同一个同步点并发发起，不许串行相加')
-  assert.equal(sum, 6, '三批各 2 条 ⇒ 真数 6')
+  assert.equal(h.applied.length, 3, '三批的尾包都落进缓存，一条也不丢')
 })
 
 test('B2 id 集取 boot 载荷、走同一份 bootPreloadIds：行集/置顶/隐藏/归档/三区都从 boot 来', async () => {
@@ -169,22 +170,6 @@ test('B2 id 集取 boot 载荷、走同一份 bootPreloadIds：行集/置顶/隐
   assert.ok(input.zones.other && input.zones.room, '三区键齐全（空也要在）')
 })
 
-test('B3 任一批 complete!==true 就留白：第四格 -1，已到的尾包照样落缓存', async () => {
-  const h = legsFor({
-    ids: Array.from({ length: 20 }, (_, i) => 's' + i),
-    rpcImpl: (method, payload, index) =>
-      Promise.resolve(
-        index === 1
-          ? { complete: false, messages: null, tails: { bad: { events: [] } } }
-          : { complete: true, messages: 2, tails: { good: { events: [] } } }
-      ),
-  })
-  const sum = await h.fn(boot())
-  assert.equal(sum, null, '部分批次不许当全量数交出去')
-  assert.equal(h.maxInFlight.call ? 0 : 0, 0)
-  assert.equal(h.applied.length >= 1, true, '拿回来的尾包仍要落 tailCache —— 能用的先用')
-})
-
 test('B4 一批 reject 就上抛：第四格先回留白，异常交给收卡门去亮 #listError', async () => {
   const h = legsFor({
     ids: Array.from({ length: 20 }, (_, i) => 's' + i),
@@ -196,23 +181,38 @@ test('B4 一批 reject 就上抛：第四格先回留白，异常交给收卡门
   await assert.rejects(() => h.fn(boot()), /boom/)
 })
 
-test('B5 空集是 vacuous complete：不发 rpc，第四格交真值 0', async () => {
+test('B3 批自报 incomplete 也不再留痕于页侧：已到的尾包照样落缓存', async () => {
+  const h = legsFor({
+    ids: Array.from({ length: 20 }, (_, i) => 's' + i),
+    rpcImpl: (method, payload, index) =>
+      Promise.resolve(
+        index === 1
+          ? { complete: false, messages: null, tails: { bad: { events: [] } } }
+          : { complete: true, messages: 2, tails: { good: { events: [] } } }
+      ),
+  })
+  await h.fn(boot())
+  assert.equal(h.applied.length >= 1, true, '拿回来的尾包仍要落 tailCache —— 能用的先用')
+  assert.equal(h.state[3], -1, '页侧不再自己汇总、也不写第四格：那个数只由桥侧给')
+})
+
+test('B5 空集：不发 rpc，也不碰第四格（页侧没有第二套计数）', async () => {
   const h = legsFor({ ids: [] })
-  const sum = await h.fn(boot())
+  await h.fn(boot())
   assert.equal(h.calls.length, 0, '没有要预取的会话就不发请求')
-  assert.equal(sum, 0, '空集交 0，不交 null')
+  assert.equal(h.state[3], -1, '空集也不写 0：没数过就是没数过，留白交给桥侧的 null')
 })
 
-test('B6 真 0 不算留白：全部批 complete 且 messages 为 0 时写 0', async () => {
+test('B6 真 0 也是桥侧的事：页侧不写第四格', async () => {
   const h = legsFor({ ids: ['s0'], rpcImpl: () => Promise.resolve({ complete: true, messages: 0, tails: { s0: { events: [] } } }) })
-  const sum = await h.fn(boot())
-  assert.equal(sum, 0, '空会话的真读数就是 0')
+  await h.fn(boot())
+  assert.equal(h.state[3], -1, '桥侧交 0 还是 null 由 session.tails 决定，页侧原样不动')
 })
 
-test('B7 第四格写回：成功写真数，失败写 -1，且不再越权去推阶梯', async () => {
+test('B7 第四格一个字都不写，也不越权推阶梯：成功与失败都一样', async () => {
   const okState = [-1, -1, -1, -1, 0]
-  // R2/R3 后阶梯按行自推（beat 每拍自己轮 lock(i)），reentryTails 只写 ovState[3]，
-  // 不再需要（也不允许）去调阶梯的 refresh。这里把三个阶梯方法都做成一调就抛，
+  // R2/R3 后阶梯按行自推（beat 每拍自己轮 lock(i)）；本卡之后页侧连 ovState[3] 也不写了——
+  // 那个数只由桥侧的 preloadMessageCount 一次算出。这里把三个阶梯方法都做成一调就抛，
   // 任何人再往 reentryTails 里塞 ovLadder.refresh()/settleLast()/halt() 都会直接红。
   const noLadderCall = () => { throw new Error('reentryTails must not nudge the ladder: the beat loop polls lock(i) itself') }
   const make = (rpcImpl) =>
@@ -227,7 +227,7 @@ test('B7 第四格写回：成功写真数，失败写 -1，且不再越权去�
       'TAIL_COVER_MAX',
       'ovState',
       'ovLadder',
-    'RPC_NO_TIMEOUT',
+      'RPC_NO_TIMEOUT',
       SRC + '\nreturn reentryTails',
     )(
       rpcImpl,
@@ -242,13 +242,10 @@ test('B7 第四格写回：成功写真数，失败写 -1，且不再越权去�
       { refresh: noLadderCall, settleLast: noLadderCall, halt: noLadderCall },
       0,
     )
-  await make(() => Promise.resolve({ complete: true, messages: 5, tails: {} }))(
-    boot()
-  )
-  assert.equal(okState[3], 5, '全部批完整 ⇒ 第四格写真数')
-  // 若 reentryTails 越权去调阶梯，noLadderCall 已在上面抛出，用例直接红：阶梯自推由 beat 负责。
+  await make(() => Promise.resolve({ complete: true, messages: 5, tails: {} }))(boot())
+  assert.equal(okState[3], -1, '成功也不写第四格：真数由桥侧首包/尾巴包带下来')
   await assert.rejects(() => make(() => Promise.reject(new Error('x')))(boot()), /x/)
-  assert.equal(okState[3], -1, '失败 ⇒ 第四格回到留白（上抛之前先写 -1）')
+  assert.equal(okState[3], -1, '失败同样不写：可见出口是收卡门的 #listError')
 })
 
 // B0 静态作用域守卫：reentryTails 必须与 ovState / ovLadder 同处一个词法作用域。

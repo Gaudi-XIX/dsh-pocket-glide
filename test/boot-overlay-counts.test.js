@@ -226,7 +226,7 @@ test('L1 第一、二行取本次 boot 摘要的行数，不取 payload 全量�
     h.tick(STEP_MS)
     assert.equal(h.rows[2].cell.textContent, '4 个会话', '第 2 行取摘要的会话数，不是 payload 的 402 行')
     h.tick(STEP_MS)
-    assert.equal(h.rows[3].cell.textContent, '3 条消息', '第 3 行取摘要的消息数')
+    assert.equal(h.rows[3].cell.textContent, '3 条', '第 3 行取摘要的消息数')
     assert.equal(h.ovState[0], 3, '第 0 槽＝boot 摘要的 botSessions（bots 2 + rooms 1）')
     assert.equal(h.ovState[1], 4, '第 1 槽＝boot 摘要的 4 张 .ws-card')
     assert.equal(h.ovState[2], 4, '第 2 槽＝boot 摘要的 4 行 .task-row，不是 payload 的 402 行')
@@ -315,7 +315,7 @@ test('读数跟着摘要走：页面画了几行都不改卡上的数，payload 
     assert.equal(b.ovState[2], 9)
     assert.equal(b.ovState[3], 1)
     assert.equal(b.rows[2].cell.textContent, '9 个会话')
-    assert.equal(b.rows[3].cell.textContent, '1 条消息')
+    assert.equal(b.rows[3].cell.textContent, '1 条')
   } finally {
     b.stop()
   }
@@ -348,7 +348,7 @@ test('反方向：DOM 画的与摘要不一致时，卡上只认摘要', () => {
     assert.equal(h.rows[0].cell.textContent, '6 个 BOT 与群')
     assert.equal(h.rows[1].cell.textContent, '2 个工作区')
     assert.equal(h.rows[2].cell.textContent, '3 个会话')
-    assert.equal(h.rows[3].cell.textContent, '5 条消息')
+    assert.equal(h.rows[3].cell.textContent, '5 条')
   } finally {
     h.stop()
   }
@@ -412,10 +412,10 @@ test('M7 没有人为等待上限：列表请求 15 秒还没回，卡既不 hal
 // 判据 1／2（卡 2026-11-18-feature-pocket-reentry-overlay-merge-wait）：
 // 重进那趟的露卡门与收卡门
 //
-// 壳形态（关闭后外面点链接进来）没有尾巴包 ⇒ `stageSummary.messages` 恒为 null
-// （lib/bridge.js 的 `if (!withTails) fitShellBudget` 分支无条件覆盖）。旧门要求
-// `typeof messages === 'number'`，于是重进这趟 ovSummary 恒 null、卡根本不露。现在
-// messages 不进这道门，第四格由 reentryTails 那条腿用真条数回填；回填不到就留白。
+// 壳形态（关闭后外面点链接进来）没有尾巴包 ⇒ `stageSummary.messages` 为 null
+// （lib/bridge.js 的 `if (!withTails) fitShellBudget` 分支无条件覆盖）。六键同门
+// 要求 `typeof messages === 'number'`，于是 messages 为 null 时 ovSummary 恒 null、
+// 卡根本不露。第四格不再由 reentryTails 回填，直接随门一起放行/拦。
 // ---------------------------------------------------------------------------
 
 test('R1 引导页那张票只作残留清理：它不再压住落地卡，带票那趟照样露卡', () => {
@@ -438,17 +438,14 @@ test('R1 引导页那张票只作残留清理：它不再压住落地卡，带�
   }
 })
 
-test('R2 壳形态 messages 为 null 也露卡：第四格留白，不写 0 假数，fail-closed 收卡', async () => {
+test('R2 壳形态 messages 为 null 时不露卡：六键同门拦住，fail-closed 收卡', async () => {
   const h = harness({ bootPayload: { stageSummary: { ...SUMMARY, messages: null } } })
   try {
-    assert.equal(h.overlay.hidden, false, 'messages 不在露卡门里：壳形态恒 null，卡仍要露')
-    assert.equal(h.ovState[3], -1, '第四格不拿 null 当 0')
-    assert.equal(h.rows[3].cell.textContent, '', '第四行留白——读到 0 与根本没读到必须能分辨')
-    h.bootMark()
-    await h.ovSettle()
-    assert.equal(h.ovState[4], -1, '有格没真值就不写「已就绪」')
-    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, 'fail-closed 不写末行')
-    assert.equal(h.overlay.hidden, true, '缺一格也照样收卡，不把页面堵在这张卡上')
+    assert.equal(h.overlay.hidden, true, 'messages 为 null，ovSummary 为 null，卡不露')
+    assert.equal(h.ovLadder, null, 'ovLadder 为 null，阶梯根本不启动')
+    assert.equal(h.rows[3].cell.textContent, '', '第四行留白')
+    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '不写末行')
+    // 卡不露，overlay.hidden 保持 true
   } finally {
     h.stop()
   }
@@ -584,7 +581,7 @@ const ROW_LABELS = [
   '同步 BOT 与群',
   '同步工作区',
   '同步会话列表',
-  '同步消息数量',
+  '预载消息',
   '准备页面',
 ]
 
@@ -597,7 +594,7 @@ test('单测 4：主页启动卡 5 行，标签逐字且按表序', () => {
     .map((m) => m[1])
   assert.deepEqual(painted, ROW_LABELS, '出货文档里真的画了这五行，顺序一致')
   const units = [...html.matchAll(/class="bsc" data-unit="([^"]*)"/g)].map((m) => m[1])
-  assert.deepEqual(units, [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条消息', ''],
+  assert.deepEqual(units, [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条', ''],
     '每一格带着自己那行的量词；末行没有量词（它是「准备页面」，不数东西）')
 })
 

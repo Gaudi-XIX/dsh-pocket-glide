@@ -1,0 +1,333 @@
+// 预载消息数量（阶梯第 4 格）的唯一口径 —— 本卡 T1–T5 的终点锚。
+//
+// 缺陷：同一个数在两处各算一遍。桥侧 `buildMobileBoot` 把 `stageSummary.messages`
+// 留在壳分支的 null 上、页侧 `reentryTails` 又按自己的 RPC 回包累加一遍，于是
+// 「卡上写 4、真画出来 49」「壳形态恒留白」两种漂移同时存在（2026-10-21 用户原话）。
+// 定案：一个函数 `preloadMessageCount(tails, complete)`，只在桥侧算一次：
+//   ① 没数完（complete !== true）⇒ null，绝不写 0；
+//   ② 没有参与预载的会话（空对象 / 非对象）⇒ null（空集是 vacuous complete，但
+//      「一条都没预载」与「预载了 0 条」在界面上必须是两件事）；
+//   ③ 真数出 0 条 ⇒ 0（实测值，不是留白），由露卡门的 typeof 门照常放行；
+//   ④ 其余 ⇒ 与 `countVisibleMessageUnits` 同值（同一份 `visibleMessages` 归并）。
+//
+// 页侧只剩「typeof === 'number'」这道门与展示，不再自算——下面 T6.2b 钉的是行为终点
+// （null 不出卡、number 出卡），不是「源码里有 wm 这个名字」。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  botToPocketRows,
+  countVisibleMessageUnits,
+  preloadMessageCount,
+  renderMobilePage
+} from '../lib/pages.js'
+import { LanMobileBridge } from '../lib/bridge.js'
+
+const MIN = 60 * 1000
+// 与 lib/bridge.js `const TAILS_MAX_SESSIONS = 30` 同口径（未导出，故在此复写）。
+const TAILS_MAX_SESSIONS = 30
+
+/** 与 test/messages-cell-coverage.test.js 的 userRecord 同形：一页一条用户消息。 */
+function userTail(id) {
+  return {
+    events: [{
+      seq: 1,
+      event: {
+        type: 'user/message',
+        time: Date.now() - MIN,
+        data: {
+          message: {
+            source: { kind: 'user' },
+            content: [{ type: 'text', text: 'tail ' + id }],
+            stream: 'x',
+            header: 'h',
+            meta: 'm'
+          }
+        }
+      }
+    }]
+  }
+}
+
+// ---------------------------------------------------------------------------
+// T6.1 单测：一个口径、四种边界
+// ---------------------------------------------------------------------------
+
+test('T6.1 未数完一律留白：complete 不是 true 时不给数，也不写 0', () => {
+  const tails = { s1: userTail('s1'), s2: userTail('s2') }
+  for (const complete of [false, null, undefined, 0, 'true', 1]) {
+    assert.equal(preloadMessageCount(tails, complete), null, `complete=${String(complete)} 必须留白`)
+  }
+})
+
+test('T6.1 空集与非对象留白：没有参与预载的会话时不给 0', () => {
+  assert.equal(preloadMessageCount({}, true), null, '空对象是 vacuous complete，但仍留白')
+  assert.equal(preloadMessageCount(null, true), null)
+  assert.equal(preloadMessageCount(undefined, true), null)
+  assert.equal(preloadMessageCount('tails', true), null)
+  assert.equal(preloadMessageCount(7, true), null)
+})
+
+test('T6.1 实测 0 条仍是 0：真数出来就是真读数，不跟「没数」混成一件事', () => {
+  // 只有一条不产生气泡的记录：turn/start 之外没有 user/assistant 行。
+  const tails = { s1: { events: [{ seq: 1, event: { type: 'turn/start', time: Date.now() - MIN, data: {} } }] } }
+  assert.equal(preloadMessageCount(tails, true), 0, '数出 0 条要交 0，不是 null')
+  assert.equal(preloadMessageCount(tails, false), null, '同一份 tails，没数完仍是 null')
+})
+
+test('T6.1 正常值与 countVisibleMessageUnits 同值（同一份 visibleMessages 归并）', () => {
+  const tails = { s1: userTail('s1'), s2: userTail('s2'), s3: userTail('s3') }
+  assert.equal(preloadMessageCount(tails, true), countVisibleMessageUnits(tails))
+  assert.equal(preloadMessageCount(tails, true), 3, '三页各一条用户消息 ⇒ 3')
+})
+
+test('T6.1 报错的尾巴不算数：一条 error 也要按「没数完」留白', () => {
+  const tails = { s1: userTail('s1'), s2: { error: 'boom' } }
+  assert.equal(preloadMessageCount(tails, true), 1, 'countVisibleMessageUnits 会跳过 error 尾巴')
+  // 真实调用点（桥侧）在 error 尾巴出现时把 complete 判成 false，所以对外是 null。
+  assert.equal(preloadMessageCount(tails, false), null)
+})
+
+// ---------------------------------------------------------------------------
+// 桥夹具：与 test/messages-cell-coverage.test.js 同形（Object.create 原型桥）
+// ---------------------------------------------------------------------------
+
+function makeBridge({ items = [], failFor = null } = {}) {
+  const bridge = Object.create(LanMobileBridge.prototype)
+  bridge.logs = []
+  bridge.log = () => {}
+  bridge.locale = () => 'zh'
+  bridge.now = () => Date.now()
+  bridge.iconDataUri = null
+  bridge.pendingQuestions = new Map()
+  bridge.workspaceSnapshot = { items: [] }
+  bridge.noteSavings = () => {}
+  bridge.cachedSettings = async () => ({ ok: true, value: {} })
+  bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
+  bridge.invokeHarness = async (endpoint, args) => {
+    if (endpoint === 'session/page') {
+      const id = args?.request?.address?.sessionId
+      if (failFor && id === failFor) return { ok: false }
+      return { ok: true, value: { records: userTail(id).events } }
+    }
+    return { ok: false }
+  }
+  return bridge
+}
+
+const rows = (n) => Array.from({ length: n }, (_, i) => ({
+  sessionId: `s${i + 1}`,
+  updatedAt: Date.now() - (i + 1) * MIN,
+  projections: { asOfSeq: 42 }
+}))
+
+// ---------------------------------------------------------------------------
+// T6.2 两形状同值：嵌入文档与壳读的就是同一份读数
+// ---------------------------------------------------------------------------
+
+test('T6.2 嵌入文档与壳形状的 stageSummary.messages 同值（壳不重算、也不抹成 null）', async () => {
+  const items = rows(3)
+  const bridge = makeBridge({ items })
+  const embedded = await bridge.buildMobileBoot()
+  assert.equal(embedded.stageSummary.messages, 3, '嵌入文档：三个会话各一条用户消息 ⇒ 3')
+  assert.equal(bridge._landingMessages, 3, '同一次落地的存底，供壳侧照抄')
+  // pageWarmSummary 读的是 held 的会话列表（壳分支没有尾巴包，只能沿用上一次读数）。
+  bridge._sessionListValue = { result: { ok: true, value: { items } } }
+  const warm = bridge.pageWarmSummary('landing')
+  assert.equal(warm.messages, 3, '预热摘要命中同一个数')
+  const shell = await bridge.buildMobileBoot({ tails: false, stageSummary: warm })
+  assert.equal(shell.stageSummary.messages, 3, '壳形状与嵌入文档同值')
+  assert.equal('tails' in shell, false, '壳形状仍然不带尾巴包（两形状只差体积）')
+})
+
+test('T6.2 壳形状显式传入旧读数时照抄（唯一字段、没有第二套算法）', async () => {
+  const bridge = makeBridge({ items: rows(3) })
+  const shell = await bridge.buildMobileBoot({ tails: false, stageSummary: { messages: 7 } })
+  assert.equal(shell.stageSummary.messages, 7, '壳只做投影，不在本页重算')
+})
+
+// ---------------------------------------------------------------------------
+// T6.2b 露卡门行为终点：null 不出卡、number 出卡
+//
+// `ovSummary` 在注入脚本内，测试直接调不到；沿用 test/boot-overlay-counts.test.js 的
+// 手法：从出货页真输出里切出 `ladderRun` 定义与冷启动卡那一段，用 new Function 把
+// DOM／时钟／存储换成替身，跑的是真源码。
+// ---------------------------------------------------------------------------
+
+const ROWS = botToPocketRows(true)
+const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
+
+function blocks() {
+  return [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+}
+
+function ladderSource() {
+  const block = blocks().find((source) => source.includes('function ladderRun('))
+  assert.ok(block, '出货页里找不到 ladderRun 的定义')
+  return block
+}
+
+function cardSource() {
+  const block = blocks().find((source) => source.includes("const bootOv=$('bootOverlay')"))
+  assert.ok(block, '出货页里找不到冷启动卡那一段')
+  const start = block.indexOf("const bootOv=$('bootOverlay')")
+  const end = block.indexOf('if(handoff){applyBootData(boot)')
+  assert.ok(end > start, '出货页里冷启动卡那一段的首尾锚点对不上')
+  // top-level await 在 new Function 里不合法；这一行属于加载流程、不属于这张卡。
+  return block.slice(start, end).replace(/const fb=await globalThis\.__fB;[^\n]*\n/, '')
+}
+
+function fakeRows() {
+  return ROWS.map((spec) => {
+    const cell = {
+      textContent: spec.blank ? '' : (spec.start ? spec.start : '0' + spec.unit),
+      dataset: spec.blank ? { unit: spec.unit, blank: '1' } : { unit: spec.unit },
+      _final: false,
+      _scan: null
+    }
+    const row = {
+      _final: false,
+      _active: false,
+      _done: false,
+      querySelector: (sel) => (sel === '.bsc' ? cell : null),
+      classList: {
+        toggle: (name, on) => {
+          if (name === 'is-active') row._active = !!on
+          else if (name === 'is-done') row._done = !!on
+        },
+        contains: (name) => (name === 'is-active' ? row._active : row._done)
+      }
+    }
+    return { spec, row, cell }
+  })
+}
+
+function harness({ bootPayload }) {
+  const timers = new Map()
+  let seq = 0
+  let now = 0
+  const setTimeoutStub = (fn, ms) => {
+    const id = ++seq
+    timers.set(id, { at: now + (ms || 0), fn })
+    return id
+  }
+  const clearTimeoutStub = (id) => timers.delete(id)
+  const tick = (ms) => {
+    const end = now + (ms || 0)
+    for (let guard = 0; guard < 10000; guard += 1) {
+      let next = null
+      for (const [id, timer] of timers) {
+        if (timer.at <= end && (next === null || timer.at < timers.get(next).at)) next = id
+      }
+      if (next === null) break
+      const timer = timers.get(next)
+      timers.delete(next)
+      now = Math.max(now, timer.at)
+      timer.fn()
+    }
+    now = end
+  }
+
+  const slots = fakeRows()
+  const overlay = {
+    hidden: true,
+    querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : [])
+  }
+  const store = new Map()
+  const sessionStorage = {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key)
+  }
+  const listError = { textContent: '' }
+  const documentStub = {
+    getElementById: (id) => (id === 'bootOverlay' ? overlay : id === 'listError' ? listError : null),
+    querySelectorAll: (sel) => new Array(sel === '.ws-card' ? 4 : sel === '.task-row' ? 4 : 0)
+  }
+  const $ = (id) => documentStub.getElementById(id)
+  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark,setLegs:(p)=>{reentryLegs=p}}`
+  const make = new Function(
+    '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
+    'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', body
+  )
+  const api = make(
+    $, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub,
+    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), {},
+    () => bootPayload, null, () => new Promise(() => {}),
+    (id, error) => {
+      const box = documentStub.getElementById(id)
+      if (box) box.textContent = String((error && error.message) || '')
+    }
+  )
+  return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError }
+}
+
+const STEP_MS = 200
+const advance = (h, beats = 4) => { for (let k = 0; k < beats; k += 1) h.tick(STEP_MS) }
+
+test('T6.2b messages 为 null 时不出卡：阶梯根本不启动，第四格与末行都不写', () => {
+  const h = harness({
+    bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: null, bots: 2, botSessions: 3, rooms: 1 } }
+  })
+  try {
+    assert.equal(h.overlay.hidden, true, '六格缺一格（messages）⇒ 卡不露')
+    assert.equal(h.ovLadder, null, 'ovLadder 为 null，阶梯不启动')
+    advance(h)
+    for (const slot of h.rows) assert.equal(slot.cell._final, false, '一行都没被定稿')
+    assert.equal(h.rows[3].cell.textContent, '', '第四格留白')
+    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '末行不写')
+    assert.equal(h.ovState[3], -1, '没写数就不该有第 3 槽读数')
+  } finally {
+    h.stop()
+  }
+})
+
+test('T6.2b messages 为 number 时出卡：第四行按同一口径写下发的数', () => {
+  const h = harness({
+    bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 } }
+  })
+  try {
+    assert.equal(h.overlay.hidden, false, '六格齐 ⇒ 露卡')
+    assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
+    advance(h)
+    assert.equal(h.rows[3].cell.textContent, '5 条', '第四行＝桥侧下发的同一个数')
+    assert.equal(h.ovState[3], 5, '第 3 槽就是那个数，页侧没再算一遍')
+    h.ovReady()
+    h.tick(STEP_MS)
+    assert.equal(h.rows[4].cell.textContent, '已就绪')
+    h.tick(500)
+    assert.equal(h.overlay.hidden, true, '末行停留后收卡')
+  } finally {
+    h.stop()
+  }
+})
+
+test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
+  const h = harness({
+    bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 0, bots: 2, botSessions: 3, rooms: 1 } }
+  })
+  try {
+    assert.equal(h.overlay.hidden, false, 'typeof 0 === "number" ⇒ 门放行')
+    advance(h)
+    assert.equal(h.rows[3].cell.textContent, '0 条', '第四行写 0 条')
+  } finally {
+    h.stop()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// T6.2c 未完成回归：嵌在文档里的读数也必须守「没数完不给数」
+// ---------------------------------------------------------------------------
+
+test('T6.2c 尾巴有 error ⇒ 嵌入文档 messages 为 null（既有强度不下调）', async () => {
+  const bridge = makeBridge({ items: rows(2), failFor: 's2' })
+  const payload = await bridge.buildMobileBoot()
+  assert.equal(payload.stageSummary.messages, null, '一条尾巴报错就整批留白')
+  assert.equal(bridge._landingMessages, null, '存底也不是半截数：壳侧不会照抄一个假读数')
+})
+
+test('T6.2c 请求被上限截断 ⇒ 嵌入文档 messages 为 null', async () => {
+  const bridge = makeBridge({ items: rows(TAILS_MAX_SESSIONS + 1) })
+  const payload = await bridge.buildMobileBoot()
+  assert.equal(payload.stageSummary.messages, null, '截断的一批不给数')
+  assert.equal(Object.keys(payload.tails || {}).length, TAILS_MAX_SESSIONS, '上限之内照旧答回，页面还能画')
+})

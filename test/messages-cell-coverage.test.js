@@ -6,7 +6,8 @@
 // 定案（设计 2026-11-09 复核）：留白只针对「请求了但没答回」，不针对「没请求」：
 //   ① 完整性只判这一批请求了的会话是否都拿回尾巴且无 error；
 //   ② 请求集合要覆盖会话格数的同一份行集，上限 TAILS_MAX_SESSIONS(30)，超了才留白；
-//   ③ 空集仍然单独交 messages:0（every 对空集恒真，不许由它出数）。
+//   ③ 空集留白：没请求过任何会话就是没数过，交 messages:null 而不是 0（every 对空集恒真，
+//      不许由它出数；2026-11-19 fix-pocket-preload-count-unify T2.1 定案）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LanMobileBridge } from '../lib/bridge.js'

@@ -440,20 +440,22 @@ test('M3 the shell summary counts this document, not the warmed-up one', async (
   // `pageWarmSummary('landing')` 缓存的是上一次全量文档的读数。壳若整份沿用它，
   // `fitShellBudget` 的 tracks 判据就是 false，裁完行也不重算 —— 真机正是这样
   // 留下 items=6 / sessions=29。这条把「壳的 sessions 只可能等于本次行集」钉住。
+  // 本卡改后 messages 也只有一条口径：壳沿用上一次带尾包落地算出的那个数
+  // （_landingMessages）。readyBridge() 先走了一趟普通文档，三个会话各一条用户消息
+  // ⇒ 落地值是 3，壳照抄 3，绝不重算、绝不抹成 null。
   const { t, cookie } = await readyBridge()
   try {
     const boot = await shellBootOf(t, cookie)
     assert.equal(boot.stageSummary.sessions, boot.sess.items.length)
     assert.equal(boot.stageSummary.ready, true)
-    // messages 不允许沿用预热读数：壳没有尾巴包，本页数不出本次真值，留白宁可不出卡（R2）。
-    assert.equal(boot.stageSummary.messages, null)
-    // 二次渲染：门豁免 messages 后六数恒过，壳照常发货；留白延续到二次渲染。
+    assert.equal(boot.stageSummary.messages, 3, '壳沿用上一次带尾包落地算出的同一个数')
+    // 二次渲染：同一个唯一口径，读数不因再渲染一次而变化。
     const again = await shellBootOf(t, cookie)
-    assert.ok(again, '二次壳渲染照常发货（六数门不查 messages）')
-    assert.equal(again.stageSummary.messages, null, '留白延续到第二次壳渲染')
-    // AC-2 壳形状直接调用：tails:false 时壳分支不沿用任何旧读数。
+    assert.ok(again, '二次壳渲染照常发货')
+    assert.equal(again.stageSummary.messages, 3, '第二次壳渲染仍是同一个数')
+    // AC-2 壳形状直接调用：tails:false 时壳分支沿用传入的 stageSummary.messages（本卡改后）。
     const shellShape = await t.bridge.buildMobileBoot({ tails: false, stageSummary: { messages: 7 } })
-    assert.equal(shellShape.stageSummary.messages, null, '壳分支不沿用传入的旧读数')
+    assert.equal(shellShape.stageSummary.messages, 7, '壳分支沿用传入的旧读数')
   } finally {
     await t.stop()
   }
