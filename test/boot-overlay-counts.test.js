@@ -32,7 +32,7 @@ function ladderSource() {
   return block
 }
 
-function cardSource() {
+function cardSource({ keepFallback = false } = {}) {
   const block = blocks().find((source) => source.includes("const bootOv=$('bootOverlay')"))
   assert.ok(block, '出货页里找不到冷启动卡那一段')
   const start = block.indexOf("const bootOv=$('bootOverlay')")
@@ -42,9 +42,13 @@ function cardSource() {
   const end = block.indexOf('if(handoff){applyBootData(boot)')
   assert.ok(end > start, '出货页里冷启动卡那一段的首尾锚点对不上')
   // 2026-11-06 首帧裁决在启动段加了一行 `const fb=await globalThis.__fB`（薄文档的 /api/boot
-  // 后路）。它属于加载流程、不属于这张卡，且 top-level await 在 new Function 里不合法；它的
-  // 行为由 test/first-frame-verdict.test.js 钉住，所以取样前只剔这一行，其余仍是出货真源码。
-  return block.slice(start, end).replace(/const fb=await globalThis\.__fB;[^\n]*\n/, '')
+  // 后路）。默认整行剔掉：top-level await 在 new Function 里不合法，且它的行为由
+  // test/first-frame-verdict.test.js 钉住。keepFallback=true 时只去掉 `await ` 一个关键字
+  // （new Function 体是同步的，这是唯一动不了的记号），`if(fb&&fb.ws&&fb.sess)boot=fb,handoff=1`
+  // 与露卡同步块里的 `bootOv.hidden=false` 仍是出货真源码——__fB 重显形断言挂的就是它。
+  const sliced = block.slice(start, end)
+  if (!keepFallback) return sliced.replace(/const fb=await globalThis\.__fB;[^\n]*\n/, '')
+  return sliced.replace('const fb=await globalThis.__fB;', 'const fb=globalThis.__fB;')
 }
 
 // 每条阶梯行的替身：真页面里 ladderRun 通过 row.querySelector('.bsc') 拿格子，再用
@@ -81,7 +85,7 @@ function fakeRows() {
 // bots+rooms=botSessions 一并钉进夹具：第 0 行只读 botSessions 单键，卡片不自己加。
 const SUMMARY = { ready: true, workspaces: 4, sessions: 4, messages: 3, bots: 2, botSessions: 3, rooms: 1 }
 
-function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY } } = {}) {
+function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY }, keepFallback = false } = {}) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -109,9 +113,17 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
 
   const slots = fakeRows()
   const overlay = {
-    hidden: true,
+    // 2026-11-19 fix-pocket-link-entry-frame-removal：出货标记已去出生 hidden（首拍即卡）。
+    hidden: false,
     querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : []),
   }
+  // 无摘要那一趟的收卡是 firstFrameScript 同层同步门（专项在 changeRoot/tests/）。
+  // 本 harness 只跑主脚本卡段，故按同一道六键门把出生态收敛成「主脚本开跑那一刻的
+  // 样子」：门过=可见（出生即卡），门不过=已被同步收掉。判据 R15-2.2 乙断言不变。
+  const summary = bootPayload && bootPayload.stageSummary
+  const gateOpen = !!summary && summary.ready === true &&
+    ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms', 'messages'].every((k) => typeof summary[k] === 'number')
+  if (!gateOpen) overlay.hidden = true
   const store = new Map()
   const sessionStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -142,7 +154,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     return new Promise(() => {})
   }
 
-  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,setLegs:(p)=>{reentryLegs=p}}`
+  const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,setLegs:(p)=>{reentryLegs=p}}`
   const make = new Function(
     '$',
     'setTimeout',
@@ -291,6 +303,26 @@ test('没有可用摘要的那一趟不显示冷启动卡，四格一格都不�
     } finally {
       h.stop()
     }
+  }
+})
+
+test('__fB 后路取回带完整摘要的 boot ⇒ 卡重新显形（锚露卡同步块的 bootOv.hidden=false）', () => {
+  // 2026-11-19 fix-pocket-link-entry-frame-removal 审查 Major-1：本卡把 harness 出生态改成
+  // hidden:false 并复制六键门后，「卡必须显形」类断言变自证（替身自己把 hidden 初始化成 false，
+  // 删掉产品行的 bootOv.hidden=false 也绿）。这里换一条真锚：无 stash 那趟六键门同步收卡
+  // （替身把 hidden 收成 true），__fB 后路取回带六键真值的 boot，露卡同步块必须自己把
+  // bootOv.hidden 翻回 false——翻不动这条断言就红，替身救不了它。
+  globalThis.__fB = { ws: 'w', sess: 's', stageSummary: SUMMARY }
+  try {
+    const h = harness({ bootPayload: null, keepFallback: true })
+    try {
+      assert.equal(h.overlay.hidden, false, '__fB 后路取回带六键真值的 boot ⇒ 卡重新显形')
+      assert.notEqual(h.ovLadder, null, '露卡同步块把阶梯一起启动了')
+    } finally {
+      h.stop()
+    }
+  } finally {
+    delete globalThis.__fB
   }
 })
 

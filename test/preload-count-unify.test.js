@@ -166,14 +166,19 @@ function ladderSource() {
   return block
 }
 
-function cardSource() {
+function cardSource({ keepFallback = false } = {}) {
   const block = blocks().find((source) => source.includes("const bootOv=$('bootOverlay')"))
   assert.ok(block, '出货页里找不到冷启动卡那一段')
   const start = block.indexOf("const bootOv=$('bootOverlay')")
   const end = block.indexOf('if(handoff){applyBootData(boot)')
   assert.ok(end > start, '出货页里冷启动卡那一段的首尾锚点对不上')
-  // top-level await 在 new Function 里不合法；这一行属于加载流程、不属于这张卡。
-  return block.slice(start, end).replace(/const fb=await globalThis\.__fB;[^\n]*\n/, '')
+  // top-level await 在 new Function 里不合法；默认整行剔掉（行为由
+  // test/first-frame-verdict.test.js 钉住）。keepFallback=true 时只去掉 `await ` 一个关键字，
+  // 后路判定与露卡同步块的 `bootOv.hidden=false` 仍是出货真源码（同 boot-overlay-counts 的
+  // __fB 重显形锚，防 harness 出生态自证）。
+  const sliced = block.slice(start, end)
+  if (!keepFallback) return sliced.replace(/const fb=await globalThis\.__fB;[^\n]*\n/, '')
+  return sliced.replace('const fb=await globalThis.__fB;', 'const fb=globalThis.__fB;')
 }
 
 function fakeRows() {
@@ -201,7 +206,7 @@ function fakeRows() {
   })
 }
 
-function harness({ bootPayload }) {
+function harness({ bootPayload, keepFallback = false }) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -229,9 +234,16 @@ function harness({ bootPayload }) {
 
   const slots = fakeRows()
   const overlay = {
-    hidden: true,
+    // 2026-11-19 fix-pocket-link-entry-frame-removal：出货标记已去出生 hidden（首拍即卡）。
+    hidden: false,
     querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : [])
   }
+  // 无摘要趟的同步收卡在 firstFrameScript（changeRoot/tests/ 专项）；本 harness 只跑
+  // 主脚本卡段，按同一道六键门收敛「主脚本开跑那一刻」的出生态（同 boot-overlay-counts）。
+  const summary = bootPayload && bootPayload.stageSummary
+  const gateOpen = !!summary && summary.ready === true &&
+    ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms', 'messages'].every((k) => typeof summary[k] === 'number')
+  if (!gateOpen) overlay.hidden = true
   const store = new Map()
   const sessionStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -244,7 +256,7 @@ function harness({ bootPayload }) {
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? 4 : sel === '.task-row' ? 4 : 0)
   }
   const $ = (id) => documentStub.getElementById(id)
-  const body = `${ladderSource()}\n${cardSource()}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark,setLegs:(p)=>{reentryLegs=p}}`
+  const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark,setLegs:(p)=>{reentryLegs=p}}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
     'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', body
@@ -311,6 +323,30 @@ test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
     assert.equal(h.rows[3].cell.textContent, '0 条消息', '第四行写 0 条消息')
   } finally {
     h.stop()
+  }
+})
+
+test('T6.2b __fB 后路取回带完整摘要的 boot ⇒ 出卡（锚露卡同步块的 bootOv.hidden=false）', () => {
+  // 同 boot-overlay-counts 的重显形锚：无 stash 那趟六键门同步收卡（替身 hidden=true），
+  // __fB 后路取回带六键真值的 boot，产品代码必须自己把 bootOv.hidden 翻回 false——
+  // 删掉 bootOv.hidden=false 这行时本断言恰红，替身自证的出生态救不了它。
+  globalThis.__fB = {
+    ws: 'w',
+    sess: 's',
+    stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 }
+  }
+  try {
+    const h = harness({ bootPayload: null, keepFallback: true })
+    try {
+      assert.equal(h.overlay.hidden, false, '__fB 后路取回带六键真值的 boot ⇒ 卡重新显形')
+      assert.notEqual(h.ovLadder, null, '露卡同步块把阶梯一起启动了')
+      advance(h)
+      assert.equal(h.rows[3].cell.textContent, '5 条消息', '重显形那一帧读的就是后路 boot 的摘要')
+    } finally {
+      h.stop()
+    }
+  } finally {
+    delete globalThis.__fB
   }
 })
 
