@@ -142,6 +142,7 @@ node tools/install-to-profile.mjs
 * **网络端口**：默认监听 `0.0.0.0:43127`（占用自动顺延至 `43128`，可用 `DSH_MOBILE_PORT` 显式指定）；
 * **外网访问**：内置出站型 Cloudflare Quick Tunnel，无需公网 IP 与端口映射。
 * **固定域名**：也可以在桌面「固定域名」面板配 Cloudflare Named Tunnel（填隧道 Token），地址不再每次启动变化。
+* **Windows 专属能力**：手机端点「重启宿主」靠 Windows 计划任务（Task Scheduler）把宿主拉起来——宿主的子进程活不过宿主（同一个 Job Object），必须由系统这个「外人」在同一秒动手。非 Windows 平台上该按钮不可用（点了会收到"无法武装重启"的失败提示），其余功能不受影响。
 
 > **版本与变更账**：逐版的对外变化（修复 / 契约变更 / 已知边界）见 [`CHANGELOG.md`](CHANGELOG.md)，最新一节对应当前 `package.json` 的 `version`；逐笔施工账在 `git log` 与 flow change 卡里。本仓从 `0.2.0` 起维护这份变更账。
 

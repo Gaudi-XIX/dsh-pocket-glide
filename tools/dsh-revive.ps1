@@ -13,6 +13,20 @@
   由它动手会把自己一起带走。
 
   跑完自己注销；日志留在 %TEMP%\dsh-restart.log。
+
+.PARAMETER HostExePath
+  宿主自己的 exe 绝对路径。正常路径由 Pocket 桥经 dsh-restart-now.ps1 传下来；
+  人工直接跑时不给，本脚本从运行中的宿主进程取 .Path；两级都取不到就 fail-closed 退出 3。
+
+.PARAMETER BridgePort
+  Pocket 桥的真端口。不给（0）时在 DSH 进程的监听端口里用 GET /sw.js 认桥。
+
+.PARAMETER DryRun
+  只打印解析出的 exe 与桥端口及其来源后退出 0：不关进程、不注册任务、不推送。
+
+.EXAMPLE
+  powershell -File .\dsh-revive.ps1 -DryRun
+  powershell -File .\dsh-revive.ps1 -DryRun -HostExePath '<宿主 exe 的绝对路径>' -BridgePort <桥端口>
 #>
 [CmdletBinding()]
 param(
@@ -24,15 +38,26 @@ param(
   # 可选钩子：在「关掉 DSH 之后、拉起之前」执行。用来做只能趁宿主停止时干的活
   # （例如改 C:\Users\toast\.dsh\storages\workspace.json 的工作区路径 —— 运行中改
   # 会被宿主内存态回写还原，2026-10-19 18:02 实测）。不给就走原行为，一行不变。
-  [string]$PostKillScript
+  [string]$PostKillScript,
+  # 宿主自己的 exe 绝对路径：由 Pocket 桥在 arming 时刻经命令行传下来（那一刻宿主
+  # 必然活着）。人工直接跑本脚本时不给，由下面「运行时解析」从运行中的宿主进程取。
+  [string]$HostExePath = '',
+  # Pocket 桥的真端口：同样由桥传下来。不给（0）时在 DSH 进程的监听端口里用 /sw.js 认桥。
+  [int]$BridgePort = 0,
+  # 只打印解析出的 exe 与桥端口及其来源，然后退出：不关任何进程、不注册任务、不推送。
+  [switch]$DryRun
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$exePath     = 'D:\DSH\DeepSeek Harness.exe'
-$guiPort     = 19387
-$bridgePorts = @(43127, 43128)
+# 宿主 exe 与桥端口都不写死：正常路径由 Pocket 桥在 arming 时刻经 -HostExePath /
+# -BridgePort 传下来（那一刻宿主必然活着）；人工直接跑本脚本时两者为空，由下面
+# 「运行时解析」现场枚举回落（宿主还活着就一定能找到）。
+$exePath     = $HostExePath
+$exeSource   = if ($HostExePath) { '-HostExePath 参数' } else { '' }
+$bridgePorts = @()
+if ($BridgePort -gt 0) { $bridgePorts = @($BridgePort) }
 $taskName    = 'DSH-ReviveOnce'
 # 推送脚本住在消费方那一侧（pocket\tools\），因为它整条行为都来自 pocket\lib\ ——
 # 放在本目录会变成「脚本在这儿、lib 写死在别处」，一搬家就断。2026-10-11 搬迁。
@@ -65,6 +90,16 @@ function Test-PortOpen {
   }
 }
 
+# 认桥：桥对 /sw.js 公开返回 200 application/javascript（lib/bridge.js:5867），
+# GUI 壳没有这条路由（本机实测 404）。没有 -BridgePort 时靠它把桥从监听端口里挑出来。
+function Test-IsBridgePort {
+  param([int]$Port)
+  try {
+    $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/sw.js" -UseBasicParsing -TimeoutSec 2
+    return ($resp.StatusCode -eq 200 -and "$($resp.Headers['Content-Type'])" -match 'javascript')
+  } catch { return $false }
+}
+
 function Get-DshPids {
   # 必须 `return ,@(...)`：PowerShell 会把函数输出**枚举摊平**，`@(42)` 到调用侧变成标量
   # Int32、`@()` 变成 $null —— 在 Set-StrictMode -Version Latest 下取 .Count 直接抛
@@ -78,6 +113,32 @@ function Remove-OwnTask {
   try {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
   } catch { }
+}
+
+# 运行时解析：参数没给 exe 时，趁宿主还活着从它的进程取 .Path（人工直跑本脚本的路径）。
+# 放在关进程之前——关完就再也问不到了。取不到不在此处报错，留给下面的 fail-closed 门。
+if (-not $exePath) {
+  # Get-DshPids 用 `return ,@(...)` 保住数组，但在 foreach 的输入位上仍会被摊平成
+  # 「一个元素＝整个数组」；先落到变量再进循环，循环变量才是一个 pid。
+  $resolvePids = Get-DshPids
+  foreach ($procId in $resolvePids) {
+    $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if ($proc -and $proc.Path) {
+      $exePath   = $proc.Path
+      $exeSource = "运行时识别（$($proc.ProcessName) 进程）"
+      break
+    }
+  }
+}
+if (-not $exeSource) { $exeSource = '未识别' }
+$bridgeSource = if ($bridgePorts.Count -gt 0) { '-BridgePort 参数' } else { '运行时枚举（/sw.js 认桥）' }
+
+if ($DryRun) {
+  $portsText = if ($bridgePorts.Count -gt 0) { $bridgePorts -join ', ' } else { '运行时枚举' }
+  Write-Host "[dry-run] 宿主 exe：$exePath（来源：$exeSource）"
+  Write-Host "[dry-run] 桥端口：$portsText（来源：$bridgeSource）"
+  Write-Host '[dry-run] 不会关任何进程、不会注册任务、不会推送。'
+  exit 0
 }
 
 try {
@@ -174,8 +235,8 @@ try {
   if ($Rehearse) {
     Log '[rehearse] 跳过杀进程与拉起，只验触发/等待/推送/自删这条链。'
   } else {
-    if (-not (Test-Path -LiteralPath $exePath)) {
-      Log "[fail] 找不到 $exePath，终止。"
+    if (-not $exePath -or -not (Test-Path -LiteralPath $exePath)) {
+      Log "[fail] 找不到宿主 exe（-HostExePath 未给、运行时也没识别到）：'$exePath'，终止。"
       Remove-OwnTask
       exit 3
     }
@@ -199,18 +260,31 @@ try {
         Where-Object { $_.OwningProcess -in $currentPids }
 
       if (-not $bridge) {
-        $foundBridge = $listenConns | Where-Object { $_.LocalPort -in $bridgePorts } | Select-Object -First 1
-        if ($foundBridge) {
-          $bridge = $true
-          Log "Pocket 桥就位：$($foundBridge.LocalPort)"
-        } elseif (Test-PortOpen -Address '127.0.0.1' -Port $bridgePorts[0]) {
-          $bridge = $true
-          Log "Pocket 桥就位：$($bridgePorts[0])"
+        if ($bridgePorts.Count -gt 0) {
+          # 端口由桥传下来：先认监听表，认不到再探一次 TCP（端口被别的进程占着也算就位过）。
+          $foundBridge = $listenConns | Where-Object { $_.LocalPort -in $bridgePorts } | Select-Object -First 1
+          if ($foundBridge) {
+            $bridge = $true
+            Log "Pocket 桥就位：$($foundBridge.LocalPort)"
+          } elseif (Test-PortOpen -Address '127.0.0.1' -Port $bridgePorts[0]) {
+            $bridge = $true
+            Log "Pocket 桥就位：$($bridgePorts[0])"
+          }
+        } else {
+          # 没给端口：在 DSH 进程的监听端口里用 /sw.js 认桥（GUI 壳没有这条路由）。
+          foreach ($listenConn in $listenConns) {
+            if (Test-IsBridgePort -Port $listenConn.LocalPort) {
+              $bridgePorts = @($listenConn.LocalPort)
+              $bridge = $true
+              Log "Pocket 桥就位：$($listenConn.LocalPort)"
+              break
+            }
+          }
         }
       }
 
       if (-not $gui) {
-        # GUI 端口动态分配（如 9800、13969 等，非固定 19387）：
+        # GUI 端口由宿主动态分配，没有可写死的值：
         # 排除 Pocket 桥端口后，探测 DSH 进程在 127.0.0.1 上监听的端口
         $candidateGui = $listenConns | Where-Object {
           $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -notin $bridgePorts
@@ -218,9 +292,6 @@ try {
         if ($candidateGui -and (Test-PortOpen -Address '127.0.0.1' -Port $candidateGui.LocalPort)) {
           $gui = $true
           Log "桌面端就位：$($candidateGui.LocalPort)"
-        } elseif (Test-PortOpen -Address '127.0.0.1' -Port $guiPort) {
-          $gui = $true
-          Log "桌面端就位：$guiPort"
         }
       }
     }

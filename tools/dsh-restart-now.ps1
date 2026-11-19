@@ -22,6 +22,13 @@
 .PARAMETER DryRun
   只打印将要注册的任务，不真的注册、不真的杀任何东西。
 
+.PARAMETER HostExePath
+  宿主自己的 exe 绝对路径，由 Pocket 桥在 arming 时刻传下来（那一刻宿主必然活着）。
+  人工直接跑本脚本时不给，交给 revive 现场从运行中的宿主进程识别。
+
+.PARAMETER BridgePort
+  Pocket 桥的真端口，由桥在 arming 时刻传下来。不给（0）时交给 revive 现场枚举。
+
 .EXAMPLE
   powershell -File .\dsh-restart-now.ps1 -DryRun
   powershell -File .\dsh-restart-now.ps1
@@ -31,7 +38,11 @@ param(
   [int]$DelaySec = 8,
   [switch]$DryRun,
   # 演练：注册真任务、走真 Task Scheduler 触发，但执行体不杀不拉，只验链路。
-  [switch]$Rehearse
+  [switch]$Rehearse,
+  # 宿主自己的 exe 与 Pocket 桥的真端口：由 pocket 桥在 arming 时刻传下来
+  # （那一端宿主必然活着）。人工直接跑本脚本时不给，交给 revive 现场枚举。
+  [string]$HostExePath = '',
+  [int]$BridgePort = 0
 )
 
 Set-StrictMode -Version Latest
@@ -51,6 +62,8 @@ if (-not (Test-Path -LiteralPath $revivePs1)) {
 # 「父进程已死、DSH 仍持有句柄」的僵尸窗口：既不再输出，也不会自己关（2026-10-09 实测踩过）。
 $argLine = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$revivePs1`""
 if ($Rehearse) { $argLine += ' -Rehearse' }
+if ($HostExePath) { $argLine += " -HostExePath `"$HostExePath`"" }
+if ($BridgePort -gt 0) { $argLine += " -BridgePort $BridgePort" }
 $action  = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $argLine
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddSeconds($DelaySec)
 # 不带 -DeleteExpiredTaskAfter：它要求 trigger 必须有 EndBoundary，否则注册时

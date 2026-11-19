@@ -10,6 +10,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { readFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { startBridge, httpFetch } from './helpers.js'
 
 const JSON_HEADERS = { 'content-type': 'application/json' }
@@ -255,4 +257,90 @@ test('force=true proceeds with restart even if session cancel fails or subagent 
     assert.equal(j.ok, true)
     assert.equal(armed.length, 1, 'force restart arms even when cancel is refused or agent is busy')
   } finally { await t.stop() }
+})
+// ── 脚本解耦（2026-11-19）：宿主 exe 与桥端口不再写死在 revive 里 ──────────────
+// 桥在 arming 时刻（宿主必然活着）把 process.execPath 与真端口交给武装脚本，
+// 武装脚本原样转发给计划任务里的 revive；人工直跑时两级都取不到才现场枚举。
+// 下面六例守这条链的每一跳，外加「脚本必须进包」「源码里没有本机死编码」两条负向门。
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url))
+const REVIVE_PS1 = fileURLToPath(new URL('../tools/dsh-revive.ps1', import.meta.url))
+const RESTART_NOW_PS1 = fileURLToPath(new URL('../tools/dsh-restart-now.ps1', import.meta.url))
+const idleHarness = {
+  respond: (pathname) => (pathname === '/api/session/list' ? { ok: true, value: { items: [] } } : undefined),
+}
+
+// powershell.exe 5.1 的 stdout 按系统 ANSI(GBK) 落字节，node 按 utf8 解会成乱码，
+// 中文断言就永远对不上。用 GBK 解回来（Node 自带 full-icu 的 TextDecoder 支持）。
+function runPs(script, args) {
+  const buf = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args], {
+    cwd: REPO_ROOT, encoding: 'buffer', timeout: 60000, windowsHide: true,
+  })
+  return new TextDecoder('gbk').decode(buf)
+}
+
+test('arming hands the invoker the host exe and the real bridge port, not just a script path', async () => {
+  const calls = []
+  const t = await startBridge({
+    harness: 'fake',
+    harnessOptions: idleHarness,
+    bridgeOptions: { hostRestartInvoker: async (script, args) => { calls.push({ script, args }) } },
+  })
+  try {
+    const cookie = await t.pairMobile()
+    const res = await httpFetch(t.base + '/api/host/restart', {
+      method: 'POST', headers: { ...JSON_HEADERS, cookie, origin: t.base }, body: '{}',
+    })
+    assert.equal(res.status, 200)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].script, RESTART_NOW_PS1)
+    assert.deepEqual(calls[0].args, ['-HostExePath', process.execPath, '-BridgePort', String(new URL(t.base).port)],
+      'the two values the executor cannot ask for later ride the command line')
+  } finally { await t.stop() }
+})
+
+test('the arming script forwards both values into the scheduled task argument line', (t) => {
+  if (process.platform !== 'win32') return t.skip('Task Scheduler arming is Windows-only')
+  const out = runPs(RESTART_NOW_PS1, ['-DryRun', '-HostExePath', 'C:\\tmp\\a b.exe', '-BridgePort', '43210'])
+  assert.match(out, /-HostExePath "C:\\tmp\\a b\.exe"/, 'a path with spaces stays quoted through the task argument line')
+  assert.match(out, /-BridgePort 43210/)
+  assert.match(out, /dsh-revive\.ps1/, 'it still arms the one revive script')
+})
+
+test('revive -DryRun prefers the parameters it was handed and says where they came from', (t) => {
+  if (process.platform !== 'win32') return t.skip('revive is Windows-only')
+  const out = runPs(REVIVE_PS1, ['-DryRun', '-HostExePath', 'C:\\tmp\\a b.exe', '-BridgePort', '43210'])
+  assert.match(out, /宿主 exe：C:\\tmp\\a b\.exe（来源：-HostExePath 参数）/)
+  assert.match(out, /桥端口：43210（来源：-BridgePort 参数）/)
+  assert.match(out, /不会关任何进程、不会注册任务、不会推送/)
+})
+
+test('revive -DryRun without -HostExePath resolves the exe from the running host', (t) => {
+  if (process.platform !== 'win32') return t.skip('revive is Windows-only')
+  const out = runPs(REVIVE_PS1, ['-DryRun'])
+  const m = out.match(/宿主 exe：(.*)（来源：(运行时识别（.*? 进程）|未识别)）/)
+  assert.ok(m, `the exe line reports its source: ${out}`)
+  if (m[2] !== '未识别') {
+    assert.ok(existsSync(m[1]), 'a resolved exe must exist on disk')
+    const live = new TextDecoder('gbk').decode(execFileSync('powershell.exe',
+      ['-NoProfile', '-Command', "Get-Process -Name 'DeepSeek Harness' | Select-Object -First 1 -ExpandProperty Path"],
+      { encoding: 'buffer', windowsHide: true })).trim()
+    assert.equal(m[1], live, 'it is the host that is actually running, not a remembered install path')
+  }
+})
+
+test('revive -DryRun without -BridgePort falls back to recognising the bridge at runtime', (t) => {
+  if (process.platform !== 'win32') return t.skip('revive is Windows-only')
+  const out = runPs(REVIVE_PS1, ['-DryRun'])
+  assert.match(out, /来源：运行时枚举（\/sw\.js 认桥）/, 'no port is invented; the bridge is recognised by its own route')
+})
+
+test('the revive script ships in the package and carries no machine-specific literals', () => {
+  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8'))
+  assert.ok(pkg.files.includes('tools'), 'tools/ is published')
+  assert.ok(!pkg.files.includes('!tools/dsh-revive.ps1'), 'the executor must not be excluded from the tarball')
+  assert.ok(existsSync(REVIVE_PS1))
+  const src = readFileSync(REVIVE_PS1, 'utf8')
+  assert.ok(!src.includes('D:\\DSH\\'), 'the install directory belongs to the caller, not the script')
+  assert.ok(!src.includes('19387'), 'the GUI port is allocated by the host; there is no constant to pin')
+  assert.ok(!src.includes('43127'), 'the bridge port comes from the bridge')
 })

@@ -52,7 +52,6 @@
     "client/**/*.js",
     "test",
     "tools",
-    "!tools/dsh-revive.ps1",
     "!tools/clean-auth-cookies.mjs",
     "!tools/**/*.bak*",
     "!tools/install-to-profile.mjs",
