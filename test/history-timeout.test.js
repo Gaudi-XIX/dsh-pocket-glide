@@ -54,8 +54,9 @@ test('the stage landing second rpc path is untouched', () => {
   // :3992 的 FETCH_TIMEOUT_MS 路径不受影响：按出现次数计数。2026-11-18 R1 起配对页
   // 不再预取 /api/boot（跳转前不 await 四腿），原配对页那两处预载 fetch 随同移除，
   // 实测 18 → 15（git diff：-bootFetch 1 处、-ready=Promise.all([shellReady 2 处）；
-  // 共享段的常量、rpc、verifyPin、awaitPairConfirmation 与重连页各腿一字未动。
-  assert.equal((SOURCE.match(/FETCH_TIMEOUT_MS/g) || []).length, 15, 'FETCH_TIMEOUT_MS occurrences reflect the R1 removal')
+  // 2026-11-19 D4 再把重连页的 boot 腿删掉（-bootFetch 1 处、-withTimeout(fetch 2 处），
+  // 实测 15 → 12；共享段的常量、rpc、verifyPin、awaitPairConfirmation 一字未动。
+  assert.equal((SOURCE.match(/FETCH_TIMEOUT_MS/g) || []).length, 12, 'FETCH_TIMEOUT_MS occurrences reflect the R1 + D4 removals')
   assert.ok(
     SOURCE.includes("const rpc=async(method,payload={},quiet)=>{"),
     'the stage-path rpc still exists with its own signature',

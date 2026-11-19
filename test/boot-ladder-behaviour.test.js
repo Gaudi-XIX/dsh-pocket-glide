@@ -1,8 +1,7 @@
-// APPLY 2026-11-18-fix-pocket-ladder-wait-per-row: the two guide pages no longer
-// paint a stage ladder. The reconnect page still fires its four reads together and
-// stashes the boot payload; the PIN page no longer preloads or awaits any of them
-// before it navigates (R1) — the landing card waits for real data in place. This
-// file locks that split with the pages' own output.
+// APPLY 2026-11-19-fix-pocket-pin-submit-state: neither guide page paints a stage
+// ladder, and neither preloads anything before it navigates — the reconnect page's
+// four reads and 12 s race were removed with the PIN→jump path (D4), and the PIN page
+// never had them after R1. Both pages verify the PIN, show one wait line, and hand off.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
@@ -13,6 +12,9 @@ const PAGES = [
 ]
 const pageScripts = (html) => [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
 const count = (s, needle) => s.split(needle).length - 1
+// 剥 // 注释后再匹配：sharedStageScript 的函数定义与注释里会出现四腿方法名，
+// 但它们不在 PIN→跳转路径里发出调用。
+const cleanScript = (s) => s.replace(/\/\/[^\n]*/g, '')
 
 test('neither guide page paints a ladder: no rows, no cells, no row table', () => {
   for (const [name, html] of PAGES) {
@@ -27,21 +29,26 @@ test('neither guide page paints a ladder: no rows, no cells, no row table', () =
   }
 })
 
-test('the reconnect page still builds and fires its four boot reads together', () => {
-  const script = pageScripts(renderMobileReconnectPage('zh', 'lan', {}))
-  assert.ok(script.includes('const reads=['), 'the reads are built before they are awaited')
-  for (const method of ['workspace.list', 'session.list', 'bot.team', '/api/boot']) {
-    assert.ok(script.includes(method), `${method} is still read`)
+test('neither PIN page builds or fires a four-read boot preload', () => {
+  for (const [name, html] of PAGES) {
+    const script = cleanScript(pageScripts(html))
+    assert.equal(script.includes('const reads=['), false, `${name}: no four-read batch`)
+    // 只钉调用点：sharedStageScript 的 rpc 函数体与注释里本来就有这几个方法名。
+    for (const call of ["rpc('workspace.list'", "rpc('session.list'", "rpc('bot.team'", "fetch('/api/boot'"]) {
+      assert.equal(script.includes(call), false, `${name}: no ${call}) preload`)
+    }
+    assert.equal(script.includes('reads.forEach(p=>p.catch(()=>{}))'), false, `${name}: no unawaited legs to disarm`)
+    assert.equal(script.includes('await Promise.all(reads)'), false, `${name}: no batch to await before navigating`)
   }
-  assert.ok(script.includes('reads.forEach(p=>p.catch(()=>{}))'), 'unawaited legs are disarmed')
-  assert.ok(script.includes('await Promise.all(reads)'), 'they settle as one batch')
 })
 
-test('the reconnect page still lands the boot payload in sessionStorage under the real key', () => {
-  const script = pageScripts(renderMobileReconnectPage('zh', 'lan', {}))
-  assert.equal(script.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), true,
-    'the merged payload still lands in sessionStorage')
-  assert.ok(script.includes('stageSummary'), 'the boot summary is still carried through')
+test('neither PIN page stashes the boot payload in sessionStorage', () => {
+  for (const [name, html] of PAGES) {
+    const script = pageScripts(html)
+    assert.equal(script.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), false,
+      `${name}: the landing page reads the bridge-embedded boot instead`)
+    assert.equal(cleanScript(script).includes('stageSummary'), false, `${name}: the boot summary is no longer carried through this page`)
+  }
 })
 
 test('the PIN page navigates without awaiting the four-read preload (R1)', () => {
@@ -70,10 +77,10 @@ test('both pages still show waiting feedback and hand off once', () => {
   }
 })
 
-test('the reconnect page keeps its retry button; the PIN page keeps pin verification', () => {
+test('neither PIN page ships a stage retry; both keep pin verification', () => {
   const reconnect = renderMobileReconnectPage('zh', 'lan', {})
-  assert.ok(reconnect.includes("id='stageRetry'"), 'reconnect still offers a retry after a failed run')
-  assert.ok(pageScripts(reconnect).includes("addEventListener('click'"), 'the retry button is still wired')
+  assert.equal(reconnect.includes("id='stageRetry'"), false, 'no stage retry after the preload legs left (D4)')
+  assert.ok(pageScripts(reconnect).includes('verifyPin('), 'the reconnect page still verifies the pin')
   const pin = pageScripts(renderPairingPinPage('zh', null, {}))
   assert.ok(pin.includes('verifyPin('), 'the PIN page still verifies the pin')
   assert.ok(pin.includes('awaitPairConfirmation('), 'and still waits for desktop confirmation when pending')

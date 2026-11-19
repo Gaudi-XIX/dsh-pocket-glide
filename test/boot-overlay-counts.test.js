@@ -617,12 +617,14 @@ test('单测 4：两个引导页不再画阶梯，主页仍按表画五行', () 
   assert.deepEqual(painted, ROW_LABELS, '主页唯一保留五行阶梯，顺序仍由表决定')
 })
 
-test('单测 4：重连页保留连接与交接；PIN 页不再预载数据，只交接（R1）', () => {
+test('单测 4：两个 PIN 页都不再预载数据，只交接（R1/D4）', () => {
   const script = (html) => [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
   const reconnect = renderMobileReconnectPage('zh')
   const recScript = script(reconnect)
-  assert.ok(recScript.includes("withRetry(()=>rpc('workspace.list'))"), 'reconnect: 工作区读取仍在')
-  assert.ok(recScript.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), 'reconnect: boot 载荷仍写盘')
+  // D4（2026-11-19）：重连页与配对页同规——PIN 之后不再预取四腿、也不再写 boot 载荷；
+  // 落地页改吃桥侧内嵌的全量 boot（design §6 环 4）。
+  assert.equal(recScript.includes("withRetry(()=>rpc('workspace.list'))"), false, 'reconnect: 不再预取工作区')
+  assert.equal(recScript.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), false, 'reconnect: 不再写 boot 载荷')
   assert.equal(recScript.split('markBooted();').length - 1, 1, 'reconnect: 只交接一次')
   assert.ok(recScript.includes("location.replace('/')"), 'reconnect: 仍回主页')
   assert.equal(recScript.includes('STAGE_ROWS'), false, 'reconnect: 阶梯行表已删')

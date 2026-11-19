@@ -215,11 +215,13 @@ test('the new panel i18n keys exist in both locales side by side', () => {
 // together rather than one tunnel round trip at a time.
 // ---------------------------------------------------------------------------
 
-test('both connection pages warm the shell the moment they load', () => {
+test('both connection pages warm the shell the moment they load, and neither waits on it', () => {
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
-  assert.match(reconnect, /const shellReady=\(async\(\)=>/, 'reconnect starts the shell download at page level')
+  // D4（2026-11-19）：重连页与配对页同形——页载即启、匿名 IIFE、无人 await。
+  assert.match(reconnect, /\(async\(\)=>\{if\(!SHELL_ASSETS\)return;/, 'reconnect starts the shell download at page level')
+  assert.equal(reconnect.includes('const shellReady='), false, 'reconnect keeps the warm-up anonymous and unawaited (D4)')
+  assert.equal(reconnect.includes('Promise.all([shellReady'), false, 'reconnect never waits on the warm-up before navigating (D4)')
   assert.ok(!reconnect.includes('const prefetch='), 'reconnect no longer defers the warm-up into the handoff')
-  assert.match(reconnect, /Promise\.all\(\[shellReady/, 'reconnect waits on that page-level warm-up, not a second copy')
   // R1：配对页也在页载即启温（匿名 IIFE，不赋名、不被等），但已被明确为「跳转前置不得 await」。
   const pin = renderPairingPinPage('zh', null)
   assert.match(pin, /\(async\(\)=>\{if\(!SHELL_ASSETS\)return;/, 'pairing still starts the shell download at page load')
@@ -230,16 +232,13 @@ test('both connection pages warm the shell the moment they load', () => {
 
 // 2026-10-29 卡二 §2 A9（保留项守卫）：过渡卡改成按数据推进之后，删掉了 70ms 节拍与
 // 1200ms 到点放行，「等不到就永远等」的风险必须由别处兜住。这里钉住两页原有的兜底不被
-// 顺手改掉：① 壳预热被 12s 界住（挂死的 WebView 里 rAF 会停，没有这条就永远停在第四行）；
-// ② 界住之后仍然报一次「打不开」，不是静默继续；③ reconnect 页失败后给出重试按钮。
-test('a stalled shell warm-up is bounded and still reports a failed open', () => {
-  // reconnect 仍等壳预热，所以仍必须被 12s 界住（挂死的 WebView 里 rAF 会停）。
+// 顺手改掉：① 两页都不再等壳预热（匿名 IIFE、无 await），12s race 随之消失；② 仍然报一次
+// 「打不开」，不是静默继续。
+test('a stalled shell warm-up is no longer awaited, but a failed open is still reported', () => {
+  // D4：重连页不再等壳预热，所以没有「永远停在第四行」可守，12s race 随等待一起删。
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
-  assert.match(
-    reconnect,
-    /new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/,
-    'reconnect bounds the shell warm-up with a 12s race (a parked WebView must not hang the ladder forever)'
-  )
+  assert.equal(/new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/.test(reconnect), false,
+    'reconnect has no warm-up race to bound (D4: nothing awaits the warm-up)')
   assert.match(
     reconnect,
     /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
@@ -255,16 +254,17 @@ test('a stalled shell warm-up is bounded and still reports a failed open', () =>
     /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
     'pairing still reports a failed open via the 4000 watchdog'
   )
-  assert.match(reconnect, /again\.id='stageRetry'/, 'reconnect keeps its retry button after a failed stage run')
-  assert.match(reconnect, /catch\(e\)\{diag\('stage3',e\)\}/, 'reconnect keeps swallowing the row-4 warm-up failure instead of failing the page')
+  // D4：重连页的 #stageRetry 按钮与 diag('stage3') 吞错都属被删的四腿路径，一并不再出货。
+  assert.equal(reconnect.includes("again.id='stageRetry'"), false, 'reconnect ships no stage retry after the preload legs left (D4)')
+  assert.equal(reconnect.includes("catch(e){diag('stage3',e)}"), false, 'reconnect no longer swallows a row-4 warm-up failure (D4)')
 })
 
-test('the handoff reads go out in one batch; neither guide page walks a ladder', () => {
-  // reconnect 仍保留四腿、一次性落定；R1 后配对页删掉四腿预载，验完 PIN 直接跳转。
+test('neither guide page preloads a read batch; neither walks a ladder', () => {
+  // D4：重连页的四腿一次性落定随 PIN→跳转路径一起删；两页都只验 PIN 再跳转。
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
-  assert.match(reconnect, /const reads=\[\s*withRetry\(\(\)=>rpc\('workspace\.list'\)\)/, 'reconnect builds all reads up front')
-  assert.match(reconnect, /reads\.forEach\(p=>p\.catch\(\(\)=>\{\}\)\)/, 'reconnect disarms the not-yet-awaited legs')
-  assert.match(reconnect, /await Promise\.all\(reads\)/, 'reconnect settles them as one batch')
+  assert.equal(reconnect.includes('const reads=['), false, 'reconnect builds no read batch (D4: no preload before the jump)')
+  assert.equal(reconnect.includes('reads.forEach(p=>p.catch(()=>{}))'), false, 'reconnect disarms no unawaited legs (D4)')
+  assert.equal(reconnect.includes('await Promise.all(reads)'), false, 'reconnect settles no read batch (D4)')
   assert.ok(reconnect.includes('markBooted();'), 'reconnect still marks the boot before handing off')
   const pin = renderPairingPinPage('zh', null)
   assert.equal(pin.includes('const reads=['), false, 'pairing builds no read batch (R1: no preload before the jump)')

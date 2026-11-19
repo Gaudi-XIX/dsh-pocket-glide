@@ -264,118 +264,12 @@ test('every countUp() call site passes a formatter, never a bare expression', ()
 })
 
 // ---------------------------------------------------------------------------
-// 引导页 boot 腿的第 4 格真值来源（change
-// 2026-11-04-bugfix-pocket-pin-ladder-messages-and-reentry-hang；2026-11-18 R1 迁移）
-// ---------------------------------------------------------------------------
-//
-// 2026-11-04：首次配对的 PIN 页上 `bootPreloadIds()` 给不出任何 id，`bgTails()` 直接交回
-// null（lib/pages.js 的 `if(ids.length===0)return null`）——`session.tails` 根本不发，
-// 那一次 boot 里 `stage.messages` 没有第二个来源，第 4 格「同步消息数量」永远空白。修法
-// 接的是本次 `/api/boot` **自己算出来的** `stageSummary.messages`（桥侧 =
-// countVisibleMessageUnits(tails)，见 lib/bridge.js 的 buildMobileBoot）。
-// 2026-11-18 R1：PIN 页验完 PIN 就跳转、不再预取 /api/boot，这条 boot 腿只活在**重连页**，
-// 所以它的回归锁也落在重连页上（PIN 页已无此腿，D1/下方用例均跑重连页）。执行的仍是出货
-// 脚本里那一条腿的原文，不是复述一遍。
-
-/** 出货页里那条 boot 腿的原文（`withRetry(async()=>{const bootFetch=...return parsed})`）。 */
-function bootLegSource(script) {
-  const at = script.indexOf('withRetry(async()=>{const bootFetch=')
-  assert.ok(at > 0, 'the boot leg must be shipped in the page script')
-  const end = script.indexOf('return parsed})]', at)
-  assert.ok(end > at, 'the boot leg ends where the reads table ends')
-  return script.slice(at, end + 'return parsed})'.length)
-}
-
-/** Run that leg with the deps the page would hand it. */
-async function runBootLeg(script, paintStageSums, { boot, bgPack = null, bgTails = null } = {}) {
-  const storage = new Map()
-  const fetches = []
-  const run = new Function(
-    'fetch', 'withTimeout', 'FETCH_TIMEOUT_MS', 'bgTails', 'paintStageSums', 'sessionStorage', 'withRetry',
-    `return (${bootLegSource(script)})`
-  )
-  const value = await run(
-    async (url) => {
-      fetches.push(String(url))
-      if (String(url).startsWith('/api/boot')) return boot
-      return { ok: false, status: 404, json: async () => ({}) }
-    },
-    async (promise) => promise,
-    10000,
-    bgTails || (async () => bgPack),
-    paintStageSums,
-    { setItem: (key, text) => storage.set(key, String(text)), getItem: (key) => storage.get(key) ?? null },
-    async (fn) => fn()
-  )
-  return { value, storage, fetches }
-}
-
-/** /api/boot 的成功回包；messages 就是本次 boot 的可见消息单位数。 */
-const bootAnswer = (messages) => ({
-  ok: true,
-  async json() {
-    return {
-      ws: { items: [] },
-      sess: { items: [] },
-      tails: {},
-      stageSummary: { ready: true, workspaces: 1, sessions: 2, messages, bots: 1, botSessions: 1, rooms: 0 },
-      assets: null
-    }
-  }
-})
-
-test('reconnect page: the boot leg paints all four cells from that boot summary — even with no tail packs', async () => {
-  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  const { value } = await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(7), bgPack: null })
-  assert.deepEqual(
-    counts.map((count) => count.textContent),
-    ['1 个 BOT 与群', '1 个工作区', '2 个会话', '7 条消息', '准备中'],
-    'every counted cell takes its number from the /api/boot stageSummary, not from a leg stage'
-  )
-  assert.equal(value.stageSummary.messages, 7, 'the leg still hands the payload to the caller')
-  assert.equal(api.sumsReady(), true, 'one complete summary also satisfies the ready gate')
-})
-
-test('reconnect page: a boot that never answers leaves row 4 blank — no 0 seed, no fake', async () => {
-  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  // 配对完成之前 /api/boot 就是 401；网络失败时更是 null。两种都不许先画一个 0。
-  const { value } = await runBootLeg(script, api.paintStageSums, { boot: { ok: false, status: 401, json: async () => ({}) } })
-  assert.equal(value, null, 'no payload, nothing to paint')
-  assert.deepEqual(
-    counts.map((count) => count.textContent),
-    ['', '', '', '', '准备中'],
-    'the ladder stays exactly as the template painted it'
-  )
-})
-
-test('reconnect page: row 4 takes its number once — a later summary cannot rewrite it', async () => {
-  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(9) })
-  assert.equal(counts[3].textContent, '9 条消息')
-  await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(11) })
-  assert.equal(counts[3].textContent, '9 条消息', 'cell._set: one value per cell, no second rewrite')
-})
-
-test('reconnect page: the tail pack still merges into the stored boot, and row 4 keeps the boot number', async () => {
-  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  const { value, storage } = await runBootLeg(script, api.paintStageSums, {
-    boot: bootAnswer(4),
-    bgPack: { tails: { s1: { events: [] } }, messages: 40 }
-  })
-  assert.equal(counts[3].textContent, '4 条消息', 'row 4 is the boot summary, not the wider tail pack')
-  assert.equal(value.stageSummary.messages, 4, 'the local tail pack must never overwrite the boot truth we store')
-  assert.ok(value.tails.s1, 'the tail pack is still merged into the payload the app document reads')
-  const stored = JSON.parse([...storage.values()][0])
-  assert.ok(stored.tails.s1, 'and the merged payload is what lands in sessionStorage')
-})
-
-// ---------------------------------------------------------------------------
 // 尾包腿不得画卡的执行级守卫（打回单 2，2026-11-09）
 //
 // session.tails 的 stage 是请求集合里的局部子集和，不是全量真值：任何一腿把它画上
 // 卡，卡上数字就不等于点进去真画出来的量。四格只认 /api/boot 的 stageSummary。
 // 下面两条走**真** `bgTails(quiet)` → 真 `rpc()` 一跳，分别取 quiet 开／关两种调用，
-// 断言无论哪种都不画任何格；第三条用真 bgTails 跑 boot 腿，确认卡上仍是 boot 数。
+// 断言无论哪种都不画任何格。
 //
 // 尾包腿的真回包形状与真 fetch 都走 buildHarness 的 tailStage 选项（见上）。
 
@@ -429,51 +323,15 @@ test('PIN page: the real tail leg never paints a counted cell, quiet or not', as
   )
 })
 
-test('reconnect page: with the real tail leg in the chain row 4 still keeps the boot number', async () => {
-  // R1 后 PIN 页不再有 boot 腿，这条链只在重连页上成立；夹具沿用尾包腿的认领方式。
-  const { api, counts, script } = buildHarness({
-    html: renderMobileReconnectPage('zh', 'tunnel', {}),
-    workspaces: [{ name: 'w1', sessionIds: ['s1', 's2'] }],
-    tailStage: 40,
-    tailMessages: 40
-  })
-  await settleStageReads(api)
-  const { value, storage } = await runBootLeg(script, api.paintStageSums, {
-    boot: bootAnswer(4),
-    bgTails: api.bgTails
-  })
-  assert.equal(
-    counts[3].textContent,
-    '4 条消息',
-    'the boot number, not the wider tail pack that came back through the real rpc hop'
-  )
-  assert.ok(value.tails.s1, 'the tail pack is still merged into the payload the app document reads')
-  const stored = JSON.parse([...storage.values()][0])
-  assert.ok(stored.tails.s1, 'and the merged payload is what lands in sessionStorage')
-})
-
-
-test('D1 reconnect page: the same boot leg paints its four cells from stageSummary', async () => {
-  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'lan', {}) })
-  const { value } = await runBootLeg(script, api.paintStageSums, { boot: bootAnswer(7), bgPack: null })
-  assert.deepEqual(
-    counts.map((count) => count.textContent),
-    ['1 个 BOT 与群', '1 个工作区', '2 个会话', '7 条消息', '准备中'],
-    'the five-row ladder reads all four cells from the same /api/boot truth as the PIN page'
-  )
-  assert.equal(value.stageSummary.sessions, 2, 'the stored truth is the boot summary itself')
-  assert.equal(api.sumsReady(), true, 'all four cells plus ready came from one complete summary')
-})
-
 test('APPLY: neither guide page paints a ladder, yet both still connect and hand off', () => {
   const count = (s, needle) => s.split(needle).length - 1
-  // 两页都不画阶梯。重连页仍四腿并发并写 boot 载荷；R1 后配对页删了四腿预载，
-  // 只留验 PIN 与跳转——所以「读还在、载荷还在」只对重连页成立。
+  // 两页都不画阶梯。D4 后两页都不再预取四腿：PIN 提交只验 PIN 与跳转，
+  // 所以「读还在、载荷还在」两页都不成立。
   const reconnect = extractScript(renderMobileReconnectPage('zh', 'lan', {}))
   assert.equal(reconnect.includes('STAGE_ROWS'), false, 'reconnect: no row table')
   assert.equal(reconnect.includes('gateLadder();'), false, 'reconnect: no ladder gate call')
-  assert.ok(reconnect.includes("withRetry(()=>rpc('workspace.list'))"), 'reconnect: the workspace read still goes out')
-  assert.ok(reconnect.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), 'reconnect: boot payload still stored')
+  assert.equal(reconnect.includes("withRetry(()=>rpc('workspace.list'))"), false, 'reconnect: no four-read preload (D4)')
+  assert.equal(reconnect.includes("sessionStorage.setItem('dsh-pocket-glide-boot',JSON.stringify(parsed))"), false, 'reconnect: no boot payload preload (D4)')
   assert.equal(count(reconnect, 'markBooted();'), 1, 'reconnect: hand-off marked once')
   const pairing = extractScript(renderPairingPinPage('zh'))
   assert.equal(pairing.includes('STAGE_ROWS'), false, 'pairing: no row table')
@@ -483,26 +341,4 @@ test('APPLY: neither guide page paints a ladder, yet both still connect and hand
   assert.ok(pairing.includes('verifyPin('), 'pairing: still verifies the PIN')
   assert.ok(pairing.includes("location.replace('/')"), 'pairing: still hands off to the landing page')
   assert.equal(count(pairing, 'markBooted();'), 1, 'pairing: hand-off marked once')
-})
-
-test('D2 a boot summary missing one field leaves that cell blank and never writes 已就绪', async () => {
-  const { api, counts, script } = buildHarness({ html: renderMobileReconnectPage('zh', 'tunnel', {}) })
-  const partial = {
-    ok: true,
-    async json() {
-      return {
-        ws: { items: [] }, sess: { items: [] }, tails: {},
-        stageSummary: { ready: true, workspaces: 1, sessions: 2, bots: 1, botSessions: 1, rooms: 0 },
-        assets: null
-      }
-    }
-  }
-  const { value } = await runBootLeg(script, api.paintStageSums, {
-    boot: partial,
-    bgPack: { tails: { s1: { events: [] } }, messages: 40 }
-  })
-  assert.equal(counts[3].textContent, '', 'no messages field: the messages cell stays blank')
-  assert.equal(api.sumsReady(), false, 'an incomplete summary must not pass the ready gate')
-  assert.equal(counts[4].textContent, '准备中', 'and the preparing row never claims 已就绪')
-  assert.equal(value.stageSummary.messages, undefined, 'the local tail pack must not fill the missing truth')
 })

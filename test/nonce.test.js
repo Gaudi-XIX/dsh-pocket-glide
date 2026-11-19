@@ -89,20 +89,19 @@ test('interactive reconnect page renders the guided restore flow', () => {
   const html = renderMobileReconnectPage('en', 'lan', { nonce, assets })
 
   assert.match(html, /id="retryBtn"[^>]*data-action="retry"/, 'manual retry button exists')
-  assert.match(html, /#pinBox\[hidden\],#retryBtn\[hidden\]\{display:none\}/, 'a hidden retry button is really hidden')
+  assert.match(html, /#pinBox\[hidden\],#retryBtn\[hidden\],#guidance\[hidden\],#lanRisk\[hidden\]\{display:none\}/, 'a hidden retry button is really hidden')
   assert.match(html, /if\(MODE==='auto'\)startRetry\(\);/, 'reconnection auto-starts on load')
   assert.match(html, /fetch\('\/pair\/retry'/, 'calls the restore endpoint')
   assert.match(html, /id="pinBox" hidden/, 'PIN branch host is hidden until requested')
   assert.match(html, /<form data-form="pin"/, 'PIN form posts through the guided flow')
   assert.doesNotMatch(html, /\son(click|change|submit)=/, 'no CSP-blocked inline event attributes')
   assert.match(html, /fetch\('\/pair\/verify'/, 'PIN branch verifies through the pairing endpoint')
-  assert.match(html, /rpc\('workspace\.list'\)/, 'stage 1 syncs the workspace')
-  // 审核 C-P1-4：桥的 session.list 从不读 payload.limit，页面却发 {limit:30} 并注释
-  // 宣称「只拉最近 30 行省隧道字节」。删掉死参数后这里钉「不带第二参」。
-  assert.match(html, /rpc\('session\.list'\)/, 'stage 2 syncs the session list, with no limit the bridge ignores')
-  assert.match(html, /fetch\('\/api\/boot'/, 'stage 3 fetches the boot payload')
-  assert.match(html, /sessionStorage\.setItem\('dsh-pocket-glide-boot'/, 'boot payload is stashed for handoff')
-  assert.match(html, /location\.replace\('\/'\)/, 'the flow hands off to the app document')
+  // D4：四腿预载已从 PIN→跳转路径移除（workspace.list、/api/boot、boot payload stash 不再出现在此段）。
+  assert.doesNotMatch(html, /rpc\('workspace\.list'\)/, 'stage 1 four-read preload removed')
+  assert.doesNotMatch(html, /rpc\('session\.list'\)/, 'stage 2 syncs the session list removed (D4)')
+  assert.doesNotMatch(html, /fetch\('\/api\/boot'/, 'stage 3 boot fetch removed (D4)')
+  assert.doesNotMatch(html, /sessionStorage\.setItem\('dsh-pocket-glide-boot'/, 'boot payload no longer stashed (D4)')
+  assert.match(html, /location\.replace\('\/'\)/, 'connected() 320 ms 后跳转到应用文档')
   assert.match(html, /SHELL_ASSETS=\{"cssUrl":"\/app\.css\?h=deadbeef","jsUrl":"\/app\.js\?l=zh&h=deadbeef"\}/, 'asset URLs are embedded for prefetching')
   assert.doesNotMatch(html, /SESSION_LIST_ROWS/, 'the dead prefetch limit constant is gone')
 })
@@ -120,7 +119,7 @@ test('PIN pairing page delegates its form and show-pin control', () => {
   const html = renderPairingPinPage('zh', null)
 
   assert.doesNotMatch(html, /\son(click|change|submit)=/, 'CSP blocks inline event attributes')
-  assert.match(html, /<form data-form="pin"/, 'form submit is delegated')
+  assert.match(html, /<form id="pinForm" data-form="pin"/, 'form submit is delegated')
   assert.match(html, /data-action="show-pin"/, 'show-on-desktop control is delegated')
 })
 
