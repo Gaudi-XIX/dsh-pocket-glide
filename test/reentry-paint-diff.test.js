@@ -440,3 +440,148 @@ test('R2 probe: an earlier page landing inside the window does not force a cover
     assert.equal(feeds[0].children.length, 3, 'the earlier feed keeps its more-button plus the two page rows (not duplicated)')
   }
 })
+
+// --- detached-insert shape probe (change fix-pocket-paintdiff-detached-insert) ---
+// A faithful outerHTML stub: replacing the last row unlinks it from its parent, so an
+// append on that stale row (old statement order) throws. The shared stub above does not
+// detach; this variant is confined to this probe. Both helpers are derived from the
+// shipped parseList/makeNode source, so every regex/escape stays byte-identical.
+function makeDetachingNode(tag, attrs, raw) {
+  const meta = parseMeta(attrs)
+  const node = {
+    tag, className: meta.className, dataset: meta.dataset,
+    children: [], parent: null, rawHtml: raw, htmlSets: 0, htmlWrites: 0,
+    textContent: '', scrollTop: 0, scrollHeight: 1000, clientHeight: 400,
+  }
+  node.getBoundingClientRect = () => ({ top: 0, bottom: 10 })
+  Object.defineProperty(node, 'outerHTML', {
+    configurable: true,
+    get() { return this.rawHtml },
+    set(v) {
+      this.htmlWrites += 1
+      this.rawHtml = String(v)
+      const next = parseMeta((/^<[^>]*>/.exec(this.rawHtml) || [''])[0])
+      this.className = next.className
+      this.dataset = next.dataset
+      // browser-faithful: splice the parsed replacement into this slot, then detach self.
+      const fresh = parseListDetaching(String(v))
+      const parent = this.parent
+      if (parent) {
+        const at = parent.children.indexOf(this)
+        if (at !== -1) {
+          parent.children.splice(at, 1, ...fresh)
+          for (const child of fresh) child.parent = parent
+        }
+        this.parent = null
+      }
+    },
+  })
+  Object.defineProperty(node, 'innerHTML', {
+    get() { return this.rawHtml },
+    set(v) {
+      this.htmlSets += 1
+      this.rawHtml = String(v)
+      this.children = parseListDetaching(this.rawHtml)
+      for (const child of this.children) child.parent = this
+    },
+  })
+  node.insertAdjacentHTML = (pos, html) => {
+    const fresh = parseListDetaching(String(html))
+    if (pos === 'afterbegin' || pos === 'beforeend') {
+      if (pos === 'afterbegin') node.children.unshift(...fresh)
+      else node.children.push(...fresh)
+      for (const child of fresh) child.parent = node
+      return fresh
+    }
+    if (pos === 'beforebegin' || pos === 'afterend') {
+      const parent = node.parent
+      assert.ok(parent, 'insertAdjacentHTML(' + pos + ') on a detached node')
+      const at = parent.children.indexOf(node)
+      assert.notEqual(at, -1, 'insertAdjacentHTML(' + pos + ') on a node the parent does not own')
+      parent.children.splice(pos === 'beforebegin' ? at : at + 1, 0, ...fresh)
+      for (const child of fresh) child.parent = parent
+      return fresh
+    }
+    throw new Error('unsupported position ' + pos)
+  }
+  node.insertAdjacentElement = (pos, el) => {
+    assert.equal(pos, 'afterbegin', 'probe stub only supports insertAdjacentElement(afterbegin)')
+    node.children.unshift(el)
+    el.parent = node
+    return el
+  }
+  node.remove = () => {
+    const parent = node.parent
+    if (!parent) return
+    const at = parent.children.indexOf(node)
+    if (at !== -1) parent.children.splice(at, 1)
+    node.parent = null
+  }
+  node.querySelectorAll = (sel) => selectChildren(node, sel)
+  node.querySelector = (sel) => selectChildren(node, sel)[0] || null
+  return node
+}
+
+function parseListDetaching(html) {
+  const out = []
+  let i = 0
+  while (i < html.length) {
+    const lt = html.indexOf('<', i)
+    if (lt === -1) break
+    const open = /^<([a-zA-Z][\w-]*)([^>]*)>/.exec(html.slice(lt))
+    if (!open) { i = lt + 1; continue }
+    const tag = open[1].toLowerCase()
+    const tagEnd = lt + open[0].length
+    if (/\/\s*$/.test(open[2])) {
+      out.push(makeDetachingNode(tag, open[2], html.slice(lt, tagEnd)))
+      i = tagEnd
+      continue
+    }
+    const re = new RegExp('<(/?)' + tag + '\\b([^>]*)>', 'g')
+    re.lastIndex = tagEnd
+    let depth = 1
+    let closed = false
+    let m
+    while ((m = re.exec(html))) {
+      if (m[1] === '/') {
+        depth -= 1
+        if (depth === 0) {
+          const closeEnd = m.index + m[0].length
+          out.push(makeDetachingNode(tag, open[2], html.slice(lt, closeEnd)))
+          i = closeEnd
+          closed = true
+          break
+        }
+      } else if (!/\/\s*$/.test(m[2])) depth += 1
+    }
+    assert.ok(closed, 'probe stub could not balance <' + tag + '> in ' + html.slice(lt, lt + 60))
+  }
+  return out
+}
+
+test('detached insert: last-row edit plus same-frame append never appends to a detached row', () => {
+  const box = makeDetachingNode('div', 'class="messages"', '')
+  const paint = buildPaint(box, {})
+  const frame1 = [msg(1, 'user', 'a'), msg(2, 'assistant', 'b')]
+  const frame2 = [
+    msg(1, 'user', 'a'), msg(2, 'assistant', 'b2'),
+    msg(3, 'user', 'c'), msg(4, 'assistant', 'd'),
+  ]
+
+  paint.paintMessages(box, frame1, { sticky: false, sideEffects: true })
+  const firstRows = rows(box).slice()
+  assert.equal(firstRows.length, 2, 'snapshot frame paints two rows')
+  assert.equal(box.htmlSets, 1, 'snapshot frame is the covering assignment')
+
+  // Frame 2: last row html changes (b -> b2) AND two rows are appended in the same
+  // frame. Old order detaches rows[1] before appending to it -> "no parent" throw.
+  assert.doesNotThrow(
+    () => paint.paintMessages(box, frame2, { sticky: false, sideEffects: true }),
+    'last-row edit + same-frame append must not append to a detached row'
+  )
+  const second = rows(box)
+  const text = (n) => (n.rawHtml.match(/>([^<]*)</) || [, ''])[1]
+  assert.deepEqual(second.map(text), ['a', 'b2', 'c', 'd'], 'row order stays a,b2,c,d')
+  assert.equal(second[0], firstRows[0], 'the unchanged row keeps its DOM node identity')
+  assert.equal(box.htmlSets, 1, 'the catch-up frame added no whole-screen innerHTML= assignment')
+})
