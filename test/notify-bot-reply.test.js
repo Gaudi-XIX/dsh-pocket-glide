@@ -1,7 +1,7 @@
-// 完成通知的两条跳过（用户 2026-10-30 原话：「未命名的也不通知」「Bot 只在 Bot 回复
-// 用户的时候推送」）。
+// 完成通知的三条跳过（用户 2026-10-30 原话：「未命名的也不通知」「Bot 只在 Bot 回复
+// 用户的时候推送」；以及「未分组的会话不进行提示」——只约束完成提醒）。
 //
-// 两条都只约束**完成通知**这一条链路（`pollNotifyRunning` 的 fire 分支）：重试风暴
+// 三条都只约束**完成通知**这一条链路（`pollNotifyRunning` 的 fire 分支）：重试风暴
 // （卡在重试）、提问（待回答）、桌面测试端点各自另有语义，本批不动。
 //
 // 判据：
@@ -284,5 +284,110 @@ test('the same roster-stamped row still pushes when the operator is in the windo
   } finally {
     await t.stop()
     await roster.cleanup()
+  }
+})
+
+// ---- 第三条跳过：未分组会话不推微信完成提醒 ----
+// `pollNotifyRunning` 在 fire 分支复用页面首帧同一份 membership 差集
+// （landingSummary().ungrouped）：未分组的会话不推；已分组、隐藏工作区成员照推。
+// 下面三例把 workspaceSnapshot / 名册钉成确定形状，走真实判定代码。
+function setMembership(t, snapshot, hiddenId, clock) {
+  t.bridge.workspaceSnapshot = snapshot
+  t.bridge.botWorkspaceCache = { at: clock.at, id: hiddenId }
+}
+
+test('未分组会话 fire 时不推送微信完成提醒', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    {
+      sessionId: 's1',
+      running: true,
+      updatedAt: clock.at,
+      projections: { values: { title: '未分组的活' } }
+    }
+  ]
+  // s1 不在任何可见工作区的 sessionIds 里 ⇒ 差集把 s1 算作未分组。
+  const snapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds: ['s2'] }],
+    pinnedSessionIds: []
+  }
+  const t = await startWith(sent, items, clock, () => undefined)
+  let noticeCalls = 0
+  const origNotice = t.bridge.sendNotice.bind(t.bridge)
+  t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
+  try {
+    setMembership(t, snapshot, null, clock)
+    await settle(t, items, clock)
+    assert.equal(noticeCalls, 0, 'sendNotice 未调用')
+    assert.equal(sent.length, 0, '推送计数 0')
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify skipped (ungrouped): s1')),
+      '跳过日志写明原因'
+    )
+  } finally {
+    await t.stop()
+  }
+})
+
+test('已分组会话 fire 时照常推送微信完成提醒', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    {
+      sessionId: 's1',
+      running: true,
+      updatedAt: clock.at,
+      projections: { values: { title: '已分组的活' } }
+    }
+  ]
+  // s1 属于可见工作区 w1 ⇒ 不在差集里 ⇒ 照推。
+  const snapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds: ['s1'] }],
+    pinnedSessionIds: []
+  }
+  const t = await startWith(sent, items, clock, () => undefined)
+  let noticeCalls = 0
+  const origNotice = t.bridge.sendNotice.bind(t.bridge)
+  t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
+  try {
+    setMembership(t, snapshot, null, clock)
+    await settle(t, items, clock)
+    assert.equal(noticeCalls, 1, 'sendNotice 调用一次')
+    assert.equal(sent.length, 1, '推送计数 1')
+    assert.ok(sent[0].includes(encodeURIComponent('已分组的活')))
+  } finally {
+    await t.stop()
+  }
+})
+
+test('隐藏工作区成员 fire 时照常推送微信完成提醒', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '隐藏成员' } } },
+    { sessionId: 's2', running: true, updatedAt: clock.at, projections: { values: { title: '可见成员' } } }
+  ]
+  // s1 属隐藏工作区 wh、s2 属可见工作区 w1。隐藏成员被 landingSummary 排除，
+  // 不应被算进未分组差集 ⇒ s1 照推（s2 仍在跑，不 fire）。
+  const snapshot = {
+    items: [
+      { workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds: ['s2'] },
+      { workspaceId: 'wh', title: 'H', path: 'F:\\h', sessionIds: ['s1'] }
+    ],
+    pinnedSessionIds: []
+  }
+  const t = await startWith(sent, items, clock, () => undefined)
+  let noticeCalls = 0
+  const origNotice = t.bridge.sendNotice.bind(t.bridge)
+  t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
+  try {
+    setMembership(t, snapshot, 'wh', clock)
+    await settle(t, items, clock)
+    assert.equal(noticeCalls, 1, 'sendNotice 调用一次')
+    assert.equal(sent.length, 1, '推送计数 1')
+    assert.ok(sent[0].includes(encodeURIComponent('隐藏成员')))
+  } finally {
+    await t.stop()
   }
 })
