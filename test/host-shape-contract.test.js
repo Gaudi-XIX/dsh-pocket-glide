@@ -104,8 +104,9 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   // ...and every row must carry a string sessionId, which is botTeamView's filter.
   assert.match(channel, /sessionId: rt\.chatOf\(bot\.id\)/,
     'bots[].sessionId is the key the phone opens the chat by')
-  assert.match(store, /const chatOf = botId => botOf\(botId\)\?\.sessionId \?\? botId/,
-    'chatOf must keep its string fallback — a Bot without its own chat part would vanish from the list')
+  assert.match(store, /const chatOf = botId => sessionIdOf\(botOf\(botId\)\?\.sessionId\) \?\? botId/,
+    'chatOf must keep its string fallback — a Bot without its own chat part would vanish from the list; ' +
+    'sessionIdOf only passes a non-empty string (ds-bot store.js:28), so missing/non-string still falls back to botId — semantics unchanged')
   assert.match(channel, /mainBotIds: state\.mainBotIds/, 'mainBotIds is what marks a Bot as Main')
 
   // questions is a Record keyed by session id; only its count crosses the tunnel.
