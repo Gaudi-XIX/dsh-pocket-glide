@@ -5,8 +5,8 @@
 // 钉四件事（两页各跑一遍，D5：两面同一套）：
 //   D1 等待文案只一处——点「连接」到成功之前，屏幕上带等待文案的可见节点恰一个，且是主标题；
 //   D2 提交后不残留输入态——说明与密码框当场收掉、提交钮禁用，成功路径的标题从不写回输入文案；
-//   D3 成功态——PIN 通过后标题换成成功文案、停 320 ms 才 markBooted + replace('/')，
-//      这段窗口里没有任何网络调用（D4 的四腿预载与 12 s 竞速不许回到这条路径上）；
+//   D3 成功态——PIN 通过后同步 markBooted + replace('/') 直接进主页，标题不再写成功文案、无 320 ms 停顿，
+//      只剩 4 s 导航看门狗；这段路径里没有任何网络调用（D4 的四腿预载与 12 s 竞速不许回到这条路径上）；
 //   D6 失败路径零回归——标题／说明／表单／按钮全部复原，错误照旧亮出来，重连页给重试按钮。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -344,23 +344,22 @@ test('D2 提交后输入态让位，成功路径不写回输入文案（重连�
   assert.equal(h.dom.pinBox.hidden, true, '密码框提交后让位')
   assert.equal(h.dom.submit.disabled, true, '提交钮提交后禁用')
   assert.equal(h.dom.status.hidden, true, '状态条让位')
-  assert.deepEqual(seen, [h.T.confirmWait, h.T.confirmDone], '标题只走「等待→成功」两步，从没写回输入态')
+  assert.deepEqual(seen, [h.T.confirmWait], '标题只写等待态一句，验证成功后不写成功页文案、也没写回输入态')
 })
 
-test('D3 成功态停 320 ms 再跳转，窗口内零网络（重连页）', async () => {
+test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络（重连页）', async () => {
   const h = reconnectHarness()
   h.setVerify(async () => ({ ok: true }))
   await h.submit()
   await flush()
-  assert.equal(h.dom.heading.textContent, h.T.confirmDone, 'PIN 通过后标题换成成功文案')
+  assert.equal(h.dom.heading.textContent, h.T.confirmWait, '验证成功后标题停在等待态，没有成功页文案写入')
   assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '成功态不再转圈')
-  assert.deepEqual(h.pending().sort((a, b) => a - b), [320, 4000], '只剩 320 ms 停顿与 4 s 导航看门狗')
+  assert.deepEqual(h.pending().sort((a, b) => a - b), [4000], '只剩 4 s 导航看门狗，没有 320 ms 成功停顿')
+  assert.equal(h.record.markBooted, 1, 'submit 返回时已同步 markBooted，不等定时器')
+  assert.deepEqual(h.record.replace, ['/'], "submit 返回时已同步跳回 '/'")
   h.tick(319)
-  assert.equal(h.record.markBooted, 0, '319 ms 时还没有 markBooted')
-  assert.deepEqual(h.record.replace, [], '319 ms 时还没有 replace')
-  h.tick(1)
-  assert.equal(h.record.markBooted, 1, '320 ms 时恰一次 markBooted')
-  assert.deepEqual(h.record.replace, ['/'], "320 ms 时跳回 '/'")
+  assert.equal(h.record.markBooted, 1, '319 ms 时 markBooted 早已发生，不存在 320 ms 等待')
+  assert.deepEqual(h.record.replace, ['/'], '319 ms 时跳转早已发生')
   assert.equal(h.record.fetch, 0, 'PIN→跳转窗口里没有 fetch（D4）')
   assert.equal(h.record.rpc, 0, 'PIN→跳转窗口里没有 rpc（D4）')
 })
@@ -444,7 +443,7 @@ test('D2/D6 LAN 警告段随 PIN 提交让位，失败后复原（重连页）',
     await h.submit()
     await flush()
     assert.equal(h.dom.lanRisk.hidden, true, '提交瞬间警告段让位（D2）')
-    assert.equal(h.dom.heading.textContent, h.T.confirmDone, '成功态标题是成功文案')
+    assert.equal(h.dom.heading.textContent, h.T.confirmWait, '成功态标题停在等待文案，不再写成功页文案')
     const shown = h.dom.all.filter((el) => isVisible(el) && (el === h.dom.guidance || el === h.dom.lanRisk || el.textContent.trim() === h.T.lanRisk))
     assert.deepEqual(shown, [], '成功态屏上不留任何说明文字（含 LAN 警告）')
   })
@@ -587,24 +586,23 @@ test('D2 提交后输入态让位，成功路径不写回输入文案（配对�
   assert.equal(h.dom.form.hidden, true, '密码框表单提交后让位')
   assert.equal(h.dom.submit.disabled, true, '提交钮提交后禁用')
   assert.equal(h.dom.status.hidden, true, '状态条让位')
-  assert.deepEqual(seen, [h.T.confirmWait, h.T.confirmDone], '标题只走「等待→成功」两步，从没写回输入态')
+  assert.deepEqual(seen, [h.T.confirmWait], '标题只写等待态一句，验证成功后不写成功页文案、也没写回输入态')
 })
 
-test('D3 成功态停 320 ms 再跳转，窗口内零网络（配对页）', async () => {
+test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络（配对页）', async () => {
   const h = pairingHarness()
   h.setVerify(async () => ({ ok: true }))
   await h.submit()
   await flush()
-  assert.equal(h.dom.heading.textContent, h.T.confirmDone, 'PIN 通过后标题换成成功文案')
+  assert.equal(h.dom.heading.textContent, h.T.confirmWait, '验证成功后标题停在等待态，没有成功页文案写入')
   assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '成功态不再转圈')
   assert.equal(h.quiet.hidden, true, '「在电脑上查看密码」随成功一起收掉')
-  assert.deepEqual(h.pending().sort((a, b) => a - b), [320, 4000], '只剩 320 ms 停顿与 4 s 导航看门狗')
+  assert.deepEqual(h.pending().sort((a, b) => a - b), [4000], '只剩 4 s 导航看门狗，没有 320 ms 成功停顿')
+  assert.equal(h.record.markBooted, 1, 'submit 返回时已同步 markBooted，不等定时器')
+  assert.deepEqual(h.record.replace, ['/'], "submit 返回时已同步跳回 '/'")
   h.tick(319)
-  assert.equal(h.record.markBooted, 0, '319 ms 时还没有 markBooted')
-  assert.deepEqual(h.record.replace, [], '319 ms 时还没有 replace')
-  h.tick(1)
-  assert.equal(h.record.markBooted, 1, '320 ms 时恰一次 markBooted')
-  assert.deepEqual(h.record.replace, ['/'], "320 ms 时跳回 '/'")
+  assert.equal(h.record.markBooted, 1, '319 ms 时 markBooted 早已发生，不存在 320 ms 等待')
+  assert.deepEqual(h.record.replace, ['/'], '319 ms 时跳转早已发生')
   assert.equal(h.record.fetch, 0, 'PIN→跳转窗口里没有 fetch（D4）')
 })
 
@@ -642,16 +640,20 @@ test('D6 五条失败路径复原输入态（配对页）', async (t) => {
   })
 })
 
-test('D5 两面同一套：同一组文案键、同一段成功时序', () => {
+test('D5 两面同一套：等待文案同一句、两页都无成功页且同步跳转', () => {
   const rec = pageScript(renderMobileReconnectPage('zh', 'tunnel', { fresh: true }))
   const pair = pageScript(renderPairingPinPage('zh'))
   const recT = readJsonAt(rec, rec.indexOf('const T='))
   const pairT = readJsonAt(pair, pair.indexOf('const T='))
   assert.equal(recT.confirmWait, pairT.confirmWait, '等待文案两页同一句')
-  assert.equal(recT.confirmDone, pairT.confirmDone, '成功文案两页同一句')
-  assert.notEqual(recT.confirmDone, recT.confirmWait, '成功文案不许复用等待文案')
+  assert.equal(recT.confirmDone, undefined, '重连页不再有成功文案键')
+  assert.equal(pairT.confirmDone, undefined, '配对页不再有成功文案键')
+  assert.notEqual(recT.confirmWait, undefined, '等待文案仍在，没有连等待态一起删')
+  const old320Pause = '},320)'
   for (const [name, source] of [['重连页', rec], ['配对页', pair]]) {
-    assert.ok(source.includes('},320)'), `${name}的成功停顿是 320 ms`)
+    assert.ok(source.includes('markBooted();'), `${name}验证成功同步 markBooted`)
+    assert.ok(source.includes("location.replace('/')"), `${name}验证成功同步跳主页`)
+    assert.equal(source.includes(old320Pause), false, `${name}不再有 320 ms 成功停顿`)
     assert.ok(source.includes('},4000)'), `${name}保留 4 s 导航看门狗`)
   }
 })
