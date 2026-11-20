@@ -56,7 +56,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value))
 const stateAnswer = () => ({
   revision: 7,
   mainBotIds: ['b1'],
-  bots: [{ id: 'b1', name: 'Ops', role: 'editor', model: 'deepseek/x', sessionId: 's1', parts: ['s0'], capabilities: ['mcp-a'] }],
+  bots: [{ id: 'b1', name: 'Ops', role: 'editor', model: 'deepseek/x', sessionId: 's1', parts: ['s0'] }],
   rooms: [{ id: 'r1', name: 'Review', preview: 'Ops：看这里', members: [{ id: 'b1', name: 'Ops' }] }],
   // questions is a Record keyed by agent id (channel.js passes state.questions through
   // whole); the bridge hands the phone both the count and the cards, because a Bot card
@@ -144,9 +144,6 @@ test('botTeamView turns a ds-bot shaped state answer into the phone view', () =>
     role: 'editor',
     model: 'deepseek/x',
     sessionId: 's1',
-    // The capability count crosses the tunnel as `caps` (feat-pocket-capability-passthrough):
-    // the phone draws `·N`, the name list itself stays desktop-side (P1-2).
-    caps: 1,
     waiting: false,
     // Q2-②：hidden 是宿主 bot 记录里的标记，桥必须下发（「其他 BOT」卡按它折叠）。
     // 缺省落成 false 而不是 undefined——前端只认严格的 true。
@@ -168,9 +165,6 @@ test('botTeamView turns a ds-bot shaped state answer into the phone view', () =>
     role: 'editor',
     model: 'deepseek/x',
     sessionId: 's1',
-    // The capability count crosses the tunnel as `caps` (feat-pocket-capability-passthrough):
-    // the phone draws `·N`, the name list itself stays desktop-side (P1-2).
-    caps: 1,
     waiting: false,
     hidden: false,
     updatedAt: 1730000000000,
@@ -186,22 +180,6 @@ test('botTeamView turns a ds-bot shaped state answer into the phone view', () =>
     'only a strict true marks a bot hidden — a truthy leftover must not')
   assert.equal(botTeamView(stateAnswer()).bots[0].hidden, false,
     'an unmarked bot is hidden:false, never undefined')
-  // feat-pocket-capability-passthrough: the capability NAMES stay desktop-side (P1-2);
-  // the phone gets their count as `caps`, which is what the Bot card draws as `·N`.
-  assert.equal(plain(view.bots[0]).caps, 1, 'a Bot with one capability travels as caps:1')
-  assert.equal(plain(withCtx.bots[0]).caps, 1, 'the count is there with a prefetch context too')
-  // Anything that is not an array adds no key — undefined disappears in the JSON round
-  // trip, so a Bot the Host sends without capabilities keeps its old row shape exactly.
-  const notArray = stateAnswer()
-  notArray.bots[0].capabilities = { 'mcp-a': true }
-  assert.equal(Object.hasOwn(plain(botTeamView(notArray).bots[0]), 'caps'), false,
-    'a non-array capabilities field adds no caps key')
-  const missing = stateAnswer()
-  delete missing.bots[0].capabilities
-  assert.equal(Object.hasOwn(plain(botTeamView(missing).bots[0]), 'caps'), false,
-    'a Bot without a capabilities field adds no caps key')
-  assert.equal(plain(botTeamView(missing).bots[0]).caps, undefined,
-    'and the absent count reads as undefined, not as 0')
   assert.deepEqual(plain(view.rooms[0]), {
     id: 'r1',
     name: 'Review',

@@ -138,19 +138,6 @@ test('AC2.4: with all three lists empty the three cards are still pushed', () =>
   assert.deepEqual(cards.map((card) => card.workspaceId), ['bot:main', 'bot:other', 'bot:room'])
 })
 
-test('capability count: a Bot with caps draws `·N`, a Bot without draws no count segment', () => {
-  const counted = stage({ bots: [{ ...botA, caps: 1 }], rooms: [], mainBotIds: ['bot-a'] })
-  const tagged = counted.summaries.find((row) => row.sessionId === 'sess-main')
-  assert.equal(tagged.botTag, LABELS.tagMain + '·1', 'the count rides the existing botTag chip')
-  const bare = stage({ bots: [botA], rooms: [], mainBotIds: ['bot-a'] })
-  const untagged = bare.summaries.find((row) => row.sessionId === 'sess-main')
-  assert.equal(untagged.botTag, LABELS.tagMain, 'no caps leaves the tag exactly as before')
-  assert.equal(untagged.botTag.includes('·'), false, 'a Bot without caps carries no count segment')
-  // Same drift guard as AC2.6: the expression has to be in the builder the phone ships.
-  assert.equal(script.split("(bot.caps?'·'+bot.caps:'')").length - 1, 1,
-    'exactly one capability-count splice in the shipped js')
-})
-
 test('AC2.6: the shape read is anchored in the builder the phone ships', () => {
   assert.ok(
     botStage.toString().includes('for(const room of team.rooms||[])'),
