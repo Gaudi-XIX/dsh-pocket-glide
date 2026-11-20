@@ -74,6 +74,18 @@ function shape(rendered) {
   })
 }
 
+// MERGE-3b renders one row through the shipped renderMessage with a stub renderBlock,
+// so the third (openKey) argument is exactly what the page would put in data-open-key.
+function renderedOpenKeys(message) {
+  const { js } = mobilePageAssets({ locale: 'zh' })
+  const seen = []
+  const renderBlock = (block, streaming, openKey) => { seen.push(openKey); return '' }
+  const src = extractFunction(js, 'renderMessage') + ';return renderMessage'
+  const renderMessage = new Function('renderBlock', 'renderMessageTail', src)(renderBlock, () => '')
+  renderMessage(message)
+  return seen
+}
+
 test('INTERLEAVE-1 segments alternate with replies in arrival order', () => {
   const sandbox = buildSandbox()
   const events = [
@@ -267,19 +279,68 @@ test('MERGE-2 thought with no reply of its own still rides the process card', ()
   assert.ok(out[1].blocks.some((b) => b.kind === 'reasoning'), 'and nothing was dropped to make the shape pretty')
 })
 
-test('MERGE-3 reasoning that FOLLOWS its own reply is not dragged above it', () => {
-  // Arrival order is honoured: only reasoning that LEADS the step attaches. A model
-  // that keeps thinking after answering really did think later, so it stays below —
-  // this is the one shape the merge deliberately leaves alone. 0.4.40 追加：留在下方的
-  // 形状从独立「思考」行改为过程折叠卡（已完成分析），与一切思考内容同一形状。
+test('MERGE-3 reasoning that FOLLOWS its own reply heads that reply', () => {
+  // Rewritten for fix-pocket-thinking-block-order (decision recorded in design.md).
+  // The old contract said "a model that answers then keeps thinking really did think
+  // later, so the fold stays below the reply" — that shape (正文 → 时间戳 → 思考胶囊)
+  // is exactly what the reader reported. The bubble order is now fixed for every
+  // same-node late thought: fold on top, text in the middle, clock at the bottom.
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '问'),
     stepMessage(2, 1, 1, [say('答复在此'), think('答完还在想')]),
     turnEnd(3, 1),
   ])
-  assert.deepEqual(shape(out), ['user', 'reply:答复在此', 'process#0'], 'the reply first, the later thought folded after it')
-  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['text'], 'the reply did not swallow the later thought')
+  assert.deepEqual(shape(out), ['user', 'reply:答完还在想|答复在此'], 'one bubble: the late thought above the answer')
+  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'text'], 'the text stays the last block, so the streaming caret rides it')
+  assert.ok(out[1].openKey, 'and the fold still owns an open-state key')
+})
+
+test('MERGE-3b a late thought joins the live reply as one bubble', () => {
+  // Streaming leg: text-delta then reasoning-delta on the same step/node while the turn
+  // is open. The thought is spliced above the text instead of opening a second row.
+  const sandbox = buildSandbox()
+  const out = sandbox.visibleMessages([
+    userEvent(1, '问'),
+    textChunk(2, 1, 1, '答复在此'),
+    {
+      event: {
+        seq: 3,
+        type: 'assistant/chunk',
+        data: { turn: 1, step: 1, chunk: { type: 'reasoning-delta', index: 1, text: '答完还在想' } },
+      },
+    },
+  ])
+  assert.deepEqual(shape(out), ['user', 'reply:答完还在想|答复在此'], 'same row, thought above the text')
+  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'text'], 'text stays last')
+})
+
+test('MERGE-3b two late thoughts keep distinct fold keys on one reply', () => {
+  const sandbox = buildSandbox()
+  const out = sandbox.visibleMessages([
+    userEvent(1, '问'),
+    stepMessage(2, 1, 1, [say('正文'), think('第一层'), think('第二层')]),
+    turnEnd(3, 1),
+  ])
+  assert.deepEqual(shape(out), ['user', 'reply:第一层|第二层|正文'], 'both thoughts above the text, arrival order kept')
+  const keys = renderedOpenKeys(out[1])
+  assert.equal(keys.length, 3, 'three blocks rendered')
+  assert.equal(new Set(keys).size, 3, 'no two folds share a data-open-key (tapping one cannot open another)')
+})
+
+test('MERGE-3b a thought in a later node never reaches back to the previous reply', () => {
+  // The attach reference is per node: a reasoning block that opens the NEXT node stays
+  // in its process fold below the reply, so cross-node arrival order is untouched.
+  const sandbox = buildSandbox()
+  const out = sandbox.visibleMessages([
+    userEvent(1, '问'),
+    toolCall(2, 1, 1, 'c1', 'read_file'),
+    textChunk(3, 1, 1, '答复在此'),
+    stepMessage(4, 1, 2, [think('另一个节点还在想')]),
+    turnEnd(5, 1),
+  ])
+  assert.deepEqual(shape(out), ['user', 'process#0', 'reply:答复在此', 'process#1'], 'the later node folds below the reply')
+  assert.ok(!out[2].blocks.some((b) => b.kind === 'reasoning'), 'the reply did not swallow another node thought')
 })
 
 test('MERGE-4 a tool that follows its own narration still opens the next segment', () => {
