@@ -385,12 +385,104 @@ test('paintMessages tags the history tail through the real markHistoryTail', () 
   assert.equal(box.innerHTML.split('H').length - 1, 4, '12 messages → the first 4 carry the history mark')
 })
 
+// ------------------------------- 3b. off-screen measure frames must not stamp
+//
+// qj() fills the transcript by asking measureRows() to run a THROWAWAY paint in a
+// hidden flex box (measureRows creates the div, render(p,messages) calls
+// paintMessages with sideEffects:false). That hidden box has scrollHeight/scrollTop/
+// clientHeight all 0, so isNearBottom() reads distance 0 — while settledTranscriptHeight()
+// reads the REAL $('messages') height — and judges "at the bottom". A stamp not gated on
+// `effects` therefore fires on every fill probe and pushes the ledger forward even while
+// the reader sits far above, and the row's dot is dead on return to the list.
+const stampSandbox = (storage = {}) => {
+  const js = assets.zh.js
+  const paint = [
+    'transcriptHasContent', 'olderButtonHtml',
+    'showTranscriptRetry', 'paintMessages', 'esc', 'markHistoryTail', 'readTranscriptAnchor', 'restoreTranscriptAnchor',
+    'transcriptDistance', 'isNearBottom', 'settledTranscriptHeight', 'measureRows', 'qj',
+  ].map((name) => extractFunction(js, name)).join('\n')
+  const ledger = ['readOpenedMap', 'pruneOpenedMap', 'noteSessionOpened', 'syncOpenedMapNow', 'scheduleOpenedMapSync', 'flushOpenedMapSync']
+    .map((name) => extractFunction(js, name)).join('\n')
+  // count storage writes: a buggy stamp can re-write the SAME value (Date.now() kept by
+  // Math.max), so value-equality alone cannot see it — the write itself must be counted.
+  const writes = []
+  // the live transcript the reader is looking at: at the bottom, so a REAL paint stamps
+  const box = fakeBox({ scrollHeight: 5000, scrollTop: 4200, clientHeight: 800 })
+  // measureRows makes its throwaway box itself; every box it hands to paintMessages
+  // measures 0 high — model that, or the negative case would pass for the wrong reason.
+  const hiddenEl = () => ({
+    style: {}, children: [],
+    scrollHeight: 0, scrollTop: 0, clientHeight: 0, innerHTML: '',
+    appendChild(child) { this.children.push(child); return child },
+    remove() {},
+    querySelectorAll() { return [] },
+    querySelector() { return null },
+    getBoundingClientRect() { return { top: 0, bottom: 0, height: 0, width: 0 } },
+  })
+  const make = new Function('box', 'localStorage', 'fetchImpl', 'document', 'window', `
+    let activeSession='s1'
+    let streamEvents=[],olderEvents=[],olderHasMore=false
+    let olderBusy=false,olderRunBusy=false,olderExhausted=false,sessionBlank=false
+    let agentRunning=false,pendingQuestion=null
+    let followStream=true
+    let transcriptAnchor=null,skipAnchorOnce=false
+    let lastDistance=0,lastScrollHeight=0
+    let pr=null
+    const turnOpenState=new Map()
+    const L={}
+    const $=()=>box
+    const SCROLL_FOLLOW_PX=120,CV_TAIL_KEEP=8
+    const UNREAD_OPEN_KEY='dsh-pocket-glide-opened-at',UNREAD_OPEN_MAX=200
+    const UNREAD_RECENCY_MS=${Number(js.match(/UNREAD_RECENCY_MS=(\d+)/)[1])}
+    let openedAtSyncTimer=null,openedAtSyncFailAt=0,openedAtLedgerReady=true
+    const fetch=fetchImpl
+    function statusLineHtml(){return '<div class="turn-status">x</div>'}
+    function renderMessage(message){return '<div class="message '+message.role+'"></div>'}
+    function syncScrollAnchors(){}
+    function startTurnStatusTimer(){}
+    function stopTurnStatusTimer(){}
+    function earlierPartsHtml(){return ''}
+    ${paint}
+    ${ledger}
+    return { paintMessages, qj, readOpenedMap }
+  `)
+  const api = make(box, {
+    getItem: (key) => (key in storage ? storage[key] : null),
+    setItem: (key, value) => { storage[key] = String(value); writes.push(key) },
+  }, () => ({ then: () => ({ catch: () => {} }) }), { createElement: () => hiddenEl(), body: { appendChild() {} } }, { innerHeight: 800 })
+  return { ...api, writes }
+}
+
+test('an off-screen measure frame never stamps the ledger, though its box measures 0 high', () => {
+  const storage = {}
+  const { paintMessages, readOpenedMap, writes } = stampSandbox(storage)
+  assert.deepEqual(readOpenedMap(), {}, 'nothing stamped yet')
+  // control: a REAL paint at the bottom does advance the ledger — proves the harness can stamp
+  paintMessages(null, [{ role: 'user', blocks: [] }], { sideEffects: true })
+  const stamped = readOpenedMap().s1
+  assert.ok(stamped > 0, 'control: a real bottom frame stamps the ledger')
+  // the disguised frame: empty box (scroll all 0) while the live $('messages') has height
+  const hidden = { scrollHeight: 0, scrollTop: 0, clientHeight: 0, innerHTML: '', querySelectorAll() { return [] }, querySelector() { return null } }
+  const writesBefore = writes.length
+  paintMessages(hidden, [{ role: 'user', blocks: [] }], { sideEffects: false })
+  assert.equal(writes.length, writesBefore, 'the measure frame must not WRITE the ledger at all — not even the same value')
+  assert.equal(readOpenedMap().s1, stamped, 'and the value is untouched')
+})
+
+test('qj (the fill probe) never stamps the ledger through its hidden measure pass', () => {
+  const storage = {}
+  const { qj, readOpenedMap } = stampSandbox(storage)
+  const msgs = Array.from({ length: 3 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', blocks: [] }))
+  qj(msgs) // runs paintMessages in measureRows' throwaway box with sideEffects:false
+  assert.deepEqual(readOpenedMap(), {}, 'the fill probe measured off-screen and left the ledger untouched')
+})
+
 // --------------------------------------------------------- 4. the unread dot
 
 const unreadSandbox = (storage = {}) => {
   const js = assets.zh.js
   const body = [
-    'readOpenedMap', 'pruneOpenedMap', 'noteSessionOpened', 'isSessionUnread',
+    'readOpenedMap', 'pruneOpenedMap', 'noteSessionOpened', 'isSessionUnread', 'isNoticeUnread',
     // 0.4.33: noteSessionOpened schedules the ledger upload, so the sync organs
     // ride along and `fetch` gets a stub — the sandbox must never touch a network.
     'syncOpenedMapNow', 'scheduleOpenedMapSync', 'flushOpenedMapSync',
@@ -421,33 +513,40 @@ test('readOpenedMap accepts only positive finite timestamps and survives garbage
   assert.deepEqual(unreadSandbox({}).readOpenedMap(), {})
 })
 
-test('noteSessionOpened writes and prunes; the ledger is capped at 200 newest entries', () => {
+test('noteSessionOpened stamps only the position actually seen, and never rewinds it', () => {
   const storage = {}
   const sandbox = unreadSandbox(storage)
+  const stamp = () => JSON.parse(storage['dsh-pocket-glide-opened-at']).s1
+  sandbox.noteSessionOpened('s1', 5000)
+  assert.equal(stamp(), 5000, 'the caller supplies the position that was actually seen')
+  sandbox.noteSessionOpened('s1', 4000)
+  assert.equal(stamp(), 5000, 're-reading older history never rewinds the mark')
+  sandbox.noteSessionOpened('s1', 6000)
+  assert.equal(stamp(), 6000, 'seeing further advances it')
   sandbox.noteSessionOpened('s1')
-  const first = JSON.parse(storage['dsh-pocket-glide-opened-at'])
-  assert.ok(first.s1 > 0)
-  const before = Date.now()
-  sandbox.noteSessionOpened('s1')
-  assert.ok(JSON.parse(storage['dsh-pocket-glide-opened-at']).s1 >= before, 're-open refreshes the stamp')
+  sandbox.noteSessionOpened('s1', 0)
+  sandbox.noteSessionOpened('s1', -1)
+  sandbox.noteSessionOpened('s1', 1.5)
+  sandbox.noteSessionOpened('s1', '7000')
+  assert.equal(stamp(), 6000, 'a missing or invalid position is refused — never guessed from the wall clock')
   sandbox.noteSessionOpened('')
   sandbox.noteSessionOpened(null)
-  sandbox.noteSessionOpened(42)
+  sandbox.noteSessionOpened(42, 8000)
   assert.equal(Object.keys(JSON.parse(storage['dsh-pocket-glide-opened-at'])).length, 1, 'junk ids are refused')
 
   const flood = {}
   for (let i = 0; i < 260; i++) flood['old:' + i] = i + 1 // oldest entries first
   const floodStorage = { 'dsh-pocket-glide-opened-at': JSON.stringify(flood) }
   const s2 = unreadSandbox(floodStorage)
-  s2.noteSessionOpened('fresh')
+  s2.noteSessionOpened('fresh', 1000)
   const kept = JSON.parse(floodStorage['dsh-pocket-glide-opened-at'])
   assert.equal(Object.keys(kept).length, 200, 'cap holds')
-  assert.ok(kept.fresh > 0, 'the just-opened session survives its own prune')
+  assert.equal(kept.fresh, 1000, 'the just-opened session survives its own prune')
   assert.equal(kept['old:60'], undefined, 'the oldest entries go first (fresh + flood values 62..260 fill the cap)')
   assert.equal(kept['old:61'], 62, 'the newest 199 of the flood survive')
 })
 
-test('isSessionUnread: activity after last open, excluding running/blank/focused rows', () => {
+test('isSessionUnread: activity after last open, excluding blank/focused rows only', () => {
   const { isSessionUnread } = unreadSandbox({})
   const row = { sessionId: 's1', updatedAt: 5000 }
   assert.equal(isSessionUnread(row, 4000, null), true, 'activity since last open')
@@ -458,7 +557,8 @@ test('isSessionUnread: activity after last open, excluding running/blank/focused
     '0.4.33: never opened but finished inside the recency window → unread (the 2026-10-12 blind spot)')
   assert.equal(isSessionUnread({ ...row, updatedAt: Date.now() - 72 * 60 * 60 * 1000 }, 0, null), false,
     'never opened and older than the recency window → quiet')
-  assert.equal(isSessionUnread({ ...row, running: true }, 0, null), false, 'running sessions stay quiet')
+  assert.equal(isSessionUnread({ ...row, running: true, updatedAt: Date.now() - 60 * 1000 }, 0, null), true,
+    'running does NOT veto the dot: a turn that errored still reports running, and the reader never saw it (2026-11-20 裁定，running 否决移到 wsFlagOf)')
   assert.equal(isSessionUnread({ ...row, blank: true }, 0, null), false, 'blank shells have nothing to read')
   assert.equal(isSessionUnread(row, 0, 's1'), false, 'the focused session never dots itself')
   assert.equal(isSessionUnread({ sessionId: 's2' }, 0, 's1'), false, 'no updatedAt → no dot')
@@ -477,7 +577,7 @@ test('isSessionUnread: the never-opened inference is suspended until the ledger 
     'settled → the recency rule applies again')
 })
 
-const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {} } = {}) => {
+const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, expanded = true } = {}) => {
   const js = assets.zh.js
   const body = [
     'visibleSessions', 'blankRowVisible', 'bootRangeCap', 'taskState', 'taskGlyph', 'pad2',
@@ -526,18 +626,22 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {} } =
     let lastMessageAt=readLastMessageMap()
     return {
       renderWorkspaces,
+      wsFlagOf,
       markup(){ renderWorkspaces(); return container.innerHTML },
     }
   `)
   const sandbox = make(
-    [{ workspaceId: 'w1', title: 'DSH', sessionIds: ['read', 'unread', 'fresh', 'blank1'] }],
+    [{ workspaceId: 'w1', title: 'DSH', sessionIds: ['read', 'unread', 'fresh', 'blank1', 'busy'] }],
     [
       { sessionId: 'read', updatedAt: 1000, blank: false },
       { sessionId: 'unread', updatedAt: 9000, blank: false },
       { sessionId: 'fresh', updatedAt: 9000, blank: false },
       { sessionId: 'blank1', updatedAt: 9000, blank: true },
+      // A turn that errored still reports running: the row must dot anyway, the head
+      // must not (the running veto lives in wsFlagOf, not in the predicate).
+      { sessionId: 'busy', updatedAt: 9000, blank: false, running: true },
     ],
-    new Set(['w1']),
+    expanded ? new Set(['w1']) : new Set(),
     new Map(),
     activeSession,
     host,
@@ -550,7 +654,7 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {} } =
 }
 
 test('renderWorkspaces paints is-unread on exactly the rows the ledger marks', () => {
-  const storage = { 'dsh-pocket-glide-opened-at': JSON.stringify({ read: 5000, unread: 5000 }) }
+  const storage = { 'dsh-pocket-glide-opened-at': JSON.stringify({ read: 5000, unread: 5000, busy: 5000 }) }
   const sandbox = workspaceSandbox({ storage, activeSession: null })
   const markup = sandbox.markup()
   assert.match(markup, /class="task-row is-done is-unread"[^>]*data-id="unread"/, 'activity after last open → dot')
@@ -558,8 +662,35 @@ test('renderWorkspaces paints is-unread on exactly the rows the ledger marks', (
   assert.doesNotMatch(markup, /data-id="fresh"[^>]*is-unread/, 'never opened (no ledger entry) → quiet')
   assert.doesNotMatch(markup, /data-id="unread"[^>]*is-unread/, 'a ledger entry with no later activity → quiet')
   assert.doesNotMatch(markup, /data-id="blank1"[^>]*is-unread/, 'blank rows stay quiet')
+  assert.match(markup, /class="task-row is-running is-unread"[^>]*data-id="busy"/,
+    'a running row dots too — running only gates the head reminder, never the row')
   const focused = workspaceSandbox({ storage, activeSession: 'unread' }).markup()
   assert.doesNotMatch(focused, /data-id="unread"[^>]*is-unread/, 'the focused session never dots itself')
+})
+
+test('wsFlagOf keeps the head running veto: a busy row never reports wsNewDone', () => {
+  const { wsFlagOf } = workspaceSandbox({})
+  const now = Date.now()
+  assert.equal(wsFlagOf({ sessionId: 'r1', running: true, updatedAt: now }, {}, null), null,
+    'the head must not shout 「new finished」 while the turn is still running')
+  assert.equal(wsFlagOf({ sessionId: 'd1', updatedAt: now }, {}, null), 'wsNewDone',
+    'a finished unread row still reports at the head')
+})
+
+test('the collapsed rows button dots when any row it hides is unread', () => {
+  const unreadStorage = { 'dsh-pocket-glide-opened-at': JSON.stringify({ read: 5000, unread: 5000, busy: 5000 }) }
+  const collapsed = workspaceSandbox({ storage: unreadStorage, expanded: false }).markup()
+  assert.match(collapsed, /class="older-row is-unread" data-action="more"/,
+    'hidden rows are unread → the button carries the dot')
+  assert.doesNotMatch(collapsed, /data-id="unread"/, 'collapsed means the rows themselves are not painted')
+  const readStorage = { 'dsh-pocket-glide-opened-at': JSON.stringify({ read: 5000, unread: 9000, fresh: 9000, blank1: 9000, busy: 9000 }) }
+  assert.doesNotMatch(workspaceSandbox({ storage: readStorage, expanded: false }).markup(), /class="older-row is-unread"/,
+    'every hidden row is read → no dot on the button')
+  assert.doesNotMatch(workspaceSandbox({ storage: { 'dsh-pocket-glide-opened-at': JSON.stringify({ read: 5000, unread: 5000 }) }, expanded: false, activeSession: 'unread' }).markup(),
+    /class="older-row is-unread"/,
+    'the focused session is not counted (its activity is being watched, not waiting)')
+  assert.doesNotMatch(workspaceSandbox({ storage: unreadStorage }).markup(), /data-action="more"/,
+    'nothing collapsed → no button at all')
 })
 
 // ---------------------------------------------------- 5. the wiring (source)
@@ -583,8 +714,10 @@ test('mergeOpenedMapFromBridge restores lost history without downgrading newer l
 test('the page wires the machine where the tests cannot reach: scroll, open, leave', () => {
   const js = assets.zh.js
   assert.match(js, /followStream=followStream\?isNearBottom\(live\):canRearmFollow\(live\)/, 'the scroll handler re-decides the follow with the hysteresis: stay on the band, re-arm only on the tighter point')
-  assert.match(js, /activeSession=id;resetEarlierParts\(\);const summary=sessionSummaries\.find\(item=>item\.sessionId===id\);sessionBlank=summary\?\.blank\?\?true;noteSessionOpened\(id\);followStream=true;/, 'openSession stamps the ledger and re-arms the follow (earlier-parts reset rides between the session switch and the first summary read)')
-  assert.match(js, /poll=null;if\(activeSession\)noteSessionOpened\(activeSession\);/, 'leaving to the list stamps the ledger (activity seen live is read)')
+  assert.match(js, /sessionBlank=summary\?\.blank\?\?true;followStream=true;/, 'openSession re-arms the follow but no longer stamps the ledger（「点进去＝读过」正是要修的假清除）')
+  assert.doesNotMatch(js, /noteSessionOpened\(id\)/, 'the open-time stamp is gone')
+  assert.doesNotMatch(js, /if\(activeSession\)noteSessionOpened\(activeSession\);/, 'the leave-time stamp is gone — walking back to the list is not reading')
+  assert.match(js, /const readerAway=typeof isNearBottom==='function'&&!isNearBottom\(box\);\nif\(effects&&!readerAway&&typeof noteSessionOpened==='function'\)noteSessionOpened\(activeSession,Date\.now\(\)\);/, 'the one remaining stamp is the bottom frame, gated on `effects` so an off-screen measure pass (sideEffects:false) can never stamp')
   assert.match(js, /scheduleOpenedMapSync\(\);void pullOpenedMapRemote\(\);/, 'boot pulls the ledger back from the bridge after the first paint (0.4.35)')
   assert.match(js, /latest\.classList\.toggle\('show',state\.latest\);prompt\.classList\.toggle\('show',state\.prompt\)/, 'each anchor button is wired to its OWN state — no mutual exclusion in the DOM either')
   // Literal grew with the E anchor (0.4.18): this same rAF tick now does a FOURTH

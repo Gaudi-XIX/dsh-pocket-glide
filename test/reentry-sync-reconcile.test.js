@@ -101,14 +101,19 @@ test('R1 AC2 full items rebuild sessionSummaries, notModified does not', () => {
 
 test('R1 AC3 a new session is unread and drives the red-dot flag', () => {
   const parts = ['taskState','isNoticeUnread','isSessionUnread','wsFlagOf'].map((n) => extractFunction(js, n))
-  for (const p of parts) assert.ok(p.length > 100, 'function extracted in full (no degenerate mini-declaration)')
+  for (const p of [parts[0], parts[1], parts[3]]) assert.ok(p.length > 100, 'function extracted in full (no degenerate mini-declaration)')
+  // isSessionUnread is DELIBERATELY thin since 2026-11-20 (blank is its only extra gate,
+  // the rest is delegated) — pin the delegation instead of loosening the length guard.
+  assert.ok(parts[2].length > 20, 'the thin wrapper is extracted in full')
+  assert.equal(count(parts[2], 'isNoticeUnread('), 1, 'isSessionUnread delegates to isNoticeUnread — a wrapper, not an emptied stub')
+  assert.ok(parts[2].includes('!(s&&s.blank)&&'), 'the blank veto is still in the wrapper — a body that kept only the delegation would read blank shells as unread')
   const api = new Function('openedAtLedgerReady','UNREAD_RECENCY_MS', parts.join(NL) + NL + 'return { isSessionUnread: isSessionUnread, wsFlagOf: wsFlagOf }')(true, 86400000)
   const row = { sessionId: 's-new', updatedAt: Date.now() - 1000 }
   assert.equal(api.isSessionUnread(row, 0, null), true, 'new row with recent updatedAt is unread')
   assert.equal(api.isSessionUnread(row, 0, 's-new'), false, 'same session as activeId is not unread (counter-example)')
   assert.equal(api.wsFlagOf(row, {}, null), 'wsNewDone', 'red-dot flag is driven by isSessionUnread')
   assert.equal(api.wsFlagOf(row, {}, 's-new'), null, 'active session does not light the red dot')
-  assert.equal(count(extractFunction(js, 'wsFlagOf'), "if(isSessionUnread(s,at,activeId))return'wsNewDone'"), 1, 'wsFlagOf scoped call site')
+  assert.equal(count(extractFunction(js, 'wsFlagOf'), "if(state!=='running'&&isSessionUnread(s,at,activeId))return'wsNewDone'"), 1, 'wsFlagOf scoped call site')
 })
 
 test('R1 AC4 LIST_POLL_MS stays 60000 and the re-entry does not wait for it', () => {
@@ -233,7 +238,7 @@ test('R2 AC3 keepAnchor contract intact, no new threshold', () => {
   assert.equal(count(paintMessagesBody, 'readTranscriptAnchor(box):null'), 1, 'no new numeric threshold introduced')
   assert.equal(count(paintMessagesBody, 'restoreTranscriptAnchor(box,keepAnchor)'), 1, 'anchor is restored after the paint')
   assert.equal(count(paintMessagesBody, 'const readerAway=typeof isNearBottom==='), 1, 'readerAway continuity is intact')
-  const frameArm = slice(js, 'noteSessionOpened(id);followStream=true;', 'openRealtime(id);')
+  const frameArm = slice(js, 'sessionBlank=summary?.blank??true;followStream=true;', 'openRealtime(id);')
   assert.equal(count(frameArm, 'followStream=true;'), 1, 'followStream=true is set in the same first-frame arm (scoped)')
 })
 
