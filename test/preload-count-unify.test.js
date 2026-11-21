@@ -23,7 +23,8 @@ import {
 import { LanMobileBridge } from '../lib/bridge.js'
 
 const MIN = 60 * 1000
-// 与 lib/bridge.js `const TAILS_MAX_SESSIONS = 30` 同口径（未导出，故在此复写）。
+// 与 lib/bridge.js `const TAILS_MAX_SESSIONS = 30` 同口径（未导出，故在此复写）。它只是
+// `session.tails` RPC 的每批上限——冷启动那一格自 2026-11-22 起不再用它截断。
 const TAILS_MAX_SESSIONS = 30
 
 /** 与 test/messages-cell-coverage.test.js 的 userRecord 同形：一页一条用户消息。 */
@@ -365,9 +366,11 @@ test('T6.2c 尾巴有 error ⇒ 嵌入文档 messages 为 null（既有强度不
   assert.equal(bridge._landingMessages, null, '存底也不是半截数：壳侧不会照抄一个假读数')
 })
 
-test('T6.2c 请求被上限截断 ⇒ 嵌入文档 messages 为 null', async () => {
+test('T6.2c 可见行再多也不留白：这一格只数这一次预载的那批尾巴', async () => {
   const bridge = makeBridge({ items: rows(TAILS_MAX_SESSIONS + 1) })
   const payload = await bridge.buildMobileBoot()
-  assert.equal(payload.stageSummary.messages, null, '截断的一批不给数')
-  assert.equal(Object.keys(payload.tails || {}).length, TAILS_MAX_SESSIONS, '上限之内照旧答回，页面还能画')
+  const shipped = Object.keys(payload.tails ?? {})
+  assert.equal(shipped.length, 10, '尾包就是预载名额那 10 个，不是整份可见行')
+  assert.equal(payload.stageSummary.messages, 10, '31 个可见行不给这一格制造留白——没有「被 30 截断」这一档了')
+  assert.equal(bridge._landingMessages, 10, '存底同值：壳侧照抄的也是这个数')
 })

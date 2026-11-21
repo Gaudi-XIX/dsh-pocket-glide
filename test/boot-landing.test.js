@@ -294,7 +294,8 @@ test('an empty session list ships an empty boot list and no focus', async () => 
 })
 
 // R11-1c: 预览页（这个是画首帧用的整页读取）只给最新十个会话——其余按普通 RPC 打开，
-// 与从前一致。尾包本身自 2026-11-09 起覆盖会话格数的整份行集（M1），两条腿的份量分开看。
+// 与从前一致。2026-11-22 起尾包也只发这十个：它就是这一次预载的尾巴，两条腿重合。测试名
+// 里的 "bounded" 仍成立——上限是预载名额本身，不再另有一层 30 的截断。
 test('the preview range rides the document, and it is bounded', async () => {
   const items = Array.from({ length: 12 }, (_, index) => ({
     sessionId: `s${index + 1}`,
@@ -318,12 +319,11 @@ test('the preview range rides the document, and it is bounded', async () => {
   const payload = await bridge.buildMobileBoot()
 
   const shipped = Object.keys(payload.tails ?? {})
-  // 2026-11-09（M1）：显示预载仍然是「最新十个」（readPreviewPages 只读这十个），但尾包要
-  // 覆盖会话格数的同一份行集——消息格数的就是这份 tails 画得出来的条数，少发就等于少算，
-  // 那一格就永远成不了值。整包仍受 TAILS_MAX_SESSIONS 封顶。
+  // 2026-11-22（M1 改口径）：显示预载与尾巴集合现在是同一批——readPreviewPages 只读最新十个，
+  // 尾包就只发这十个；消息格数的也是这十个画得出来的条数（后台补齐的历史不算这一次预载），
+  // 不再为了「凑满整份可见行」多发尾巴，也没有 TAILS_MAX_SESSIONS 截断这一档。
   assert.equal(new Set(readSessions).size, PREVIEW_SESSIONS_CAP, 'preview pages are still read for the newest ten only')
-  assert.equal(shipped.length, items.length, 'every visible row ships a tail, so the messages cell counts what it paints')
-  assert.ok(shipped.length <= 30, 'the whole bundle is still bounded (TAILS_MAX_SESSIONS)')
+  assert.equal(shipped.length, PREVIEW_SESSIONS_CAP, 'the tail bundle is the preload set itself, nothing more')
   for (const entry of Object.values(payload.tails)) {
     assert.ok(entry.events.length <= PREVIEW_MESSAGES_CAP, `each preview page carries at most ${PREVIEW_MESSAGES_CAP} events`)
   }
