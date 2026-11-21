@@ -3,11 +3,13 @@
 // DOM、时钟与网络，不替提交时序——所以这些断言判的是「屏幕上是什么」，不是「源里有什么词」。
 //
 // 钉四件事（两页各跑一遍，D5：两面同一套）：
-//   D1 等待文案只一处——点「连接」到成功之前，屏幕上带等待文案的可见节点恰一个，且是主标题；
-//   D2 提交后不残留输入态——说明与密码框当场收掉、提交钮禁用，成功路径的标题从不写回输入文案；
-//   D3 成功态——PIN 通过后同步 markBooted + replace('/') 直接进主页，标题不再写成功文案、无 320 ms 停顿，
+//   D1 等待文案只一处——点「连接」到成功之前，屏幕上带等待文案的可见节点恰一个，且是提交钮本身；
+//   D2 等待期骨架不下塌——标题／说明／LAN 警告／密码框（配对页为标题／说明／表单）全程可见，进度只占
+//      提交钮这一位（禁用 + 标签换等待文案 + 按钮内转圈）；标题全程不改，一次都没被写过；
+//   D3 成功态——PIN 通过后同步 markBooted + replace('/') 直接进主页，标题仍是输入态文案、无 320 ms 停顿，
 //      只剩 4 s 导航看门狗；这段路径里没有任何网络调用（D4 的四腿预载与 12 s 竞速不许回到这条路径上）；
-//   D6 失败路径零回归——标题／说明／表单／按钮全部复原，错误照旧亮出来，重连页给重试按钮。
+//   D6 失败路径零回归——按钮文案／转圈／可用态全部复原，错误照旧亮出来；重连页失败态可见的
+//      重试入口恒为一个（#retryBtn），页面上不存在 #retryAgain 这个节点。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
@@ -130,8 +132,8 @@ function makeNode(tag, id = '') {
     el.children.push(child)
     return child
   }
-  // 出货代码用 `$('status').after(node)` 把新按钮挂到状态条后面；替身照做一次真挂载，
-  // 这样后面 `$('retryAgain')` 查得到、DOM 里也真有这个节点。
+  // 出货代码用 `$('status').after(node)` 把隧道档的回扫码链接挂到状态条后面；替身照做一次
+  // 真挂载，这样新节点真在树上，DOM 顺序与可见性断言读得到。
   el.after = (sibling) => {
     assert.ok(el.parent, `after() 挂不上：${el.id} 没有父节点`)
     const i = el.parent.children.indexOf(el)
@@ -149,6 +151,16 @@ function makeNode(tag, id = '') {
     el._focused = true
   }
   el.querySelector = () => null
+  // showRescan() 用 `$('content').innerHTML=…` 整块换页：替身照做一次，把旧子节点摘下来，
+  // 这样「屏上还剩几个重试入口」数的是仍在树上的节点，不是被换掉的旧子树。
+  let markup = ''
+  Object.defineProperty(el, 'innerHTML', {
+    get: () => markup,
+    set: (value) => {
+      markup = value
+      for (const child of el.children.splice(0)) child.parent = null
+    },
+  })
   return el
 }
 
@@ -161,7 +173,19 @@ const isVisible = (el) => {
   return true
 }
 
-// 一张卡：card > [heading, guidance, pinBox>form>[pin, submit], retryBtn, status]
+// 仍然长在卡上（不是 showRescan() 换页时被摘下来的旧子树）。
+const isAttached = (el) => {
+  let node = el
+  while (node.parent) node = node.parent
+  return node.tagName === 'main'
+}
+
+// 失败态「屏上有几个重试入口」：真页只有一个产地（模板里的 #retryBtn），
+// 所以这个数恒为 1，除非整块内容被换掉（rescan 路径为 0）。
+const visibleRetries = (dom) => dom.all.filter((el) => el.dataset.action === 'retry' && isAttached(el) && isVisible(el)).length
+
+// 一张卡：card > [heading, guidance, (lanRisk), pinBox>form>[pin, submit], retryBtn, status]
+// 子节点顺序照模板抄：pinBox → status → retryBtn（失败态读序＝错误说明在上、唯一重试在下）。
 function cardDom(spec) {
   const all = []
   const track = (el) => {
@@ -185,19 +209,24 @@ function cardDom(spec) {
   pinBox.appendChild(form)
   form.appendChild(pin)
   form.appendChild(submit)
-  if (spec.retry) {
-    const retryBtn = track(makeNode('button', 'retryBtn'))
-    content.appendChild(retryBtn)
-  }
   const status = track(makeNode('div', 'status'))
   content.appendChild(status)
+  let retryBtn = null
+  if (spec.retry) {
+    retryBtn = track(makeNode('button', 'retryBtn'))
+    retryBtn.dataset.action = 'retry'
+    retryBtn.hidden = true
+    content.appendChild(retryBtn)
+  }
   pin.value = '123456'
-  pinBox.hidden = true
-  guidance.hidden = true
+  // 出生态＝手机正看着密码框（submitPin 只可能从这里被触发）：骨架全在屏上。
+  pinBox.hidden = false
+  guidance.hidden = false
+  if (lanRisk) lanRisk.hidden = false
   status.hidden = true
   heading.textContent = spec.initialHeading
   guidance.textContent = spec.initialGuidance
-  return { all, track, card, content, heading, guidance, lanRisk, pinBox, form, pin, submit, status }
+  return { all, track, card, content, heading, guidance, lanRisk, pinBox, form, pin, submit, status, retryBtn }
 }
 
 // ---------------------------------------------------------------------------
@@ -308,26 +337,25 @@ const flush = async () => {
   for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setImmediate(resolve))
 }
 
-test('D1 等待文案只在主标题一处（重连页）', async () => {
+test('D1 等待文案只在「连接」按钮一处（重连页）', async () => {
   const h = reconnectHarness()
-  h.dom.guidance.textContent = h.T.pinHint
   let release
   h.setVerify(() => new Promise((resolve) => (release = resolve)))
   const running = h.submit()
   await flush()
   const shown = h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.confirmWait)
   assert.equal(shown.length, 1, '等待期屏幕上带等待文案的可见节点只能有一个')
-  assert.equal(shown[0], h.dom.heading, '那一处必须是主标题')
+  assert.equal(shown[0], h.dom.submit, '那一处必须是「连接」按钮本身')
+  assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态文案')
   assert.equal(h.dom.status.hidden, true, '状态条不再同写等待文案')
   assert.equal(h.dom.status.textContent, '', '状态条在等待期是空的')
   release({ ok: true })
   await running
 })
 
-test('D2 提交后输入态让位，成功路径不写回输入文案（重连页）', async () => {
-  const h = reconnectHarness()
-  const initial = h.T.heading
-  assert.equal(h.dom.heading.textContent, initial, '标题出生是输入态文案')
+test('D2 等待期骨架不下塌、标题全程不改（重连页）', async () => {
+  const h = reconnectHarness('lan')
+  assert.equal(h.dom.heading.textContent, h.T.heading, '标题出生是输入态文案')
   const seen = []
   let text = h.dom.heading.textContent
   Object.defineProperty(h.dom.heading, 'textContent', {
@@ -337,14 +365,21 @@ test('D2 提交后输入态让位，成功路径不写回输入文案（重连�
       seen.push(v)
     },
   })
-  h.setVerify(async () => ({ ok: true }))
-  await h.submit()
+  let release
+  h.setVerify(() => new Promise((resolve) => (release = resolve)))
+  const running = h.submit()
   await flush()
-  assert.equal(h.dom.guidance.hidden, true, '说明文字提交后让位')
-  assert.equal(h.dom.pinBox.hidden, true, '密码框提交后让位')
-  assert.equal(h.dom.submit.disabled, true, '提交钮提交后禁用')
+  assert.equal(h.dom.guidance.hidden, false, '说明文字等待期仍在屏上')
+  assert.equal(h.dom.pinBox.hidden, false, '密码框等待期仍在屏上')
+  assert.equal(h.dom.lanRisk.hidden, false, 'LAN 警告段等待期仍在屏上')
+  assert.equal(h.dom.submit.disabled, true, '提交钮等待期禁用')
+  assert.equal(h.dom.submit.textContent, h.T.confirmWait, '按钮标签当场换成等待文案')
+  assert.equal(h.dom.submit.classList.contains('is-waiting'), true, '按钮内转圈已挂上')
+  assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题不承担进度')
   assert.equal(h.dom.status.hidden, true, '状态条让位')
-  assert.deepEqual(seen, [h.T.confirmWait], '标题只写等待态一句，验证成功后不写成功页文案、也没写回输入态')
+  assert.deepEqual(seen, [], '标题全程不改：一次都没被写过')
+  release({ ok: true })
+  await running
 })
 
 test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络（重连页）', async () => {
@@ -352,8 +387,11 @@ test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络
   h.setVerify(async () => ({ ok: true }))
   await h.submit()
   await flush()
-  assert.equal(h.dom.heading.textContent, h.T.confirmWait, '验证成功后标题停在等待态，没有成功页文案写入')
-  assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '成功态不再转圈')
+  assert.equal(h.dom.heading.textContent, h.T.heading, '验证成功后标题仍是输入态文案，没有成功页文案写入')
+  assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题不承担进度')
+  assert.equal(h.dom.submit.classList.contains('is-waiting'), true, '按钮转圈交给导航拆页，不在跳转前摘')
+  assert.equal(h.dom.guidance.hidden, false, '骨架随导航一起走，跳转前不塌')
+  assert.equal(h.dom.pinBox.hidden, false, '密码框同样不提前塌')
   assert.deepEqual(h.pending().sort((a, b) => a - b), [4000], '只剩 4 s 导航看门狗，没有 320 ms 成功停顿')
   assert.equal(h.record.markBooted, 1, 'submit 返回时已同步 markBooted，不等定时器')
   assert.deepEqual(h.record.replace, ['/'], "submit 返回时已同步跳回 '/'")
@@ -362,6 +400,11 @@ test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络
   assert.deepEqual(h.record.replace, ['/'], '319 ms 时跳转早已发生')
   assert.equal(h.record.fetch, 0, 'PIN→跳转窗口里没有 fetch（D4）')
   assert.equal(h.record.rpc, 0, 'PIN→跳转窗口里没有 rpc（D4）')
+  h.tick(4000)
+  assert.equal(h.dom.submit.textContent, h.T.pinSubmit, '看门狗兜底时按钮先回输入态文案')
+  assert.equal(h.dom.submit.classList.contains('is-waiting'), false, '看门狗兜底时转圈停')
+  assert.equal(h.dom.submit.disabled, false, '看门狗兜底时按钮重新可用')
+  assert.equal(h.dom.status.hidden, false, '看门狗兜底把错误亮出来')
 })
 
 test('D3 结构门：重连页不再有预载与 12 s 竞速（D4）', () => {
@@ -380,40 +423,42 @@ test('D3 结构门：重连页不再有预载与 12 s 竞速（D4）', () => {
   }
 })
 
-test('D6 六条失败路径复原输入态（重连页）', async (t) => {
+test('D6 失败路径复原按钮，可见重试入口恒为一个（重连页）', async (t) => {
   const cases = [
-    // 过期路径在真页上是「换一张静态重新扫码卡」，submitPin 直接 return：按钮不会被重新启用、
-    // 也不生成重试按钮（改动前后一致，本卡不动它）——故只断言卡面内容。
+    // 过期路径在真页上是「换一张静态重新扫码卡」，submitPin 直接 return：按钮不会被重新启用，
+    // 整块内容也被换掉，屏上不该留任何重试入口。
     { name: '密码过期需重新扫码', verify: async () => ({ ok: false, rescan: true }), rescan: true },
     { name: 'PIN 不匹配', verify: async () => ({ ok: false }), message: 'invalid' },
     { name: '等桌面端确认超时', verify: async () => ({ ok: true, pending: true }), pair: async () => { throw new Error('timeout') }, message: 'timeout' },
     { name: '网络失败', verify: async () => { throw new Error('network') }, message: 'netFailed' },
-    { name: '会话被顶掉', verify: async () => { throw Object.assign(new Error('unauthorized'), { unauthorized: true }) }, message: 'superseded', cleared: true, noRetry: true },
+    // 被顶掉这条先 showPin()（标题换成密码页文案）再 fail()，故标题按 pinHeading 断。
+    { name: '会话被顶掉', verify: async () => { throw Object.assign(new Error('unauthorized'), { unauthorized: true }) }, message: 'superseded', cleared: true, heading: 'pinHeading' },
   ]
   for (const c of cases) {
     await t.test(c.name, async () => {
-      const h = reconnectHarness()
+      const h = reconnectHarness('lan')
       h.setVerify(c.verify)
       if (c.pair) h.setAwait(c.pair)
       await h.submit()
       await flush()
+      assert.equal(h.dom.all.some((el) => el.id === 'retryAgain'), false, '页面上不存在 #retryAgain 节点')
       if (c.rescan) {
         assert.ok(h.dom.content.innerHTML.includes(h.T.rescanHeading), '过期路径换成了重新扫码卡')
         assert.equal(h.dom.status.hidden, true, '过期路径不亮错误条')
-        assert.equal(h.dom.all.some((el) => el.id === 'retryAgain'), false, '过期路径不生成重试按钮')
+        assert.equal(visibleRetries(h.dom), 0, '过期路径整块内容已换，屏上没有重试入口')
         return
       }
-      assert.equal(h.dom.heading.textContent, h.T.heading, '标题回到输入态')
-      assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '转圈停下')
-      assert.equal(h.dom.guidance.hidden, false, '说明文字回来')
-      assert.equal(h.dom.pinBox.hidden, false, '密码框回来')
+      assert.equal(h.dom.heading.textContent, h.T[c.heading || 'heading'], '标题停在输入态')
+      assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题从来没有转过圈')
+      assert.equal(h.dom.guidance.hidden, false, '说明文字在屏上')
+      assert.equal(h.dom.pinBox.hidden, false, '密码框在屏上')
       assert.equal(h.dom.submit.disabled, false, '提交钮重新可用')
+      assert.equal(h.dom.submit.textContent, h.T.pinSubmit, '按钮标签回到输入态')
+      assert.equal(h.dom.submit.classList.contains('is-waiting'), false, '转圈停下')
       assert.equal(h.dom.status.hidden, false, '错误亮出来')
       const expected = { invalid: h.T.invalid, timeout: h.T.timeout, netFailed: h.T.netFailed, superseded: h.T.superseded }[c.message]
       assert.equal(h.dom.status.textContent, expected, '错误文案对得上这一条路径')
-      // 被顶掉这条在真页上先 return：不生成重试按钮（showPin 已经把密码框递回手上，
-      // 改动前后一致）；其余四条失败路径都会生成一次 retryAgain。
-      if (!c.noRetry) assert.ok(h.dom.all.some((el) => el.id === 'retryAgain'), '重连页给出重试按钮')
+      assert.equal(visibleRetries(h.dom), 1, '失败态可见重试入口恰一个（唯一产地是模板里的 #retryBtn）')
       if (c.cleared) assert.equal(h.dom.pin.value, '', '被顶掉时清空已输入的密码')
     })
   }
@@ -428,10 +473,33 @@ test('D6 六条失败路径复原输入态（重连页）', async (t) => {
   })
 })
 
-test('D2/D6 LAN 警告段随 PIN 提交让位，失败后复原（重连页）', async (t) => {
-  // LAN 档模板里除 #guidance 外还有一条「局域网走明文传输」警告段（design §2 之外的第二条
-  // 说明文字）。D2 要求等待期与成功期屏幕上只剩标题一句，所以它也必须一并收掉，失败时再复原。
-  await t.test('提交瞬间收掉，成功态不回来', async () => {
+test('T1 失败态读序：#status 在上、唯一重试按钮在下（重连页）', async () => {
+  // 模板层：先 status 后 action，渲染字符串里两者的下标顺序就是这个读序。
+  const html = renderMobileReconnectPage('zh', 'lan', { fresh: true })
+  const statusAt = html.indexOf('id="status"')
+  const retryAt = html.indexOf('id="retryBtn"')
+  assert.ok(statusAt >= 0, 'lan 档渲染出状态条')
+  assert.ok(retryAt >= 0, 'lan 档渲染出重试按钮')
+  assert.ok(statusAt < retryAt, '渲染顺序是 #status 在前、#retryBtn 在后')
+  assert.equal(html.includes('id="retryAgain"'), false, '渲染串里没有第二个重试按钮')
+  // DOM 层：失败后两者都在树上，且下标维持同一顺序。
+  const h = reconnectHarness('lan')
+  h.setVerify(async () => {
+    throw new Error('network')
+  })
+  await h.submit()
+  await flush()
+  const domStatusAt = h.dom.all.indexOf(h.dom.status)
+  const domRetryAt = h.dom.all.indexOf(h.dom.retryBtn)
+  assert.ok(domStatusAt >= 0 && domRetryAt >= 0, '状态条与重试按钮都在 DOM 里')
+  assert.ok(domStatusAt < domRetryAt, 'DOM 顺序同上：错误在上、重试在下')
+  assert.equal(visibleRetries(h.dom), 1, '失败态可见重试入口恰一个')
+})
+
+test('D2/D6 LAN 警告段全程在屏上（重连页）', async (t) => {
+  // LAN 档模板里除 #guidance 外还有一条「局域网走明文传输」警告段。骨架不下塌 ⇒
+  // 它等待期与成功期都留在屏上（交给导航拆页），失败路径本来就该在。
+  await t.test('等待期与成功态都不收', async () => {
     const h = reconnectHarness('lan')
     assert.ok(h.dom.lanRisk, 'LAN 档 DOM 里有警告段节点')
     assert.ok(h.source.length > 0, '脚本块取到')
@@ -439,25 +507,29 @@ test('D2/D6 LAN 警告段随 PIN 提交让位，失败后复原（重连页）',
     assert.match(html, /<p class="guidance" id="lanRisk" style="margin-top:10px;font-size:12\.5px">/, '真页给警告段挂了 id="lanRisk"')
     assert.ok(html.includes('#pinBox[hidden],#retryBtn[hidden],#guidance[hidden],#lanRisk[hidden]{display:none}'), '真页 CSS 让 #lanRisk[hidden] 真的不显示')
     assert.equal(h.dom.lanRisk.hidden, false, '警告段出生可见')
-    h.setVerify(async () => ({ ok: true }))
-    await h.submit()
+    let release
+    h.setVerify(() => new Promise((resolve) => (release = resolve)))
+    const running = h.submit()
     await flush()
-    assert.equal(h.dom.lanRisk.hidden, true, '提交瞬间警告段让位（D2）')
-    assert.equal(h.dom.heading.textContent, h.T.confirmWait, '成功态标题停在等待文案，不再写成功页文案')
-    const shown = h.dom.all.filter((el) => isVisible(el) && (el === h.dom.guidance || el === h.dom.lanRisk || el.textContent.trim() === h.T.lanRisk))
-    assert.deepEqual(shown, [], '成功态屏上不留任何说明文字（含 LAN 警告）')
+    assert.equal(h.dom.lanRisk.hidden, false, '等待期警告段仍在屏上（D2）')
+    assert.equal(h.dom.heading.textContent, h.T.heading, '等待期标题仍是输入态文案')
+    release({ ok: true })
+    await running
+    await flush()
+    assert.equal(h.dom.lanRisk.hidden, false, '成功后也不提前收，交给导航拆页')
+    assert.equal(h.dom.heading.textContent, h.T.heading, '成功态标题不写等待文案')
   })
-  await t.test('失败路径复原，警告段回到屏上', async () => {
+  await t.test('失败路径仍在屏上', async () => {
     const h = reconnectHarness('lan')
     h.setVerify(async () => {
       throw new Error('network')
     })
     await h.submit()
     await flush()
-    assert.equal(h.dom.heading.textContent, h.T.pinHeading, '标题回到输入态')
-    assert.equal(h.dom.lanRisk.hidden, false, '失败后警告段复原（D6）')
-    assert.equal(h.dom.guidance.hidden, false, '说明文字一并复原')
-    assert.equal(h.dom.pinBox.hidden, false, '密码框一并复原')
+    assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态')
+    assert.equal(h.dom.lanRisk.hidden, false, '失败后警告段仍在（D6）')
+    assert.equal(h.dom.guidance.hidden, false, '说明文字一并留在屏上')
+    assert.equal(h.dom.pinBox.hidden, false, '密码框一并留在屏上')
   })
 })
 
@@ -481,6 +553,8 @@ function pairingHarness() {
   dom.guidance.id = 'pinHint'
   dom.form.id = 'pinForm'
   dom.submit.id = 'submit'
+  // 真配对页没有 #pinBox 这层包裹，替身有：置为可见，否则祖先链会把提交钮判成不可见。
+  dom.pinBox.hidden = false
   const quiet = dom.track(makeNode('button', 'showPin'))
   quiet.dataset.action = 'show-pin'
   quiet.hidden = true
@@ -551,7 +625,7 @@ function pairingHarness() {
   }
 }
 
-test('D1 等待文案只在主标题一处（配对页）', async () => {
+test('D1 等待文案只在「连接」按钮一处（配对页）', async () => {
   const h = pairingHarness()
   let release
   h.setVerify(() => new Promise((resolve) => (release = resolve)))
@@ -559,14 +633,15 @@ test('D1 等待文案只在主标题一处（配对页）', async () => {
   await flush()
   const shown = h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.confirmWait)
   assert.equal(shown.length, 1, '等待期屏幕上带等待文案的可见节点只能有一个')
-  assert.equal(shown[0], h.dom.heading, '那一处必须是主标题')
+  assert.equal(shown[0], h.dom.submit, '那一处必须是提交钮本身')
+  assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态文案')
   assert.equal(h.dom.status.hidden, true, '状态条不再同写等待文案')
   assert.equal(h.dom.status.textContent, '', '状态条在等待期是空的')
   release({ ok: true })
   await running
 })
 
-test('D2 提交后输入态让位，成功路径不写回输入文案（配对页）', async () => {
+test('D2 等待期骨架不下塌、标题全程不改（配对页）', async () => {
   const h = pairingHarness()
   const initial = h.T.heading
   assert.equal(h.dom.heading.textContent, initial, '标题出生是输入态文案')
@@ -582,11 +657,14 @@ test('D2 提交后输入态让位，成功路径不写回输入文案（配对�
   h.setVerify(async () => ({ ok: true }))
   await h.submit()
   await flush()
-  assert.equal(h.dom.guidance.hidden, true, '说明文字提交后让位')
-  assert.equal(h.dom.form.hidden, true, '密码框表单提交后让位')
-  assert.equal(h.dom.submit.disabled, true, '提交钮提交后禁用')
+  assert.equal(h.dom.guidance.hidden, false, '说明文字等待期仍在屏上')
+  assert.equal(h.dom.form.hidden, false, '密码框表单等待期仍在屏上')
+  assert.equal(h.dom.submit.disabled, true, '提交钮等待期禁用')
+  assert.equal(h.dom.submit.textContent, h.T.confirmWait, '按钮标签当场换成等待文案')
+  assert.equal(h.dom.submit.classList.contains('is-waiting'), true, '按钮内转圈已挂上')
+  assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题不承担进度')
   assert.equal(h.dom.status.hidden, true, '状态条让位')
-  assert.deepEqual(seen, [h.T.confirmWait], '标题只写等待态一句，验证成功后不写成功页文案、也没写回输入态')
+  assert.deepEqual(seen, [], '标题全程不改：一次都没被写过')
 })
 
 test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络（配对页）', async () => {
@@ -594,8 +672,11 @@ test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络
   h.setVerify(async () => ({ ok: true }))
   await h.submit()
   await flush()
-  assert.equal(h.dom.heading.textContent, h.T.confirmWait, '验证成功后标题停在等待态，没有成功页文案写入')
-  assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '成功态不再转圈')
+  assert.equal(h.dom.heading.textContent, h.T.heading, '验证成功后标题仍是输入态文案，没有成功页文案写入')
+  assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题不承担进度')
+  assert.equal(h.dom.submit.classList.contains('is-waiting'), true, '按钮转圈交给导航拆页，不在跳转前摘')
+  assert.equal(h.dom.guidance.hidden, false, '骨架随导航一起走，跳转前不塌')
+  assert.equal(h.dom.form.hidden, false, '密码框表单同样不提前塌')
   assert.equal(h.quiet.hidden, true, '「在电脑上查看密码」随成功一起收掉')
   assert.deepEqual(h.pending().sort((a, b) => a - b), [4000], '只剩 4 s 导航看门狗，没有 320 ms 成功停顿')
   assert.equal(h.record.markBooted, 1, 'submit 返回时已同步 markBooted，不等定时器')
@@ -604,9 +685,14 @@ test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络
   assert.equal(h.record.markBooted, 1, '319 ms 时 markBooted 早已发生，不存在 320 ms 等待')
   assert.deepEqual(h.record.replace, ['/'], '319 ms 时跳转早已发生')
   assert.equal(h.record.fetch, 0, 'PIN→跳转窗口里没有 fetch（D4）')
+  h.tick(4000)
+  assert.equal(h.dom.submit.textContent, h.T.submit, '看门狗兜底时按钮先回输入态文案')
+  assert.equal(h.dom.submit.classList.contains('is-waiting'), false, '看门狗兜底时转圈停')
+  assert.equal(h.dom.submit.disabled, false, '看门狗兜底时按钮重新可用')
+  assert.equal(h.dom.status.hidden, false, '看门狗兜底把错误亮出来')
 })
 
-test('D6 五条失败路径复原输入态（配对页）', async (t) => {
+test('D6 失败路径复原按钮（配对页）', async (t) => {
   const cases = [
     { name: 'PIN 不匹配', verify: async () => ({ ok: false }), message: 'invalid' },
     { name: '密码过期需重新扫码', verify: async () => ({ ok: false, rescan: true }), message: 'expired' },
@@ -620,11 +706,13 @@ test('D6 五条失败路径复原输入态（配对页）', async (t) => {
       if (c.pair) h.setAwait(c.pair)
       await h.submit()
       await flush()
-      assert.equal(h.dom.heading.textContent, h.T.heading, '标题回到输入态')
-      assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '转圈停下')
-      assert.equal(h.dom.guidance.hidden, false, '说明文字回来')
-      assert.equal(h.dom.form.hidden, false, '密码框表单回来')
+      assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态')
+      assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题从来没有转过圈')
+      assert.equal(h.dom.guidance.hidden, false, '说明文字在屏上')
+      assert.equal(h.dom.form.hidden, false, '密码框表单在屏上')
       assert.equal(h.dom.submit.disabled, false, '提交钮重新可用')
+      assert.equal(h.dom.submit.textContent, h.T.submit, '按钮标签回到输入态')
+      assert.equal(h.dom.submit.classList.contains('is-waiting'), false, '转圈停下')
       assert.equal(h.dom.status.hidden, false, '错误亮出来')
       assert.equal(h.dom.status.textContent, h.T[c.message], '错误文案对得上这一条路径')
     })
@@ -656,4 +744,12 @@ test('D5 两面同一套：等待文案同一句、两页都无成功页且同�
     assert.equal(source.includes(old320Pause), false, `${name}不再有 320 ms 成功停顿`)
     assert.ok(source.includes('},4000)'), `${name}保留 4 s 导航看门狗`)
   }
+})
+test('D5b 结构守卫：转圈选择器挂在按钮上、不改回标题（两页 html 串）', () => {
+  const rec = renderMobileReconnectPage('zh', 'tunnel', { fresh: true })
+  const pair = renderPairingPinPage('zh')
+  assert.ok(rec.includes('#pinSubmit.is-waiting::after'), '重连页转圈规则挂在 #pinSubmit 上')
+  assert.ok(pair.includes('#submit.is-waiting::after'), 'PIN 页转圈规则挂在 #submit 上')
+  assert.equal(rec.includes('h1.is-waiting::after'), false, '重连页选择器没有改回标题')
+  assert.equal(pair.includes('h1.is-waiting::after'), false, 'PIN 页选择器没有改回标题')
 })
