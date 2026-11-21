@@ -296,22 +296,27 @@ test('T9：更早记录按落地页形状逐条画（divider / user / assistant 
   assert.ok(!/bp-divider|bp-event|bp-msg|bp-tail/.test(html), '不得残留旧 BOT 页的 bp-* 类')
 })
 
-test('AC5.9：relay 记录（source.kind=bot）在 visibleMessages 产出里可见（旧 BOT 页 relayRow 的等价物）', () => {
+test('AC5.9：切段说明（handoff=true）不进转录，普通 relay 的 divider 保留', () => {
   const at = NOW
   const rec = (seq, data) => ({ event: { type: 'user/message', seq, time: at, data }, time: at })
-  const events = [
-    // 交接行：handoff=true ⇒ 取正文首行，画成 role='event' 的整行。
+  const handoffEvents = [
+    // 切段说明：handoff=true ⇒ 不产出任何行（本卡修复：切段说明不进当前转录）。
     rec(1, { message: { source: { kind: 'bot', handoff: true }, content: [{ type: 'text', text: 'relay line one\nsecond line' }] } }),
+  ]
+  assert.equal(renderSandbox.visibleMessages(handoffEvents).length, 0, 'handoff 消息不产出任何行')
+  const events = [
+    ...handoffEvents,
     // 普通 relay：非 deferred/resumed/retried，role 在 request|reply|report|stopped ⇒ 以 <who> 为名的居中分隔条。
     rec(2, { message: { source: { kind: 'bot', role: 'reply', senderName: 'Scout', senderSessionId: 's-scout' }, content: [{ type: 'text', text: 'x' }] } }),
   ]
   const rows = renderSandbox.visibleMessages(events)
   const events1 = rows.filter((r) => r.role === 'event')
-  assert.ok(events1.length >= 2, '两条 relay 都要成为 event 行')
+  assert.ok(events1.length >= 1, '普通 relay 仍成为 event 行')
   const handoff = events1.find((r) => r.blocks.some((b) => b.kind === 'event' && b.text === 'relay line one'))
-  assert.ok(handoff, 'handoff relay 必须渲成 event 行，取正文首行（旧 relayRow 语义）')
+  assert.ok(!handoff, 'handoff relay 不得再渲成 event 行')
   const peer = events1.find((r) => r.blocks.some((b) => b.kind === 'divider' && b.text === 'Scout'))
   assert.ok(peer, 'reply relay 必须渲成以 <senderName> 为名的居中分隔条')
+  assert.equal(peer.blocks.find((b) => b.kind === 'divider').text, 'Scout', 'divider 文案逐字为 Scout')
 })
 
 test('AC5.5：渲染链里没有旧 BOT 页的 #bpMsgs 容器（内容已并进落地页 transcript）', () => {

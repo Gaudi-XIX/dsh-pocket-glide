@@ -21,9 +21,11 @@ const slice = (start, end) => {
   return script.slice(from, to)
 }
 
-test('AC3.1: the three compensation writes are the only ones, and each arms the window', () => {
-  assert.equal(script.split('.scrollTop=').length - 1, 12, 'the shipped page still writes scrollTop from twelve places (this batch adds none)')
+test('AC3.1: the five compensation writes are the only ones, and each arms the window', () => {
+  assert.equal(script.split('.scrollTop=').length - 1, 14, 'the shipped page writes scrollTop from fourteen places (this batch adds paintMessages + renderOlderButton)')
   const bodies = [
+    slice('function paintMessages(', 'function renderOlderButton('),
+    slice('function renderOlderButton(', 'let fillBusy=false'),
     slice('function paintEarlierFeed(', '\n  async function fetchOlderPage('),
     slice('async function fetchOlderPage(', '\n  async function loadOlder('),
     slice('async function loadOlder(', '\n  // The landing row is usually'),
@@ -172,4 +174,167 @@ test('AC3.5: no assertion here claims the repaint mechanism is known', () => {
   // Those cannot be told apart from a reader scroll until a device reading carries the flag.
   assert.ok(script.includes('__readerScroll'), 'the criterion is in the shipped page')
   assert.ok(script.includes("b.__readerScroll===undefined?'-':b.__readerScroll?1:0"), 'and it reports three states, not two')
+})
+
+// --- Round 2 (review-loop fixer): the two findings the verifier proved were
+// uncovered. AC3.1 counts compensation write SITES (a source-shape check); the
+// behaviour — "the reader's place survives the repaint" and "the card survives an
+// rpcId refresh" — is covered here, on the real function text against a stub box.
+// W1: the identity of a question card is the question-id sequence plus the wait
+// call id, never the rpcId (the Host hands a fresh rpcId to every re-delivery).
+function questionCardSandbox() {
+  const body =
+    slice('function pendingCardFor(pending,proj,team,sessionId){', '\n  // The label under the head row.') +
+    slice('function syncPendingQuestion(next){', '\n  function advanceQuestion(')
+  assert.ok(!body.includes('`'), 'the card pair must not carry a backtick')
+  // eslint-disable-next-line no-new-func
+  const build = new Function(`
+    let pendingQuestion=null,questionBusy=false,questionIndex=0,questionDrafts={}
+    let streamProjections=null,teamState=null,activeSession='s1'
+    let composerPaints=0,engaged=0
+    const released=[]
+    function renderQuestionComposer(){composerPaints+=1}
+    function engageQuestion(){engaged+=1}
+    function releaseQuestionWait(card){released.push(card)}
+    ${body}
+    return {
+      sync(next){syncPendingQuestion(next)},
+      state(){return {index:questionIndex,busy:questionBusy,card:pendingQuestion,drafts:questionDrafts}},
+      setIndex(n){questionIndex=n},
+      setDrafts(d){questionDrafts=d},
+      released,
+      paints(){return composerPaints},
+      engaged(){return engaged},
+    }`)
+  return build()
+}
+
+test('W1: a card re-delivered under a new rpcId keeps the draft, the index and the claim', () => {
+  const s = questionCardSandbox()
+  const card = (rpcId) => ({
+    rpcId,
+    sessionId: 's1',
+    questions: [{ id: 'q1', question: 'Q' }, { id: 'q2', question: 'R' }],
+  })
+  s.sync(card('r1'))
+  assert.equal(s.state().index, 0, 'a new card starts at the first question')
+  s.setIndex(1)
+  const drafts = { q1: { selected: ['A'], custom: '' } }
+  s.setDrafts(drafts)
+  s.sync(card('r2'))
+  const after = s.state()
+  assert.equal(after.index, 1, 'the reader stays on the question they were reading')
+  assert.equal(after.drafts, drafts, 'the draft object is the same one, not a rebuilt empty one')
+  assert.deepEqual(after.drafts, { q1: { selected: ['A'], custom: '' } }, 'and it still holds the typing')
+  assert.equal(s.released.length, 0, 'the claim is not released out from under the reader')
+  assert.equal(after.card.rpcId, 'r2', 'the live rpcId still follows along through Object.assign')
+})
+
+test('W1: a different question set is still a new card', () => {
+  const s = questionCardSandbox()
+  const card = (rpcId, ids) => ({
+    rpcId,
+    sessionId: 's1',
+    questions: ids.map((id) => ({ id, question: id })),
+  })
+  s.sync(card('r1', ['q1', 'q2']))
+  s.setIndex(1)
+  s.setDrafts({ q1: { selected: ['A'], custom: '' } })
+  s.sync(card('r2', ['q9']))
+  assert.equal(s.state().index, 0, 'a different question set resets the index')
+  assert.deepEqual(s.state().drafts, {}, 'and drops the old drafts')
+  assert.equal(s.released.length, 1, 'the previous claim is released')
+})
+
+// W2: the scroll compensation is behaviour, not a string. The stub box is the
+// browser: assigning innerHTML clamps scrollTop to 0 and the content height grows;
+// insertAdjacentHTML at the top grows the height without moving scrollTop.
+function paintSandbox(box, { patched, messages }) {
+  const body = slice('function paintMessages(', 'function renderOlderButton(')
+  assert.ok(!body.includes('`'), 'paintMessages must not carry a backtick')
+  let programmatic = 0
+  // eslint-disable-next-line no-new-func
+  const build = new Function(
+    'box', 'messages', 'isNearBottom', 'renderMessage', 'paintDiff', 'earlierPartsHtml',
+    'olderButtonHtml', 'startTurnStatusTimer', 'stopTurnStatusTimer', 'programmaticScroll',
+    'restoreTranscriptAnchor',
+    `let agentRunning=false,pendingQuestion=null,followStream=true,skipAnchorOnce=false;
+     let activeSession='s1',subagentView=false,pr=null;
+     ${body}
+     return { paint(){paintMessages(box,messages,{sideEffects:false,sticky:false})} }`,
+  )
+  const api = build(
+    box,
+    messages,
+    () => false,
+    (m) => '<div class="message">' + m.text + '</div>',
+    () => patched,
+    () => '',
+    () => '',
+    () => {},
+    () => {},
+    () => { programmatic += 1 },
+    () => {},
+  )
+  return { api, programmatic: () => programmatic }
+}
+
+function scrollBox({ top, height, grown, clamp }) {
+  const box = { scrollTop: top, scrollHeight: height, clientHeight: 735, innerHTML: '' }
+  return {
+    box,
+    grown: () => { box.scrollHeight = grown },
+    clamp,
+  }
+}
+
+test('W2: an unchanged repaint leaves the reader where they were', () => {
+  const box = { scrollTop: 1200, scrollHeight: 2900, clientHeight: 735, innerHTML: '' }
+  const sandbox = paintSandbox(box, { patched: true, messages: [{ text: 'a' }] })
+  sandbox.api.paint()
+  assert.equal(box.scrollTop, 1200, 'the incremental repaint must not move the reader')
+  assert.equal(sandbox.programmatic(), 0, 'and must not arm the silent window for nothing')
+})
+
+test('W2: a full repaint pays back the height it grew', () => {
+  const box = { scrollTop: 1200, scrollHeight: 2900, clientHeight: 735, innerHTML: '' }
+  Object.defineProperty(box, 'innerHTML', {
+    get() { return this._html || '' },
+    set(v) {
+      this._html = v
+      this.scrollHeight = 3800
+      this.scrollTop = 0
+    },
+  })
+  const sandbox = paintSandbox(box, { patched: false, messages: [{ text: 'a' }, { text: 'b' }] })
+  sandbox.api.paint()
+  assert.equal(box.scrollTop, 2100, '1200 kept + the 900 px the content grew by')
+  assert.equal(sandbox.programmatic(), 1, 'the compensating write arms the silent window once')
+})
+
+test('W2: inserting the older button keeps the reading place', () => {
+  const box = {
+    scrollTop: 1200,
+    scrollHeight: 5000,
+    clientHeight: 735,
+    querySelector() { return null },
+    insertAdjacentHTML(position, html) {
+      assert.equal(position, 'afterbegin')
+      this.innerHTML = html
+      this.scrollHeight = 5120
+    },
+  }
+  const body = slice('function renderOlderButton(', 'let fillBusy=false')
+  assert.ok(!body.includes('`'), 'renderOlderButton must not carry a backtick')
+  let programmatic = 0
+  // eslint-disable-next-line no-new-func
+  const build = new Function(
+    '$', 'olderButtonHtml', 'programmaticScroll',
+    `${body}
+     return { render: renderOlderButton }`,
+  )
+  const api = build(() => box, () => '<div class="older-row">older</div>', () => { programmatic += 1 })
+  api.render()
+  assert.equal(box.scrollTop, 1320, '1200 kept + the 120 px the row added above')
+  assert.equal(programmatic, 1, 'and it arms the silent window once')
 })

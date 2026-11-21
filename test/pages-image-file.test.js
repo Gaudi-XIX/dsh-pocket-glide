@@ -660,3 +660,36 @@ test('draft fan-out: one failing create surfaces one error and stays retryable',
   assert.equal(await ctx.ensureSession(), null, 'it still fails while the Host is down')
   assert.equal(attempts, 2, 'a consumed failure is retried on the next call, not cached forever')
 })
+
+
+// ---------------------------------------------------------------------------
+// T4 (2026-11-22 fix-pocket-handoff-leak-and-question-refresh): an image the
+// page itself just sent has no host attachmentId. It must round-trip as an
+// inline base64 block instead of being mistaken for a dropped attachment.
+// ---------------------------------------------------------------------------
+
+test('T4 inline image: contentBlocks keeps data, and a bare image is dropped', () => {
+  const js = assets.zh.js
+  const contentBlocks = new Function(extractFunction(js, 'contentBlocks') + ';return contentBlocks')()
+  const withData = contentBlocks([{ type: 'image', mediaType: 'image/png', data: 'AAA', name: 'shot.png' }])
+  assert.equal(withData.length, 1, 'an image carrying data becomes one block')
+  assert.equal(withData[0].kind, 'image')
+  assert.equal(withData[0].inline.data, 'AAA', 'the base64 body rides in inline.data')
+  assert.equal(withData[0].inline.mediaType, 'image/png')
+  assert.equal(withData[0].name, 'shot.png')
+  assert.equal(contentBlocks([{ type: 'image', mediaType: 'image/png' }]).length, 0, 'no data and no attachment -> nothing')
+  assert.equal(contentBlocks([{ type: 'image' }]).length, 0, 'a bare type is nothing')
+  const attached = contentBlocks([{ type: 'image', attachment: { attachmentId: 'a-1' } }])
+  assert.equal(attached.length, 1, 'attachment branch still works')
+  assert.equal(attached[0].attachment.attachmentId, 'a-1')
+  assert.equal(attached[0].inline, undefined, 'and it does not masquerade as inline')
+})
+
+test('T4 inline image: renderBlock shows the data URI, not the gone chip', () => {
+  const { renderBlock } = renderSandbox('zh')
+  const html = renderBlock({ kind: 'image', name: 'shot.png', inline: { mediaType: 'image/png', data: 'AAA' } }, false)
+  assert.ok(html.includes('src="data:image/png;base64,AAA"'), 'the base64 bytes render as a data URI')
+  assert.ok(html.includes('data-lightbox="image"'), 'still lightboxable')
+  assert.ok(html.includes('shot.png'), 'the real name is shown')
+  assert.ok(!html.includes('attach-gone'), 'an inline image is never mistaken for a dropped attachment')
+})

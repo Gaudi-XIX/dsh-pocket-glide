@@ -263,7 +263,7 @@ test('D the prefetch is consumed once, bounded in time, and never replaces a fai
 test('B the instant paint seeds lastHistoryKey with the exact expression applyHistory compares', () => {
   // 2026-10-22：比键的首项成了 `streamConnected&&agentRunning?null:messages`（流式期不拿消息
   // 参与比对，否则每 250ms 轮询必判「变了」而整屏重建），两条表达式仍然必须逐字一致。
-  const key = /\[streamConnected&&agentRunning\?null:messages,pendingQuestion\?\.rpcId\|\|null,agentRunning,currentTodos,todoExpanded\]/
+  const key = /\[streamConnected&&agentRunning\?null:messages,agentRunning,currentTodos,todoExpanded\]/
   const instant = sliceTo('function paintInstantHistory(events,projections){', 'function paintInstantSession')
   const apply = sliceTo('function applyHistory(value,pending,initial){', 'function flushStreamRender')
   assert.match(instant, /lastHistoryKey=JSON\.stringify\(/, 'the instant paint records what it painted')
@@ -271,6 +271,9 @@ test('B the instant paint seeds lastHistoryKey with the exact expression applyHi
   const instantKey = instant.match(/JSON\.stringify\((\[[^\]]*\])\)/)[1]
   const applyKey = apply.match(/JSON\.stringify\((\[[^\]]*\])\)/)[1]
   assert.equal(instantKey, applyKey, 'the two key expressions must stay byte-identical or the dedupe silently dies')
+  // 2026-11-22（review-loop W3）：键里原有的 `pendingQuestion?.rpcId||null` 一项已删——rpcId 每次重投都在换，
+  // 留在键里等于每拍判「变了」而整屏重建；问答卡本身不走 paintMessages（applyHistory 开头已 syncPendingQuestion）。
+  assert.ok(!instantKey.includes('rpcId'), 'the rpcId must stay out of the key: it changes on every delivery and would repaint the whole transcript')
   // 2026-11-04：画句从「按视口高裁到够一屏」改成整份画（已装内容必须首帧全在），
   // 锚点随表达式改字面；钉的语义不变——取键点必须在画之前。
   assert.ok(instant.indexOf('lastHistoryKey=') < instant.indexOf('paintMessages(box, messages, {'), 'the key is taken before the paint, like applyHistory does')
