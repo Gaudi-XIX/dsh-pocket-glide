@@ -60,13 +60,11 @@ function buildStatusOrgans(locale) {
     if (!elements.has(id)) elements.set(id, fakeElement(id))
     return elements.get(id)
   }
-  const calls = { hiddenOverlay: 0, settings: undefined, tunnel: 'sentinel', device: undefined }
+  const calls = { settings: undefined, tunnel: 'sentinel', device: undefined }
   const factory = new Function(
     '$',
     'L',
     'lastLiveStatusAt',
-    'unreachableStreak',
-    'hideUnreachableOverlay',
     'applyInheritedSettings',
     'renderTunnelWarning',
     'renderDeviceExpiry',
@@ -81,8 +79,6 @@ function buildStatusOrgans(locale) {
       statusDegraded: '宿主未响应',
     },
     0,
-    0,
-    () => { calls.hiddenOverlay += 1 },
     (settings) => { calls.settings = settings },
     (expiresAt) => { calls.tunnel = expiresAt },
     (body) => { calls.device = body },

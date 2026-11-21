@@ -274,14 +274,19 @@ test('AC-C1 no disconnected-to-empty mapping survives anywhere in the script', (
   // so the empty-string branch itself is what must be gone.
   assert.ok(!js.includes("error?.disconnected?'':"), 'the zh asset is clean')
   assert.ok(!jsEn.includes("error?.disconnected?'':"), 'the en asset is clean')
-  assert.match(js, /function showError\(id,error,fallback\)\{const text=error\?\.disconnected\?L\.disconnectedRetry/)
+  assert.match(js, /const text=error\?\.disconnected\?L\.disconnectedRetry/, 'the disconnected mapping survives')
 })
 
 test('AC-C1 every other showError branch is untouched', () => {
   assert.equal(renderedError({ message: '上一轮没能跑完' }), '上一轮没能跑完', 'a message still wins')
   assert.equal(renderedError(null, '指令执行失败'), '指令执行失败', 'then the caller fallback')
   assert.equal(renderedError(null), L.failed, 'and only then the generic failure')
-  assert.equal(renderedError({ timeout: true, message: L.requestTimeout }), L.requestTimeout, 'a timeout is not a disconnect')
+  // 判据 4（2026-11-21 去重）：超时仍不是「断开」——它不再停在红叉条里，改走聊天态唯一的点
+  // #reconnectBar；措辞也不用 disconnectedRetry（不谎称断线）。
+  const sb = buildNoticeSandbox()
+  sb.showError('chatError', { timeout: true, message: L.requestTimeout })
+  assert.equal(sb.containers.chatError.textContent, '', 'a timeout no longer parks in the red-X slot')
+  assert.notEqual(sb.containers.reconnectBar.textContent, L.disconnectedRetry, 'and it is not called a disconnect')
 })
 
 // ----------------------------------------------------------------------- AC-C2
@@ -471,9 +476,42 @@ test('a repeated RPC timeout cannot flap the bar either — one cooldown for bot
   assert.equal(sandbox.containers.reconnectBar.hidden, true, 'and the recovery retires it')
   sandbox.showError('chatError', { disconnected: true })
   assert.equal(sandbox.containers.reconnectBar.hidden, true, 'the next one inside the cooldown stays silent')
-  // Silence is not allowed to become a silent failure: the bar stands down, the red banner
-  // by the composer still says the connection went away (the user pressed send and missed).
-  assert.equal(sandbox.containers.chatError.textContent, L.disconnectedRetry, 'the banner still speaks inside the cooldown')
+  // 判据 4（2026-11-21 去重）：冷却期内 bar 已经收掉，聊天态不能因此变成「点了没反应又没提示」的死路——
+  // 唯一的提示位退到 #chatError 兜一张脸；bar 仍不许回来（两个钟只许响一次）。
+  assert.equal(sandbox.containers.chatError.textContent, L.disconnectedRetry, 'one face inside the cooldown, and it is the content one')
+})
+
+test('a failure frame the stream reports itself lands on the one chat face (2026-11-21 review Major)', () => {
+  // 判据 4：SSE 的 `failure` 帧里 backoff／transport 是连接类原因，host-error 不是
+  // （那是宿主按内容原因拒绝这条流，code 走 STREAM_CODE_COPY）。它以前直接写 #chatError
+  // （红条），于是隧道那条通道一张脸、SSE 这条通道两张脸。现在连接类带 transport 标记
+  // 走 showError 的分流：说话的是 #reconnectBar，红条留空。
+  const sandbox = buildNoticeSandbox({ streamConnected: false })
+  sandbox.showError('chatError', { message: `${L.streamFailTransport} (E_STREAM)`, transport: true, important: true })
+  assert.equal(sandbox.containers.chatError.textContent, '', 'no second face in the red bar')
+  assert.equal(sandbox.containers.reconnectBar.hidden, false, 'the chat face speaks instead')
+  assert.equal(sandbox.containers.reconnectBar.textContent, L.streamDownHost, 'and it speaks the tiered stream-down copy')
+  // 冷却期内那张脸被按住、且已经收起时才落回红条：仍然是「一处说话」，不是两处。
+  sandbox.noteStreamRecovery()
+  sandbox.showError('chatError', { message: `${L.streamFailTransport} (E_STREAM)`, transport: true, important: true })
+  assert.equal(sandbox.containers.reconnectBar.hidden, true, 'the bar stays retired inside the cooldown')
+  assert.equal(sandbox.containers.chatError.textContent, `${L.streamFailTransport} (E_STREAM)`, 'so the red bar is the one that speaks, with the frame own words')
+})
+
+test('a host-error failure frame is a content failure, not a dropped connection (2026-11-21 review Major 2)', () => {
+  // The listener tags connection-class by reason, not for every failure frame: tagging
+  // `host-error` as connection stole the frame's own words and stacked the bar on top of
+  // the red bar the history read writes.
+  const wiring = between("source.addEventListener('failure'", 'source.onerror')
+  assert.ok(wiring.includes("transport:frame.reason!=='host-error'"), 'only backoff/transport are a connection reason')
+  const sandbox = buildNoticeSandbox({ streamConnected: false })
+  sandbox.showError('chatError', { message: `${L.streamFailHost} (session/not-found)`, important: true })
+  assert.equal(sandbox.containers.reconnectBar.hidden, true, 'no connection face for a content failure')
+  assert.equal(
+    sandbox.containers.chatError.textContent,
+    `${L.streamFailHost} (session/not-found)`,
+    'the frame own words land in the one content face',
+  )
 })
 
 test('a slow desktop is not called a dropped connection (2026-10-23)', () => {
@@ -551,8 +589,6 @@ function buildConnectionSandbox(state = {}) {
     'fetch',
     'document',
     'location',
-    'showUnreachableOverlay',
-    'hideUnreachableOverlay',
     'applyInheritedSettings',
     'renderTunnelWarning',
     'renderDeviceExpiry',
@@ -560,7 +596,7 @@ function buildConnectionSandbox(state = {}) {
     `
     ${NOTICE_STATE(state)}
     ${organs}
-    let lastLiveStatusAt=0,unreachableStreak=0
+    let lastLiveStatusAt=0
     function noteHostClock(){}
     ${source}
     return {
@@ -569,8 +605,6 @@ function buildConnectionSandbox(state = {}) {
       showError,
       containers,
       copy: () => containers.statusText.textContent,
-      get unreachableStreak(){return unreachableStreak},
-      set unreachableStreak(value){unreachableStreak=value},
       set lastLiveStatusAt(value){lastLiveStatusAt=value},
       get streamDownNoticeShown(){return streamDownNoticeShown},
       set streamDownNoticeShown(value){streamDownNoticeShown=value},
@@ -583,8 +617,6 @@ function buildConnectionSandbox(state = {}) {
     state.fetch,
     state.document || { hidden: false },
     state.location || { replace: (target) => events.push(`replace:${target}`) },
-    () => events.push('overlay'),
-    () => events.push('hide-overlay'),
     () => {},
     () => {},
     () => {},
@@ -603,25 +635,25 @@ const statusReply = (init) => async () => ({
   json: async () => init.body ?? {},
 })
 
-test('a non-OK answer from /api/status counts as unreachable and says so', async () => {
+test('a non-OK answer from /api/status reads 已断开 and raises no fullscreen alarm', async () => {
   const sandbox = buildConnectionSandbox({ fetch: statusReply({ ok: false, status: 500, body: {} }) })
   await sandbox.checkConnection()
-  assert.equal(sandbox.unreachableStreak, 1, 'the !response.ok branch must accumulate the streak')
-  assert.equal(sandbox.copy(), L.statusDisconnected, 'and the header reads 已断开')
+  assert.equal(sandbox.copy(), L.statusDisconnected, 'the header reads 已断开')
   assert.ok(sandbox.containers.status.classList.contains('error-state'), 'the dot still turns red')
-  await sandbox.checkConnection()
-  await sandbox.checkConnection()
-  assert.equal(sandbox.unreachableStreak, 3, 'three strikes, not an instant full-screen alarm')
-  assert.ok(sandbox.events.includes('overlay'), 'the overlay arrives on the third')
+  // 2026-11-21 去重：全屏遮罩退场，三连失败不再弹出第二张脸；唯一的全屏路是 401 跳转。
+  assert.deepEqual(sandbox.events, [], 'no overlay event, no navigation')
 })
 
 test('the 401 path is byte-for-byte the old behaviour: redirect, no added notice', async () => {
   const sandbox = buildConnectionSandbox({ fetch: statusReply({ ok: false, status: 401, body: {} }) })
   await sandbox.checkConnection()
   assert.deepEqual(sandbox.events.filter((event) => event.startsWith('replace:')), ['replace:/disconnected'])
-  assert.equal(sandbox.unreachableStreak, 0, 'a redirect is not an unreachable round')
-  assert.equal(sandbox.events.includes('overlay'), false, 'and it stacks no prompt')
-  assert.ok(!js.includes("location.replace('/disconnected');return}unreachableStreak"), 'the 401 return is not decorated')
+  assert.equal(sandbox.copy(), '', 'a redirect writes no status copy of its own')
+  // 2026-11-21 审查（Trivial）：原来的负向断言钉的是已全仓删除的 unreachableStreak，恒真。
+  // 换成钉 401 分支本身：它 return 之前只有跳转，不再有任何计数/遮罩第二张脸。
+  const four01 = between("location.replace('/disconnected')", 'else{')
+  assert.ok(!four01.includes('unreachableStreak'), 'the 401 branch carries no streak')
+  assert.ok(!four01.includes('showUnreachableOverlay'), 'and raises no second face')
 })
 
 test('the eight-second live-status exemption is still there (it is anti-flicker)', async () => {
@@ -641,8 +673,7 @@ test('a healthy poll does not shout over a standing stream notice', async () => 
   const sandbox = buildConnectionSandbox({ fetch: statusReply({ ok: true, status: 200, body: { settings: null } }) })
   sandbox.streamDownNoticeShown = true
   await sandbox.checkConnection()
-  assert.equal(sandbox.unreachableStreak, 0, 'the bridge answered, so the transport is not unreachable')
-  assert.equal(sandbox.copy(), L.statusReconnecting, 'but the words still say 重连中')
+  assert.equal(sandbox.copy(), L.statusReconnecting, 'the words still say 重连中')
 })
 
 test('the status poll leaves a standing notice alone instead of blanking it', async () => {
@@ -656,6 +687,39 @@ test('the status poll leaves a standing notice alone instead of blanking it', as
   assert.equal(sandbox.containers.reconnectBar.textContent, L.streamDownHost, 'the outage poll leaves it alone')
   assert.equal(sandbox.streamDownNoticeShown, true, 'and the page still treats the drop as latched')
   assert.equal(sandbox.containers.listError.textContent, '', 'an ordinary list error is still cleared')
+})
+
+// ---------------------------------------------------------------------- AC-5 (去重)
+// 判据 4：连接类原因只走一个点。列表态的唯一脸是 #status/#statusText（由 checkConnection
+// 写），#listError 不再承载连接原因；聊天态的唯一脸是 #reconnectBar，不再叠一个红叉。
+
+test('a connection-family error never lands in #listError', async () => {
+  const sandbox = buildConnectionSandbox({ fetch: statusReply({ ok: true, status: 200, body: {} }) })
+  sandbox.showError('listError', { timeout: true, message: L.requestTimeout })
+  assert.equal(sandbox.containers.listError.textContent, '', 'timeout is not a list failure')
+  sandbox.showError('listError', { transport: true })
+  assert.equal(sandbox.containers.listError.textContent, '', 'transport is not a list failure')
+  sandbox.showError('listError', { disconnected: true })
+  assert.equal(sandbox.containers.listError.textContent, '', 'disconnect is not a list failure')
+  sandbox.showError('listError', { message: '宿主返回的数据看不懂' })
+  assert.equal(sandbox.containers.listError.textContent, '宿主返回的数据看不懂', 'a data error still shows')
+})
+
+test('a connection-family list failure refreshes the one face that owns it, instead of going silent (2026-11-21 review Minor)', async () => {
+  // 判据 4：列表态只有 #status 一处。手动重试／回前台那两跳失败时，红条和错误条都不接，
+  // 于是必须有人去刷新那张脸，否则用户面对「点了没反应」——最长要等到 60 秒轮询。
+  assert.ok(
+    js.includes("if(id==='listError'){void checkConnection();return}"),
+    '#listError 的连接类分流要顺手刷新 #status 那张脸'
+  )
+})
+
+test('a connection-family error in chat raises the reconnect bar, not the red X', async () => {
+  const sandbox = buildConnectionSandbox({ fetch: statusReply({ ok: true, status: 200, body: {} }) })
+  sandbox.showError('chatError', { timeout: true, message: L.requestTimeout })
+  assert.equal(sandbox.containers.chatError.textContent, '', 'the red-X slot stays empty')
+  assert.equal(sandbox.containers.reconnectBar.textContent.length > 0, true, 'the bar carries the words')
+  assert.equal(sandbox.containers.reconnectBar.hidden, false, 'and it is on screen')
 })
 
 // ------------------------------------------------------------------------ AC-C3 (X2)

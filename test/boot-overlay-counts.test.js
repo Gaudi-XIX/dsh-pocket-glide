@@ -85,7 +85,7 @@ function fakeRows() {
 // bots+rooms=botSessions 一并钉进夹具：第 0 行只读 botSessions 单键，卡片不自己加。
 const SUMMARY = { ready: true, workspaces: 4, sessions: 4, messages: 3, bots: 2, botSessions: 3, rooms: 1 }
 
-function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY }, keepFallback = false } = {}) {
+function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY }, keepFallback = false, pre = '', wrap = null } = {}) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -139,8 +139,10 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
   // 重进腿真失败时，收卡门把网络自己的错交给 showError 写进 #listError：替身给一个真实节点，
   // 好用「错误条有没有内容」这一条断言兜住「静默放人进空白页」。
   const listError = { textContent: '' }
+  // 判据 3：12 秒到点把卡上的副标题（#bootNote）换成中性文案，替身给一个真实节点。
+  const bootNote = { textContent: '' }
   const documentStub = {
-    getElementById: (id) => (id === 'bootOverlay' ? overlay : id === 'listError' ? listError : null),
+    getElementById: (id) => (id === 'bootOverlay' ? overlay : id === 'listError' ? listError : id === 'bootNote' ? bootNote : null),
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? painted.cards : sel === '.task-row' ? painted.rows : 0),
   }
   const $ = (id) => documentStub.getElementById(id)
@@ -154,7 +156,10 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     return new Promise(() => {})
   }
 
-  const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,setLegs:(p)=>{reentryLegs=p}}`
+  let pollArms = 0
+  // wrap 只给 R9 用：把出货页真正的 catch 体接在卡片源码后面跑，证明它在**整段 try 之外**
+  // 也能收到卡（旧写法把 ovFail 留在 try 的块作用域里，catch 里一调就 ReferenceError）。
+  const body = `${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${wrap || 'return {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,setLegs:(p)=>{reentryLegs=p},bootResettle}'}`
   const make = new Function(
     '$',
     'setTimeout',
@@ -170,6 +175,8 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     'cachedBoot',
     'requestVisibleTails',
     'showError',
+    'RPC_TIMEOUT_MS',
+    'startListPoll',
     body,
   )
   // workspaces / sessionSummaries 是诱饵：真页面作用域里这两个数是 payload 全量，卡片不该读它们。
@@ -190,6 +197,13 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
       const box = documentStub.getElementById(id)
       if (box) box.textContent = String((error && error.message) || '')
     },
+    // 判据 2/3：12 秒档的值从出货常量读真值，替身不许比真机宽松。
+    Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000,
+    // 2026-11-21 审查：轮询链被提到会抛的数据腿之前，卡段现在会调用它。替身只数次数，
+    // 不真的挂钟——挂钟顺序由 R7 的出货源码断言钉住。
+    () => {
+      pollArms += 1
+    },
   )
 
   return {
@@ -205,6 +219,8 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     },
     stop: () => timers.clear(),
     listError,
+    bootNote,
+    pollArms: () => pollArms,
   }
 }
 
@@ -530,6 +546,61 @@ test('R4 腿失败不挂死：ovSettle 照样 resolve，遮罩最终收掉', asy
   }
 })
 
+test('R4b 连接类腿失败不泄气：卡留着等数据，不亮错误条、不划删除线', async () => {
+  const h = harness()
+  try {
+    let failLeg = null
+    const leg = new Promise((_, reject) => {
+      failLeg = reject
+    })
+    h.setLegs(leg)
+    h.bootMark()
+    const pending = h.ovSettle()
+    failLeg(Object.assign(new Error('timeout'), { timeout: true }))
+    await pending
+    assert.equal(h.overlay.hidden, false, '网络超时不是数据失败：卡留着，不放进空白主页')
+    assert.equal(h.listError.textContent, '', '#listError 不承载连接原因')
+    // 用户下拉刷新真拿到数据 → 既有收卡出口（bootResettle）复跑 ovSettle，正常收卡
+    h.bootResettle()
+    await new Promise((resolve) => setImmediate(resolve))
+    h.tick(2000)
+    assert.equal(h.overlay.hidden, true, '数据回来后经既有阶梯收卡，不新增请求')
+  } finally {
+    h.stop()
+  }
+})
+
+test('R8 12 秒到点只换中性文案：不出现超时/失败/错误，卡不收也不跳转', () => {
+  const h = harness()
+  try {
+    // 给一个可被改写的原值：否则「12 秒前没动」对一个出生就是空串的节点恒真，等于没测。
+    h.bootNote.textContent = '正在进入 Pocket'
+    assert.equal(h.overlay.hidden, false, '露过卡')
+    h.tick(11999)
+    assert.equal(h.bootNote.textContent, '正在进入 Pocket', '12 秒前副标题一个字都不动')
+    h.tick(2)
+    assert.match(h.bootNote.textContent, /网络较慢，仍在同步/)
+    assert.doesNotMatch(h.bootNote.textContent, /超时|失败|错误/)
+    assert.equal(h.overlay.hidden, false, '到点也不收卡')
+  } finally {
+    h.stop()
+  }
+})
+
+test('R8b 卡先收起：12 秒那个定时器必须被清掉，不许到点再往卡上写一行', () => {
+  const h = harness()
+  try {
+    h.bootNote.textContent = '正在进入 Pocket'
+    h.ovFail()
+    assert.equal(h.overlay.hidden, true, 'fail-closed 先收卡')
+    h.bootNote.textContent = '收卡后没人再动它'
+    h.tick(20000)
+    assert.equal(h.bootNote.textContent, '收卡后没人再动它', '卡收了，定时器也跟着停：没有迟到的那一次改写')
+  } finally {
+    h.stop()
+  }
+})
+
 test('R5 列表腿 10s 才回（冷启动实测 9976ms）：卡陪着等，不提前收，也不许划删除线', async () => {
   const h = harness()
   try {
@@ -592,7 +663,26 @@ test('R7 出货页两条腿都不设人为超时：走 RPC_NO_TIMEOUT，全局 1
     /rpc\('session\.list',sessReq,reentry\?RPC_NO_TIMEOUT:undefined\)/.test(SHIPPED),
     '列表腿只在重进那趟不掐表，其余调用仍走默认预算'
   )
+  assert.ok(
+    /rpc\('workspace\.list',undefined,reentry\?RPC_NO_TIMEOUT:undefined\)/.test(SHIPPED),
+    '判据 2：工作区腿与列表腿同档——重进那趟一起走「不限时」，12 秒不再掐断它'
+  )
   assert.ok(/RPC_TIMEOUT_MS=12000/.test(SHIPPED), '全局只读请求的 12 秒档没被动过')
+  // 2026-11-21 审查：数据腿会抛，尾巴上的东西一抛就全被跳过。轮询链是卡片唯一的自动出路，
+  // 必须先挂上；bootDrawn 则只能由「数据真到了」那一刻解锁（bootResettle），不能提前。
+  assert.ok(
+    /startListPoll\(\);if\(handoff\)\{/.test(SHIPPED),
+    '轮询链挂在会抛的数据腿之前：否则弱网超时一抛，「会自动继续」就是空话'
+  )
+  assert.ok(
+    /bootResettle=\(\)=>\{[^}]*bootMark\(\)/.test(SHIPPED),
+    '数据到了要解锁 bootDrawn，否则 ovSettle 永远挂在 Promise.all 上'
+  )
+  assert.equal(
+    (SHIPPED.match(/if\(bootResettle\)bootResettle\(\)/g) || []).length,
+    2,
+    '自动重开的两处调用点（手动重试、回前台轮询）一个都不许丢'
+  )
 })
 
 test('M6 遮罩不吃点击：出货页里遮罩整体关掉指针事件', () => {
@@ -673,4 +763,53 @@ test('单测 4：两个 PIN 页都不再预载数据，只交接（R1/D4）', ()
   assert.equal(pinScript.split('markBooted();').length - 1, 1, 'pairing: 只交接一次')
   assert.ok(pinScript.includes("location.replace('/')"), 'pairing: 仍回主页')
   assert.equal(pinScript.includes('STAGE_ROWS'), false, 'pairing: 阶梯行表已删')
+})
+
+test('R9 外层 catch 经模块级出口收卡：数据层失败收卡并亮 #listError，连接类失败两样都不做', () => {
+  const block = blocks().find((source) => source.includes("const bootOv=$('bootOverlay')"))
+  assert.ok(block, '出货页里找不到冷启动卡那一段')
+  // 判据 1 的 fail-closed 面：ovFail 定义在 boot IIFE 的 try 块里，块作用域出不了 try。
+  // 所以 catch 只能经一个模块级出口调用它——出口缺失时 HEAD 起就是一条哑路（数据层失败
+  // 既不收卡也不亮错误条，用户停在半成品页面上）。下面三段把这条路径钉住。
+  const decl = (SHIPPED.match(/let ovFailOut=null;[^\n]*/) || [])[0]
+  assert.ok(decl, '模块作用域必须有 ovFailOut 这个出口（否则 catch 里调 ovFail 直接 ReferenceError）')
+  assert.ok(/ovFailOut=ovFail;/.test(SHIPPED), 'try 里要把 ovFail 挂到出口上')
+
+  // boot IIFE 的 catch 是这一段里最后一个 `}catch(e){`，收尾是 `}}})();`
+  // （catch 块的 `}` ＋ IIFE 体内的 `}` ＋ 调用的 `)();`）。
+  const tail = block.slice(block.lastIndexOf('}catch(e){'))
+  const close = tail.indexOf('}}})();')
+  assert.ok(close > 0, '出货页里找不到 boot IIFE 的外层 catch 收尾')
+  const catchBody = tail.slice('}catch(e){'.length, close + 1)
+  assert.ok(/if\(ovFailOut\)ovFailOut\(\)/.test(catchBody), 'catch 必须经出口收卡')
+  assert.equal(
+    /(^|[^.\w])ovFail\(\)/.test(catchBody),
+    false,
+    'catch 里不许直接调块作用域里的 ovFail()——那正是这条哑路的来源',
+  )
+
+  const run = (thrown) => {
+    const wrap = `try{throw ${thrown};}catch(e){${catchBody}}\nreturn {}`
+    const h = harness({ cards: 4, rows: 4, pre: decl, wrap })
+    return h
+  }
+
+  const data = run("Object.assign(new Error('列表没读出来'),{})")
+  try {
+    assert.equal(data.overlay.hidden, true, '数据层失败必须收卡（fail-closed）')
+    assert.equal(data.listError.textContent, '列表没读出来', '数据层失败要亮错误条')
+  } finally {
+    data.stop()
+  }
+
+  const conn = run("Object.assign(new Error(''),{timeout:true})")
+  try {
+    assert.equal(conn.overlay.hidden, false, '判据 1：超时这一趟不收卡，用户停在卡上等重试')
+    assert.equal(conn.listError.textContent, '', '判据 4：家里只有 #status 一处说话，错误条不接连接原因')
+    // 2026-11-21 审查（Major）：数据腿一抛，尾巴上的一切都会被跳过。轮询链是卡片唯一的
+    // 自动出路，它必须在抛点之前就挂上——这条断言就是那个顺序：跑到 throw 之前已经挂过一次。
+    assert.equal(conn.pollArms(), 1, '抛之前轮询链已经挂上：卡片才有「会自动继续」这条路')
+  } finally {
+    conn.stop()
+  }
 })

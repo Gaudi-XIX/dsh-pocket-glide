@@ -37,14 +37,16 @@ function extractFunction(hay, name) {
   throw new Error('unbalanced braces extracting ' + name)
 }
 
-const bootBranch = slice(js, 'if(handoff){applyBootData(boot)', 'startListPoll();')
+// 2026-11-21 审查 Major 1：轮询链被提到数据腿之前（超时不再连坐跳掉整条 60 秒链），
+// 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
+const bootBranch = slice(js, 'if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')
 const firstFrameToCatchup = slice(js, 'const painted=paintInstantSession()', 'painted||paintInstantHistory(windowEvents(),streamProjections)}')
 const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}){', 'syncScrollAnchors()')
 
 // --- R1 / Task 1 -----------------------------------------------------------
 
-test('R1 AC1 new path: the re-entry arm reconciles once, between first frame and startListPoll', () => {
+test('R1 AC1 new path: the re-entry arm reconciles once, and the poll is armed before the data leg', () => {
   assert.equal(count(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')"), 1, 'guard present exactly once')
   // Anchor followed to the marked form by change 2026-11-18-bugfix-pocket-glide-reentry-reconcile-freshness
   // T2: this call now carries {reentry:true} so the bridge can force a real catalogue read.
@@ -57,8 +59,12 @@ test('R1 AC1 new path: the re-entry arm reconciles once, between first frame and
   assert.equal(count(bootBranch, 'listPing'), 0, 'no listPing-style direct call (synonym variant)')
   const firstFrame = bootBranch.indexOf('renderWorkspaces();')
   const reentry = bootBranch.indexOf("if(window.__POCKET_BOOT_STATE__==='shell')")
-  const poll = bootBranch.indexOf('startListPoll();')
-  assert.ok(firstFrame !== -1 && reentry > firstFrame && poll > reentry, 'first frame -> reconciliation -> first poll beat (symbol order)')
+  assert.ok(firstFrame !== -1 && reentry > firstFrame, 'first frame -> reconciliation (symbol order)')
+  assert.equal(
+    has(js, 'startListPoll();if(handoff){applyBootData(boot)'),
+    true,
+    'the poll chain is armed BEFORE the data leg, so a 12s timeout cannot skip it (2026-11-21 review Major 1)'
+  )
 })
 
 test('R1 AC1 one round trip carries this trip fingerprint', () => {

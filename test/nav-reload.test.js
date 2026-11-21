@@ -175,10 +175,11 @@ test('E the poll also stops for a hidden tab and restarts with the page', () => 
     /else\{if\(tabWasHidden\)void resumeOnReturn\(\);startListPoll\(\)\}void checkConnection\(\)/,
     'back on the landing the clock restarts (and the immediate resume still runs)',
   )
+  // 2026-11-21 审查 Major 1：轮询链移到分支之前，超时的那条数据腿不再把它整条跳掉。
   assert.match(
     js,
-    /scheduleOpenedMapSync\(\);void pullOpenedMapRemote\(\);startListPoll\(\);/,
-    'boot arms it too — the landing is on screen from the first paint',
+    /startListPoll\(\);if\(handoff\)\{applyBootData\(boot\)/,
+    'boot arms it too — the landing is on screen from the first paint, and a data-leg throw cannot skip it',
   )
 })
 

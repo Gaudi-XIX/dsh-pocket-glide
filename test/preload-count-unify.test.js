@@ -251,15 +251,16 @@ function harness({ bootPayload, keepFallback = false }) {
     removeItem: (key) => store.delete(key)
   }
   const listError = { textContent: '' }
+  const bootNote = { textContent: '' }
   const documentStub = {
-    getElementById: (id) => (id === 'bootOverlay' ? overlay : id === 'listError' ? listError : null),
+    getElementById: (id) => (id === 'bootOverlay' ? overlay : id === 'listError' ? listError : id === 'bootNote' ? bootNote : null),
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? 4 : sel === '.task-row' ? 4 : 0)
   }
   const $ = (id) => documentStub.getElementById(id)
   const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark,setLegs:(p)=>{reentryLegs=p}}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
-    'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', body
+    'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll', body
   )
   const api = make(
     $, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub,
@@ -268,9 +269,12 @@ function harness({ bootPayload, keepFallback = false }) {
     (id, error) => {
       const box = documentStub.getElementById(id)
       if (box) box.textContent = String((error && error.message) || '')
-    }
+    },
+    Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000,
+    // 2026-11-21：轮询链被提到会抛的数据腿之前，卡段现在会调用它；替身只要有这个函数即可。
+    () => {}
   )
-  return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError }
+  return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError, bootNote }
 }
 
 const STEP_MS = 200

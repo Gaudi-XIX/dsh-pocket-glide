@@ -129,7 +129,12 @@ test('the error line carries a dropped stream; the transcript still carries the 
     "source.addEventListener('failure'",
     'source.onerror',
   )
-  assert.ok(streamSlice.includes("showError('chatError',{message:streamFailureCopy(frame)"), 'the failure frame still writes chatError')
+  assert.ok(streamSlice.includes("showError('chatError',{message:streamFailureCopy(frame)"), 'the failure frame still names itself')
+  // 2026-11-21 review (Major 2): only the two transport-ish reasons are a connection
+  // reason. `host-error` is the Host refusing this stream for a content reason (its
+  // `code` goes through STREAM_CODE_COPY), so tagging it connection-class both stole
+  // its own words and stacked a second face on top of the red bar.
+  assert.ok(streamSlice.includes("transport:frame.reason!=='host-error'"), 'transport/backoff route to the one chat face; a host-error frame keeps the content face')
   assert.ok(streamSlice.includes('important:true'), 'and is flagged so a clean poll cannot erase it')
   // RC-7 moved the copy off the raw English frame.message and onto the bridge's
   // locale-free `reason`. Both halves of that contract are pinned so a later worker

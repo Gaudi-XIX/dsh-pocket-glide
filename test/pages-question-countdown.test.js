@@ -32,7 +32,7 @@ const CLOCK = grab('function countdownText(', 'function engageQuestion(')
 const GESTURES = grab('function holdQuestionFocus(', 'function syncPendingQuestion(')
 // The pointer / draft / visibility wiring, lifted the same way. It sits outside the
 // block MIN-7 lifts, so it gets its own harness (AC1.1–AC1.5, AC1.7).
-const WIRING = grab("$('questionComposer').onpointerdown=", 'let unreachableStreak=0')
+const WIRING = grab("$('questionComposer').onpointerdown=", 'let tunnelExpiryTimer=null')
 
 const LABELS = {
   questionContinued: '已继续工作，仍可回答',

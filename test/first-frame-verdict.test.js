@@ -42,6 +42,7 @@ function runVerdict(html, options = {}) {
   const box = makeEl('div')
   box.hidden = true // the document ships `<div id="firstFrameVerdict" hidden>`
   const docState = { rows: options.rows ?? 0 }
+  const card = { hidden: false }
   const rows = () => (docState.rows
     ? Array.from({ length: docState.rows }, () => ({ ...makeEl('article'), className: 'task-row' }))
     : [])
@@ -52,6 +53,7 @@ function runVerdict(html, options = {}) {
     querySelector(selector) { return selector.includes('.task-row') ? rows()[0] ?? null : null },
     getElementById(id) {
       if (id === 'firstFrameVerdict') return box
+      if (id === 'bootOverlay' && options.card) return card
       return null
     },
     createElement(tag) { return makeEl(tag) },
@@ -128,11 +130,11 @@ test('AC-P2 a thin document with everything offline settles failed with a visibl
   assert.match(run.beacons[0].body, /rows=0 verdict=failed mode=handoff ms=/)
   assert.match(run.beacons[0].body, /hit=none/)
   assert.equal(run.box.hidden, false, 'the failure face must be visible')
-  assert.equal(run.box.children[0].textContent, '这台手机这一趟没有连上宿主，列表拿不到。')
+  assert.equal(run.box.children[0].textContent, '会话列表没有刷出来')
   assert.equal(run.box.children[1].textContent, '怎么拿新地址')
 })
 
-test('AC-P3 the cold help expands to the same three lines /bye ships, and says refresh is useless', async () => {
+test('AC-P3 the cold help expands to the same three lines /bye ships, without a connection claim', async () => {
   const html = renderMobilePage({
     locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'handoff',
     assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
@@ -145,7 +147,7 @@ test('AC-P3 the cold help expands to the same three lines /bye ships, and says r
   assert.equal(help.hidden, true, 'the three lines start collapsed')
   run.box.children[1].onclick()
   assert.equal(help.hidden, false, 'the tap expands them')
-  assert.match(help.innerHTML, /刷新在这里没有用/)
+  assert.doesNotMatch(help.innerHTML, /连不上|没有连上|检查网络/, 'the help must not claim a connection verdict')
   for (const line of COLD_LINES) assert.ok(help.innerHTML.includes(line), `missing cold line: ${line}`)
 
   // Same source as the /bye page (C1): every line the help shows is also on that page.
@@ -206,4 +208,21 @@ test('AC-P6 the verdict never reads state.sess and never sums sess with team', (
   // rows is the DOM row count; sess+team would count BOT cards twice.
   assert.doesNotMatch(script, /sess\s*\+\s*team/)
   assert.doesNotMatch(script, /team\s*\+\s*sess/)
+})
+
+// 判据 1（2026-11-21 fix-pocket-slow-sync-and-connection-notice）：过渡卡在场上时，
+// 首帧裁决不落任何失败面——卡自己管等待，裁决条不再插嘴，也不出现「连不上」措辞。
+test('AC-P7 the verdict stays silent while the boot card holds the page', async () => {
+  const payload = {
+    ws: { items: [] }, sess: { items: [] },
+    stageSummary: { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1, messages: 1 }
+  }
+  const html = renderMobilePage({
+    locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'embedded',
+    assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
+  })
+  const run = runVerdict(html, { shape: 'embedded', rows: 0, payload, card: true })
+  run.limitTimer.fn()
+  assert.equal(run.box.hidden, true, 'no verdict lands while the card is up')
+  assert.match(run.beacons[0].body, /verdict=card/)
 })
