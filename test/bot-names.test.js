@@ -111,6 +111,23 @@ test('a roster that cannot be read stamps nothing and is remembered for the wind
   assert.equal(bridge._botNamesCache.mtimeMs, 0);
 });
 
+test('a roster that disappears keeps the names the last good read produced', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pocket-botnames-vanish-'));
+  const path = join(dir, 'state.json');
+  await writeFile(path, roster('Chief'));
+  const bridge = shell(path);
+  assert.equal((await bridge.botNamesForSessions()).get('s1'), 'Chief');
+  await rm(path, { force: true });
+  bridge._botNamesCache.at = Date.now() - (BOT_NAMES_CACHE_MS + 1);
+  // The notify tick stamps Bot-ness off this map, and a Bot row that loses its name
+  // falls into the workspace whitelist — where its session sits in the hidden
+  // workspace and the notice is dropped for good (one settle fires once). Stale
+  // names only ever push more, never less, so the last good read is kept.
+  assert.equal((await bridge.botNamesForSessions()).get('s1'), 'Chief');
+  assert.equal(bridge._botNamesCache.mtimeMs, 0, '…and the read is still marked unread');
+  await rm(dir, { recursive: true, force: true });
+});
+
 test('stamping answers a new array and leaves the cached rows untouched', () => {
   const rows = [{ sessionId: 's1', projections: { values: { title: 'x' } } }, { sessionId: 's2' }];
   const snapshot = JSON.stringify(rows);

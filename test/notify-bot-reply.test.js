@@ -77,7 +77,13 @@ function startWith(sent, items, clock, respond, botStatePath) {
         return undefined
       }
     },
-    bridgeOptions: { ...notifyBridgeOptions(sent, botStatePath), now: () => clock.at }
+    bridgeOptions: {
+      ...notifyBridgeOptions(sent, botStatePath),
+      now: () => clock.at,
+      // 判据的替补来源是 Host 落盘的 workspace 目录。单测不许读这台机器上真有的那份
+      // （否则断言随机器变），默认指到一个永不存在的路径；要用的例自己换成一个夹具。
+      workspaceStorePath: 'X:/pocket-no-workspace-store.json'
+    }
   })
 }
 
@@ -107,6 +113,12 @@ test('a titled session settles with a push: the name is what makes the notice us
   ]
   const t = await startWith(sent, items, clock, () => undefined)
   try {
+    // 白名单门要「归属判得出」才推：这一例测的是标题门，工作区门交给下面成员组。
+    t.bridge.workspaceSnapshot = {
+      items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds: ['s1'] }],
+      pinnedSessionIds: []
+    }
+    t.bridge.botWorkspaceCache = { at: clock.at, id: null }
     await settle(t, items, clock)
     assert.equal(sent.length, 1, 'a named session still announces itself')
     assert.ok(sent[0].includes(encodeURIComponent('写周报')))
@@ -287,10 +299,17 @@ test('the same roster-stamped row still pushes when the operator is in the windo
   }
 })
 
-// ---- 第三条跳过：未分组会话不推微信完成提醒 ----
-// `pollNotifyRunning` 在 fire 分支复用页面首帧同一份 membership 差集
-// （landingSummary().ungrouped）：未分组的会话不推；已分组、隐藏工作区成员照推。
-// 下面三例把 workspaceSnapshot / 名册钉成确定形状，走真实判定代码。
+// ---- 第三条跳过：工作区白名单（用户 2026-11-21 原话「只有 BOT 的回信，还有正工作区
+// 里面的回信才推送」）----
+// `pollNotifyRunning` 的 fire 分支复用页面首帧同一份 membership 材料（可见工作区卡片的
+// `sessionIds`）：非 Bot 行只有「归属一个非隐藏工作区」才推——未分组、隐藏工作区（DS Bot
+// 团队）的成员不推，各留一条 notify skipped 说明原因。
+// 两条口径跟着页面走：① 隐藏工作区的 id 未知（ds-bot 没装、名册没热）时页面自己也不藏，
+// 门也不藏；② 归属材料判不出时**照推**，不是「确定不推」——一次 settle 只 fire 一次，
+// 静默吞掉一条通知比多推一条更糟。
+// 归属材料的来源：先 `workspace/follow` 快照（`workspaceSnapshot`），缺位时读 Host 落盘的
+// `storages/workspace.json`（`workspaceStorePath` 可注入，见 startWith）。
+// workspaceSnapshot 钉成确定形状，hiddenId 用 botWorkspaceCache 直接给定（TTL 内不再探测）。
 function setMembership(t, snapshot, hiddenId, clock) {
   t.bridge.workspaceSnapshot = snapshot
   t.bridge.botWorkspaceCache = { at: clock.at, id: hiddenId }
@@ -361,15 +380,14 @@ test('已分组会话 fire 时照常推送微信完成提醒', async () => {
   }
 })
 
-test('隐藏工作区成员 fire 时照常推送微信完成提醒', async () => {
+test('隐藏工作区成员 fire 时不推送，可见工作区成员照推', async () => {
   const sent = []
   const clock = { at: 1_000_000 }
   const items = [
     { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '隐藏成员' } } },
     { sessionId: 's2', running: true, updatedAt: clock.at, projections: { values: { title: '可见成员' } } }
   ]
-  // s1 属隐藏工作区 wh、s2 属可见工作区 w1。隐藏成员被 landingSummary 排除，
-  // 不应被算进未分组差集 ⇒ s1 照推（s2 仍在跑，不 fire）。
+  // s1 属隐藏工作区 wh、s2 属可见工作区 w1。白名单：wh 成员不推，w1 成员照推。
   const snapshot = {
     items: [
       { workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds: ['s2'] },
@@ -383,10 +401,202 @@ test('隐藏工作区成员 fire 时照常推送微信完成提醒', async () =>
   t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
   try {
     setMembership(t, snapshot, 'wh', clock)
-    await settle(t, items, clock)
-    assert.equal(noticeCalls, 1, 'sendNotice 调用一次')
+    // settle() 只翻 items[0]；这一例要两行都转完成，所以自己走同一套拍点。
+    const tick = async () => {
+      t.bridge._sessionListCache = undefined
+      await t.bridge.pollNotifyRunning()
+    }
+    await tick()
+    for (const item of items) item.running = false
+    clock.at += 30_000
+    await tick()
+    clock.at += 91_000
+    await tick()
+    assert.equal(noticeCalls, 1, 'sendNotice 只给可见成员调用一次')
     assert.equal(sent.length, 1, '推送计数 1')
-    assert.ok(sent[0].includes(encodeURIComponent('隐藏成员')))
+    assert.ok(sent[0].includes(encodeURIComponent('可见成员')))
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify skipped (hidden workspace): s1')),
+      '隐藏成员的跳过日志写明原因'
+    )
+  } finally {
+    await t.stop()
+  }
+})
+
+test('隐藏工作区 id 未知时与页面同口径：可见行照推，未分组照旧不推', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '可见的活' } } },
+    { sessionId: 's2', running: true, updatedAt: clock.at, projections: { values: { title: '未分组的活' } } }
+  ]
+  // ds-bot 没装 / 名册没热 ⇒ 哪个工作区该藏判不出来。页面此时自己也不藏
+  // （refreshBotWorkspaceId 的注释原话「the landing hides nothing」），所以门也不藏：
+  // w1 的行照推。未分组那条与隐藏工作区无关，照旧不推。
+  const snapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\\\v', sessionIds: ['s1'] }],
+    pinnedSessionIds: []
+  }
+  const t = await startWith(sent, items, clock, () => undefined)
+  let noticeCalls = 0
+  const origNotice = t.bridge.sendNotice.bind(t.bridge)
+  t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
+  try {
+    setMembership(t, snapshot, null, clock)
+    const tick = async () => {
+      t.bridge._sessionListCache = undefined
+      await t.bridge.pollNotifyRunning()
+    }
+    await tick()
+    for (const item of items) item.running = false
+    clock.at += 30_000
+    await tick()
+    clock.at += 91_000
+    await tick()
+    assert.equal(noticeCalls, 1, 'sendNotice 只给可见工作区那一行调用一次')
+    assert.equal(sent.length, 1, '推送计数 1')
+    assert.ok(sent[0].includes(encodeURIComponent('可见的活')))
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify skipped (ungrouped): s2')),
+      '未分组那一行仍写明跳过原因'
+    )
+  } finally {
+    await t.stop()
+  }
+})
+
+test('重启后手机还没连（没有 follow 快照）时按 Host 落盘的 workspace 目录判归属', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '工作区里的活' } } },
+    { sessionId: 's2', running: true, updatedAt: clock.at, projections: { values: { title: '未分组的活' } } }
+  ]
+  // Host 的 `workspace` 存取单元（v2）落盘形状：只有 tables.workspaces.<id>.sessionIds 承重。
+  const dir = await mkdtemp(join(tmpdir(), 'pocket-ws-store-'))
+  const storePath = join(dir, 'workspace.json')
+  await writeFile(
+    storePath,
+    JSON.stringify({
+      unit: { name: 'workspace', version: 2 },
+      global: { workspaceIds: ['w1'], archivedSessionIds: [] },
+      tables: { workspaces: { w1: { path: 'V', title: 'V', sessionIds: ['s1'] } } }
+    }),
+    'utf8'
+  )
+  const t = await startWith(sent, items, clock, () => undefined)
+  let noticeCalls = 0
+  const origNotice = t.bridge.sendNotice.bind(t.bridge)
+  t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
+  try {
+    t.bridge.workspaceStorePath = () => storePath
+    // 宿主刚重启：mux 的 carrier 只在有手机设备会话时才开，快照还是空的。
+    setMembership(t, undefined, null, clock)
+    const tick = async () => {
+      t.bridge._sessionListCache = undefined
+      await t.bridge.pollNotifyRunning()
+    }
+    await tick()
+    for (const item of items) item.running = false
+    clock.at += 30_000
+    await tick()
+    clock.at += 91_000
+    await tick()
+    assert.equal(noticeCalls, 1, '只有落盘目录认领的那一行推')
+    assert.equal(sent.length, 1, '推送计数 1')
+    assert.ok(sent[0].includes(encodeURIComponent('工作区里的活')))
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify skipped (ungrouped): s2')),
+      '落盘目录里没有的行仍按未分组跳过'
+    )
+  } finally {
+    await t.stop()
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('两个来源都判不出归属时照推，不是掐掉（一次 settle 只 fire 一次）', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '判不出归属的活' } } }
+  ]
+  // 没有 follow 快照，也没有落盘目录（startWith 的默认路径不存在）⇒ 归属判不出。
+  // 这一档照推：改动前就是这个行为，一次 settle 只 fire 一次，静默吞掉比重推一条更糟。
+  const t = await startWith(sent, items, clock, () => undefined)
+  try {
+    setMembership(t, undefined, null, clock)
+    await settle(t, items, clock)
+    assert.equal(sent.length, 1, '判不出归属不等于「确定不推」')
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify: no workspace membership')),
+      '并且日志说明这一拍没有归属材料'
+    )
+  } finally {
+    await t.stop()
+  }
+})
+
+test('快照在手但一张卡片都没认领会话时与页面同口径照推', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '成员还没解析的活' } } }
+  ]
+  // 刚重启、成员还没解析：快照里有卡片，但每张的 sessionIds 都是空的。页面此时不做
+  // 未归属过滤（`landingSummary` 的 membershipKnown），通知这一侧也不能拿空集把行掐掉。
+  const snapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', sessionIds: [] }],
+    pinnedSessionIds: []
+  }
+  const t = await startWith(sent, items, clock, () => undefined)
+  try {
+    setMembership(t, snapshot, null, clock)
+    await settle(t, items, clock)
+    assert.equal(sent.length, 1, '页面画着的行，手机也要收到通知')
+  } finally {
+    await t.stop()
+  }
+})
+
+
+test('没被任何可见工作区认领的行不推（已归档也一样）', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { values: { title: '已分组的活' } } },
+    { sessionId: 's2', running: true, updatedAt: clock.at, projections: { values: { title: '归档的散活' } } }
+  ]
+  // s2 不在任何工作区的 sessionIds 里：白名单里没有它，通知也不发（归档与否不是判据）。
+  const snapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\\\v', sessionIds: ['s1'] }],
+    pinnedSessionIds: [],
+    archivedSessionIds: ['s2']
+  }
+  const t = await startWith(sent, items, clock, () => undefined)
+  let noticeCalls = 0
+  const origNotice = t.bridge.sendNotice.bind(t.bridge)
+  t.bridge.sendNotice = async (...args) => { noticeCalls += 1; return origNotice(...args) }
+  try {
+    setMembership(t, snapshot, null, clock)
+    const tick = async () => {
+      t.bridge._sessionListCache = undefined
+      await t.bridge.pollNotifyRunning()
+    }
+    await tick()
+    for (const item of items) item.running = false
+    clock.at += 30_000
+    await tick()
+    clock.at += 91_000
+    await tick()
+    assert.equal(noticeCalls, 1, '只有已分组那一行推')
+    assert.equal(sent.length, 1)
+    assert.ok(sent[0].includes(encodeURIComponent('已分组的活')))
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify skipped (ungrouped): s2')),
+      '归档未归属行按未分组跳过'
+    )
   } finally {
     await t.stop()
   }

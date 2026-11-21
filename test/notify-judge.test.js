@@ -166,6 +166,17 @@ function notifyBridgeOptions(sent) {
   }
 }
 
+// 工作区白名单（2026-11-21-fix-pocket-notify-whitelist）：完成通知要求行被某个可见工作区
+// 认领。这一组测的是触发链本身，所以把要推的行收进一个可见工作区；工作区门自己的用例在
+// test/notify-bot-reply.test.js。
+function openWorkspace(bridge, sessionIds, now) {
+  bridge.workspaceSnapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds }],
+    pinnedSessionIds: []
+  }
+  bridge.botWorkspaceCache = { at: typeof now === 'function' ? now() : now, id: null }
+}
+
 test('bridge poll: a quiet settle fires once through the real poll path', async () => {
   const sent = []
   let clock = 1_000_000
@@ -183,6 +194,7 @@ test('bridge poll: a quiet settle fires once through the real poll path', async 
       t.bridge._sessionListCache = undefined
       await t.bridge.pollNotifyRunning()
     }
+    openWorkspace(t.bridge, ['s1'], () => clock)
     items = [{ sessionId: 's1', running: true, title: '部署', updatedAt: clock }]
     await tick()
     assert.equal(sent.length, 0, 'baseline only')
@@ -219,6 +231,7 @@ test('bridge poll: a session parked on a question never completes, and its after
       t.bridge._sessionListCache = undefined
       await t.bridge.pollNotifyRunning()
     }
+    openWorkspace(t.bridge, ['s1'], () => clock)
     items = [{ sessionId: 's1', running: true, title: '部署', updatedAt: clock }]
     await tick()
     items = [{ sessionId: 's1', running: true, title: '部署', updatedAt: clock }]
@@ -265,6 +278,7 @@ test('bridge poll: a frozen lead whose subagent still runs never notifies a fals
       t.bridge._sessionListCache = undefined
       await t.bridge.pollNotifyRunning()
     }
+    openWorkspace(t.bridge, ['lead', 'child'], () => clock)
     items = [
       { sessionId: 'lead', running: true, title: '编队', updatedAt: clock },
       { sessionId: 'child', parentSessionId: 'lead', origin: 'subagent', running: true, updatedAt: clock }
@@ -424,6 +438,7 @@ test('bridge poll: a settle on an errored row announces 出错了, not 已完成
       t.bridge._sessionListCache = undefined
       await t.bridge.pollNotifyRunning()
     }
+    openWorkspace(t.bridge, ['s1'], () => clock)
     items = [{ sessionId: 's1', running: true, title: '部署', updatedAt: clock }]
     await tick()
     items = [{ sessionId: 's1', running: false, title: '部署', updatedAt: clock - 1_000, lastError: 'boom' }]
@@ -469,6 +484,7 @@ test('bridge storm: one push per storm, silent cooldown, fresh bookkeeping after
       t.bridge._sessionListCache = undefined
       await t.bridge.pollNotifyRunning()
     }
+    openWorkspace(t.bridge, ['s1'], () => clock)
     const runningRow = () => ({ sessionId: 's1', running: true, title: '编译', updatedAt: clock, projections: { asOfSeq: 100 } })
     items = [runningRow()]
     await tick()

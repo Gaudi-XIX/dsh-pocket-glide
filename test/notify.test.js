@@ -312,6 +312,17 @@ function notifyBridgeOptions(sent, items) {
   }
 }
 
+// 工作区白名单（2026-11-21-fix-pocket-notify-whitelist）：完成通知要求行被某个可见
+// 工作区认领。这一组测的是触发链本身，所以把要推的行收进一个可见工作区；工作区门
+// 自己的用例在 test/notify-bot-reply.test.js。
+function openWorkspace(bridge, sessionIds, now) {
+  bridge.workspaceSnapshot = {
+    items: [{ workspaceId: 'w1', title: 'V', path: 'F:\\v', sessionIds }],
+    pinnedSessionIds: []
+  }
+  bridge.botWorkspaceCache = { at: typeof now === 'function' ? now() : now, id: null }
+}
+
 test('notify trigger: a running→done edge pushes exactly one completion notice', async () => {
   const sent = []
   let items = [{ sessionId: 's1', running: true, title: '写周报' }]
@@ -326,6 +337,7 @@ test('notify trigger: a running→done edge pushes exactly one completion notice
     },
   })
   try {
+    openWorkspace(t.bridge, ['s1'], Date.now())
     // The first tick is the baseline: nothing was running before it was seen.
     await t.bridge.pollNotifyRunning()
     assert.equal(sent.length, 0)
