@@ -454,7 +454,7 @@ test('an outage that outlives its cooldown re-arms on twenty stable seconds', ()
 
 test('the three disconnect tiers exist in both locales and are picked by cause', () => {
   for (const [key, zh, en] of [
-    ['streamDownTunnel', '远程链接断了，正在自动重试…', 'The remote link dropped, retrying on its own…'],
+    ['streamDownTunnel', '隧道地址连不上，正在自动重试…', 'The tunnel address is not reachable, retrying on its own…'],
     ['streamDownHost', '桌面端处理较慢，正在等它回应…', 'The desktop is slow to answer; still waiting…'],
     ['streamDownBackground', '会话被移到后台，回到前台会自动继续', 'This chat moved to the background; it resumes when you return'],
     ['streamDownFailed', '桌面端没有响应，这次没有完成，请重试', 'The desktop did not answer; this did not complete — try again.'],
@@ -884,12 +884,12 @@ test('AC-C3 the retry does not fire on another session or a hidden tab', () => {
 test('AC-C3 closing the stream disarms the watch, so it cannot repeat', () => {
   const closing = between('function closeSessionStream(', 'function applyHistory(')
   assert.ok(closing.includes('clearStreamStaleWatch();'), 'no orphan interval after a session leaves')
-  const armed = between('function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry()', js)
+  const armed = between('function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry(', js)
   assert.ok(armed.startsWith('function armStreamStaleWatch(sessionId){clearStreamStaleWatch();'), 'and re-arming replaces the old watch')
 })
 
 test('AC-C3 a backgrounded tab holds the clock instead of reporting a false drop', () => {
-  const watching = between('function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry()')
+  const watching = between('function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry(')
   assert.ok(watching.includes('if(document.hidden){lastStreamFrameAt=Date.now();return}'), 'hidden means no verdict')
 })
 

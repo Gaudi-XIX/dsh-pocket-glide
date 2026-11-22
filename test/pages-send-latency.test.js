@@ -94,7 +94,7 @@ test('a draft send materializes the session inside the rollback path', () => {
     /rpc\('session\.prompt',\{sessionId:owner/,
     'and the send addresses the session it just materialized',
   )
-  assert.match(sendBody, /throw new Error\(L\.sendFailed/, 'a create that returns nothing is a failure, not a silent return')
+  assert.match(sendBody, /throw new Error\(L\.failed/, 'a create that returns nothing is a failure, not a silent return')
 });
 
 test('the retry path clears the stale optimistic bubble even when the reader left', () => {

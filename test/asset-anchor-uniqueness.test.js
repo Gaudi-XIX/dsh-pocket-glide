@@ -27,7 +27,7 @@ const ANCHORS = [
   ["document.addEventListener('visibilitychange'", 'test/mobile-assets.test.js:221'],
   ['function armStreamRetry(sessionId)', 'test/mobile-assets.test.js:257'],
   ['function armStreamStaleWatch(sessionId)', 'test/mobile-assets.test.js:257'],
-  ['function showTranscriptRetry()', 'test/mobile-assets.test.js:291'],
+  ['function showTranscriptRetry(', 'test/mobile-assets.test.js:291'],
   ['async function rpc(', 'test/mobile-assets.test.js:305'],
   ['function isStreamDownCopy(text)', 'test/mobile-assets.test.js:305'],
   ['function rpcFailure(body,status)', 'test/mobile-assets.test.js:322'],

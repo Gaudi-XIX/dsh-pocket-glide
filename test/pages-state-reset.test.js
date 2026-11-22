@@ -511,7 +511,7 @@ test('B-8 a same-session rebuild keeps the drawn windows so the re-paint cannot 
   assert.equal(state.turnOpenState.size, 0)
   assert.equal(state.streamWatermarks.has('s1'), false)
 
-  const watchdog = between(js, 'function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry()')
+  const watchdog = between(js, 'function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry(')
   assert.ok(watchdog.includes('closeSessionStream(true);schedulePoll();armStreamRetry(sessionId)'), 'the stale watchdog rebuilds in place')
   const reopen = extractFunction(js, 'reopenSessionStream')
   assert.ok(reopen.includes('closeSessionStream(true);openSessionStream(activeSession)'), 'so does the reopen path')

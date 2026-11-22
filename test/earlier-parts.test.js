@@ -402,8 +402,10 @@ test('the feed exposes a real next-page reader and the transcript probes skip ea
   assert.ok(js.includes('function earlierMoreRowHtml('), 'the next-page row renderer ships')
   assert.ok(js.includes("closest('[data-earlier]')"), 'the tap is delegated on #messages')
   assert.ok(js.includes('void fetchEarlierPage();return'), 'the tap pulls the next page')
-  assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 3,
-    'the three transcript-emptiness probes ignore earlier rows')
+  // 2026-11-22 错误文案收敛：loadHistory 的 catch 里那块内联失败块按 C4 删掉，
+  // 空转写失败只记 lastTranscriptErr，不再自己探「有没有消息」，故探针从三处降为两处。
+  assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 2,
+    'the two remaining transcript-emptiness probes ignore earlier rows')
 })
 
 test('earlierItemHtml renders nothing for a fallback item with no text', () => {

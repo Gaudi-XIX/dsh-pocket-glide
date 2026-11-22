@@ -244,7 +244,10 @@ test('AC-A7 the watchdog judges painted content and ends on a tappable retry', (
   const watchdog = between('function armSkeletonWatchdog(sessionId,attempt=0)', 'function schedulePoll()')
   assert.ok(watchdog.includes("querySelector('.message:not(.earlier-msg)')"), 'it asks whether anything was painted')
   assert.ok(!watchdog.includes("querySelector('.loading')"), 'and no longer whether a skeleton is up')
-  assert.ok(watchdog.includes('if(attempt>=3){showTranscriptRetry();return}'), 'three tries, then a button')
+  assert.ok(watchdog.includes('if(attempt>3)return'), 'four tries then stop: the last one belongs to the transcript slot ladder')
+  assert.ok(watchdog.includes("transcriptSlotLabel('slow')") && watchdog.includes("transcriptSlotLabel('retry')"),
+    'the neutral copy and the retry block are the ladder two stages, both reached from here')
+  assert.ok(!watchdog.includes('showTranscriptRetry('), 'the watchdog must not render the retry block itself (single render point)')
   assert.ok(watchdog.includes('||sessionBlank'), 'a blank session is not retried into a false failure')
   const sandbox = buildPaintSandbox({ activeSession: 's1', sessionBlank: false })
   sandbox.showTranscriptRetry()

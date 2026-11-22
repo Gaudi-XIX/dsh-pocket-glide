@@ -121,7 +121,7 @@ function buildHistorySandbox({ rpcThrows = null, streamConnected = false } = {})
     let activeSession='s1',historyBusy=false,historyBusySession=null,streamRevision=0,streamConnected=${streamConnected}
     let agentRunning=false,pendingQuestion=null,idlePollMs=750
     let streamEvents=[],olderEvents=[],olderHasMore=false
-    let importantErrorActive=false,openPrefetch=null,subagentView=null
+    let importantErrorActive=false,openPrefetch=null,subagentView=null,lastTranscriptErr=null
     const HISTORY_POLL_IDLE_CAP_MS=${HISTORY_IDLE_CAP}
     const L=${JSON.stringify(L)}
     const $=(id)=>containers[id]
@@ -142,6 +142,9 @@ function buildHistorySandbox({ rpcThrows = null, streamConnected = false } = {})
       events,
       containers,
       get idlePollMs(){return idlePollMs},
+      // 2026-11-22 错误文案收敛：空转写的失败不再往界面上画，只记在这里等阶梯给一次重试。
+      get lastTranscriptErr(){return lastTranscriptErr},
+      setTranscript(rows){streamEvents=rows;olderEvents=[]},
     }
   `,
   );
@@ -166,22 +169,30 @@ test('R1.1 a refused subagent address writes nothing into the transcript', async
   assert.ok(!sandbox.containers.messages.innerHTML.includes('durable parent address'), 'the host sentence reaches no markup');
 });
 
-test('R1.1 the control: an ordinary failure still paints the retry row', async () => {
+test('R1.1 the control: an ordinary failure is recorded, not painted, on an empty transcript', async () => {
   // This is what makes the test above mean anything. Same sandbox, same render path, a
-  // failure that is NOT the busy family: the page must surface it and hand back a retry.
-  // If the render path were broken, BOTH tests would see zero writes and the busy
-  // assertion would pass for the wrong reason.
+  // failure that is NOT the busy family: the page must NOT swallow it (the reader gets a
+  // retry), but on an empty transcript it also must not paint onto a screen that is still
+  // empty — 2026-11-22 错误文案收敛: 「不带着错误进入下一个状态」. The retry is the
+  // transcript slot ladder, which reads lastTranscriptErr to pick its copy.
   const sandbox = buildHistorySandbox({ rpcThrows: { message: 'boom' } });
   await sandbox.loadHistory(false, false);
 
   assert.deepEqual(sandbox.events, [], 'an ordinary failure does not bounce to the list');
+  assert.equal(sandbox.containers.chatError.textContent, '', 'no red bar over an empty transcript');
+  assert.equal(sandbox.containers.messages.writes.length, 0, 'and #messages is never touched');
+  assert.equal(sandbox.lastTranscriptErr.message, 'boom', 'the failure is kept for the ladder, not dropped');
+});
+
+test('R1.1 the control, filled: a failure behind real content still speaks on the error line', async () => {
+  // The other half of the same rule: once the reader has a transcript, a failed refresh
+  // must say so on the chat error line instead of silently going stale.
+  const sandbox = buildHistorySandbox({ rpcThrows: { message: 'boom' } });
+  sandbox.setTranscript([{ id: 'm1', role: 'user', text: 'hi' }]);
+  await sandbox.loadHistory(false, false);
+
   assert.equal(sandbox.containers.chatError.textContent, 'boom', 'the real message is shown');
-  assert.equal(sandbox.containers.messages.writes.length, 1, 'and exactly one write happens');
-  const markup = sandbox.containers.messages.innerHTML;
-  assert.ok(markup.includes('class="loading-failed"'), 'the failure row is the one the page styles');
-  assert.ok(markup.includes('data-reload="1"'), 'it carries the reload affordance');
-  assert.ok(markup.includes(L.retry), 'labelled with the page own retry copy, not a test literal');
-  assert.equal(L.retry, '重试', 'and that copy is the zh one the phone renders');
+  assert.equal(sandbox.containers.messages.writes.length, 0, 'and the painted transcript is left alone');
 });
 
 // ---------------------------------------------------------- R1.2 buildRenderSandbox

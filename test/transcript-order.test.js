@@ -227,7 +227,8 @@ test('an empty box is retried on content, never on a skeleton', () => {
   // reports as blank needs no content, so it is not retried into a false failure.
   assert.ok(js.includes("if($('messages').querySelector('.message:not(.earlier-msg)')||sessionBlank)return"), 'the watchdog stops once content paints')
   assert.ok(!js.includes("if(!$('messages').querySelector('.loading'))return"), 'the skeleton is no longer the stop signal (R14-4)')
-  assert.ok(js.includes('if(attempt>=3){showTranscriptRetry();return}'), 'three silent retries end in a tappable retry')
+  assert.ok(js.includes('if(attempt>3)return'), 'four silent retries then stop: the retry face is the ladder\'s alone')
+  assert.ok(!betweenA3('function armSkeletonWatchdog(sessionId,attempt=0)', 'function schedulePoll()').includes('showTranscriptRetry('), 'the watchdog no longer renders the retry block')
   assert.ok(js.includes('armSkeletonWatchdog(id)'), 'openSession must arm it')
   assert.ok(js.includes('clearSkeletonWatchdog()'), 'leaving the session must disarm it')
   assert.ok(js.includes('if(historyBusySession===activeSession&&!force)return'), 'the watchdog needs a forced retry path')

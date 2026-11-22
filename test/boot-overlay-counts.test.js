@@ -22,6 +22,12 @@ import { botToPocketRows, renderMobilePage, renderMobileReconnectPage, renderPai
 const ROWS = botToPocketRows(true)
 const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
 
+function pageLabels() {
+  const line = SHIPPED.match(/^const L=(\{.*\});/m)
+  assert.ok(line, 'the page label table must render as one JSON line')
+  return JSON.parse(line[1])
+}
+
 function blocks() {
   return [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1])
 }
@@ -177,6 +183,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     'showError',
     'RPC_TIMEOUT_MS',
     'startListPoll',
+    'L',
     body,
   )
   // workspaces / sessionSummaries 是诱饵：真页面作用域里这两个数是 payload 全量，卡片不该读它们。
@@ -204,6 +211,9 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     () => {
       pollArms += 1
     },
+    // 判据 3（2026-11-22 错误文案收敛）：卡上那行中性文案改由页面自己的 L 表取，
+    // 替身喂的正是出货页渲染出来的同一份 L 行，不是测试自己编的字符串。
+    pageLabels(),
   )
 
   return {

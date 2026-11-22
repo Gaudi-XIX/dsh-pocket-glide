@@ -155,7 +155,9 @@ test('T1 showError/clearTransientError chatError call sites unchanged (zero JS d
   // 3 baseline sites + the banner dismiss (2026-10-07-fix-pocket-banner-dismiss-and-ttl):
   // the tap-the-right-end exit must leave through the same guard as the frame exit, so it
   // is a fourth call site by construction, not a drift.
-  assert.equal(cleared, 4, 'clearTransientError chatError call count: 3 baseline + 1 dismiss')
+  // 2026-11-22 错误文案收敛: the [data-reload] delegate now clears the red bar before it
+  // refetches, so a retry never starts on top of the error it is retrying — additive.
+  assert.equal(cleared, 5, 'clearTransientError chatError call count: 3 baseline + 1 dismiss + 1 reload delegate')
 })
 
 // ------------------------------------------------------- T2 queue-edit-box

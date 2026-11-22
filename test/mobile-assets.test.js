@@ -303,7 +303,7 @@ test('AC-PERF an aborted RPC reports its own timeout and a reconnect never doubl
 
   // The stale watch closes the stream before it schedules that retry, so the two
   // can never overlap.
-  const watch = slice(js, 'function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry()')
+  const watch = slice(js, 'function armStreamStaleWatch(sessionId)', 'function showTranscriptRetry(')
   assert.ok(
     watch.includes('closeSessionStream(true);schedulePoll();armStreamRetry(sessionId)'),
     'the stale path closes the stream, hands back to the poll, then re-arms',
