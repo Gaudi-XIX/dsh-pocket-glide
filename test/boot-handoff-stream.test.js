@@ -220,6 +220,7 @@ function pageRender() {
   ]
   const shim = [
     'const L = {}',
+    'const jr = new Set()',
     "const markdown = (s) => '<p>' + String(s == null ? '' : s) + '</p>'",
     'const noteSessionPaths = () => {}',
     'const turnRetryMax = new Map()',

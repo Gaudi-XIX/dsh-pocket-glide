@@ -43,7 +43,7 @@ function buildTranscriptSandbox() {
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
     `${body}
-     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;const jr=new Set();
      const L={turnError:'error',turnAborted:'aborted',turnBlocked:'blocked',turnMaxTokens:'max',turnInterrupted:'interrupted',retryFailed:'retried {n}'};
      return { visibleMessages }`,
   )()
@@ -270,4 +270,41 @@ test('CLOCK-5 turn/end stores the exact span the host recorded', () => {
   assert.equal(sandbox.spent('1'), 700_000, 'the finished turn keeps the host-measured total, not the poll-skewed one')
   assert.equal(sandbox.clock().turnElapsedShown, 0, 'and the live clock is released')
   assert.equal(sandbox.clock().turnElapsedHostStart, 0, 'with its anchor')
+})
+
+// G4 — a durable row that replaces an optimistic echo must not be relocated again.
+function buildRetirementSandbox() {
+  const { js } = mobilePageAssets({ locale: 'zh' })
+  const names = ['eventSeq', 'contentBlocks', 'turnKeyOf', 'stepKey', 'visibleMessages', 'orderUserBubblesByTime', 'durableUserPromptText', 'promptShape', 'messagesWithOptimistic']
+  const body = names.map((name) => extractFunction(js, name)).join('\n')
+  return new Function(
+    `
+      ${body}
+      let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+      let lastDurableMessages=[],optimisticPrompts=[],activeSession=null,jr=new Set();
+      const processBlocks=()=>[];const L={};
+      return {visibleMessages,messagesWithOptimistic,setOptimistic(v){optimisticPrompts=v},jr};
+    `
+  )()
+}
+
+test('G4 a just-retired row is not moved again by the clock pass', () => {
+  const events = [
+    userAt(1, 1_000, '第一问'),
+    answerAt(2, 5_000, 1, 1, '第一答'),
+    userAt(3, 3_000, '排队时写的'),
+  ]
+  const fresh = buildRetirementSandbox()
+  assert.deepEqual(shape(fresh.visibleMessages(events)), ['user', 'user', 'reply:第一答'], 'the untouched move contract (STEER-6) still holds')
+  const sandbox = buildRetirementSandbox()
+  sandbox.setOptimistic([{ id: 'o', text: '排队时写的', chips: [], sameTextAtSend: 0, afterSeq: 2, queued: false }])
+  const echoFrame = sandbox.messagesWithOptimistic(sandbox.visibleMessages(events.slice(0, 2)))
+  const echoIndex = echoFrame.findIndex((message) => message.optimistic)
+  assert.equal(echoIndex, 2, 'before the durable copy lands, the echo sits after the answer')
+  sandbox.messagesWithOptimistic(sandbox.visibleMessages(events))
+  assert.equal(sandbox.jr.has(3), true, 'the durable copy is now marked')
+  const settled = sandbox.messagesWithOptimistic(sandbox.visibleMessages(events))
+  assert.equal(settled.some((message) => message.optimistic), false, 'the echo is gone')
+  assert.deepEqual(shape(settled), ['user', 'reply:第一答', 'user'], 'no second relocation on the next frame')
+  assert.equal(shape(settled)[echoIndex], 'user', 'the durable row stays on the echo index')
 })

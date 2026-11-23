@@ -42,7 +42,7 @@ function buildSandbox() {
   const names = ['eventSeq', 'mergeEntries', 'contentBlocks', 'turnKeyOf', 'stepKey', 'windowEvents', 'visibleMessages', 'orderUserBubblesByTime', 'durableUserPromptText', 'promptShape', 'messagesWithOptimistic']
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
-    `let olderEvents=[],streamEvents=[],lastDurableMessages=[],optimisticPrompts=[];
+    `let olderEvents=[],streamEvents=[],lastDurableMessages=[],optimisticPrompts=[];const jr=new Set();
      const processBlocks=()=>[];
      const L={};
      ${body}

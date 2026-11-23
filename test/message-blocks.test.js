@@ -117,6 +117,7 @@ const RENDER_NAMES = [
 const PAGE_L = JSON.parse(PAGE_JS.match(/^const L=(\{.*\});/m)[1])
 const RENDER_CONST = `
   const L = ${JSON.stringify(PAGE_L)}
+  const jr = new Set()
   const IMAGE_FILE_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif']
   const TEXT_FILE_EXTS = ['txt', 'md', 'markdown', 'json', 'xml', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'css', 'html', 'htm', 'sh', 'sql', 'yml', 'yaml', 'log', 'csv', 'ini', 'toml', 'py', 'rb', 'go', 'rs', 'java', 'c', 'h', 'cpp']
   const FILE_SVG = '<svg class="file-icon"></svg>'
@@ -587,6 +588,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const ensureTranscriptFilled = noop, loadHistory = () => Promise.resolve()
     const paintInstantHistory = noop, windowEvents = () => []
     const streamSnapshotReady = Promise.resolve(true), SESSION_CACHE_FRESH_MS = 1000
+    const openPrefetch = null
     ${openSession}
     const onWorkspacesClick = (${workspacesClick})
     // 卡与按钮都是 lib/pages.js:2499 给每张卡的任务行画的形状：BOT 私聊行与工作区行共用这一条通道。

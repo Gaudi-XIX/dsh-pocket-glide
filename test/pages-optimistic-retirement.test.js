@@ -37,7 +37,7 @@ function buildSandbox() {
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const fallback = shapeAware ? '' : 'function promptShape(message){return durableUserPromptText(message)}'
   return new Function(
-    `let lastDurableMessages=[],optimisticPrompts=[];
+    `let lastDurableMessages=[],optimisticPrompts=[];const jr=new Set();
      const processBlocks=()=>[];
      const L={};
      ${body}
@@ -46,6 +46,7 @@ function buildSandbox() {
        messagesWithOptimistic,
        setOptimistic(value){optimisticPrompts=value},
        kept(){return optimisticPrompts.map(item=>item.id)},
+       jr,
      }`,
   )()
 }
@@ -134,4 +135,17 @@ test('R2 two same-shape photo echoes are both retired by the first copy — the 
   const first = sandbox.messagesWithOptimistic([...settled, images(4, 1)])
   assert.deepEqual(sandbox.kept(), [], 'the first copy takes both echoes')
   assert.equal(first.filter((message) => message.optimistic).length, 0)
+})
+
+test('G4 a retiring durable bubble keeps the index the echo occupied', () => {
+  const sandbox = buildSandbox()
+  const echo = { id: 'i', text: '看图', chips: ['1 图片'], sameTextAtSend: 0, afterSeq: 3, queued: false }
+  sandbox.setOptimistic([echo])
+  const before = sandbox.messagesWithOptimistic(settled)
+  const echoIndex = before.findIndex((message) => message.optimistic)
+  assert.equal(echoIndex, 3, 'before the durable copy lands, the echo sits after the last row')
+  const after = sandbox.messagesWithOptimistic([...settled, textAndImages(4, '看图', 1)])
+  assert.equal(after.filter((message) => message.optimistic).length, 0, 'its own durable copy retires it')
+  assert.equal(after[echoIndex]._seq, 4, 'the durable row lands on that very index')
+  assert.equal(sandbox.jr.has(4), true, 'the row is marked as just retired')
 })

@@ -353,8 +353,8 @@ test('W the sync wait row is written on the two entry paths, after the paint ver
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
-    /if\(!sessionCache\.has\(id\)&&\(!tv\|\|!tv\.filled\)&&!sessionBlank\)\{\$\('messages'\)\.innerHTML=waitRowHtml\(\);await fillTail\(id\)/,
-    'the cold-fetch branch shows the wait row before its longest wait (and not for a blank session)',
+    /if\(!sessionCache\.has\(id\)&&\(!tv\|\|!tv\.filled\)&&!sessionBlank\)fillTail\(id\);/,
+    'the cold-fetch branch fires fillTail in the background, after the paint verdict and without awaiting it',
   )
   assert.match(
     open,

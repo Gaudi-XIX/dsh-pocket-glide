@@ -184,6 +184,7 @@ function buildSandbox() {
     `let olderEvents=[],streamEvents=[],lastDurableMessages=[];
      const processBlocks=()=>[];
      const L={};
+     const jr=new Set();
      ${body}
      let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
      return {
