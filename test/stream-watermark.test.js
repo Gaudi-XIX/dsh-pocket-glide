@@ -248,7 +248,7 @@ test('AC-A7 the watchdog judges painted content and ends on a tappable retry', (
   assert.ok(watchdog.includes("transcriptSlotLabel('slow')") && watchdog.includes("transcriptSlotLabel('retry')"),
     'the neutral copy and the retry block are the ladder two stages, both reached from here')
   assert.ok(!watchdog.includes('showTranscriptRetry('), 'the watchdog must not render the retry block itself (single render point)')
-  assert.ok(watchdog.includes('||sessionBlank'), 'a blank session is not retried into a false failure')
+  assert.ok(!watchdog.includes('||sessionBlank'), 'a blank session is retried into the retry ladder instead of early-returning')
   const sandbox = buildPaintSandbox({ activeSession: 's1', sessionBlank: false })
   sandbox.showTranscriptRetry()
   assert.match(sandbox.box.innerHTML, /data-reload="1"/, 'the retry block reuses the reload affordance')

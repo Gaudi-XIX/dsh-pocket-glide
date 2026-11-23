@@ -223,9 +223,10 @@ test('an empty box is retried on content, never on a skeleton', () => {
   // skeleton with its own block, so the old anchor disarmed the retries exactly
   // when the user needed them. Rewritten from
   // `if(!$('messages').querySelector('.loading'))return`
-  // (change 2026-10-02-fix-pocket-audit-remediation); a session the desktop
-  // reports as blank needs no content, so it is not retried into a false failure.
-  assert.ok(js.includes("if($('messages').querySelector('.message:not(.earlier-msg)')||sessionBlank)return"), 'the watchdog stops once content paints')
+  // (change 2026-10-02-fix-pocket-audit-remediation). 2026-11-23: the trailing
+  // `||sessionBlank` early-return is also gone — a blank session must still
+  // reach the 20s retry block, otherwise an empty transcript has no way out.
+  assert.ok(js.includes("if($('messages').querySelector('.message:not(.earlier-msg)'))return"), 'the watchdog stops once content paints, blank or not')
   assert.ok(!js.includes("if(!$('messages').querySelector('.loading'))return"), 'the skeleton is no longer the stop signal (R14-4)')
   assert.ok(js.includes('if(attempt>3)return'), 'four silent retries then stop: the retry face is the ladder\'s alone')
   assert.ok(!betweenA3('function armSkeletonWatchdog(sessionId,attempt=0)', 'function schedulePoll()').includes('showTranscriptRetry('), 'the watchdog no longer renders the retry block')

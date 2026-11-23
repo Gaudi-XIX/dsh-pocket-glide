@@ -219,6 +219,16 @@ test('T4.2 at 20s exactly one retry block appears, with the single reload afford
   assert.equal(timers.pending(), 0, 'the ladder stops after the retry round')
 })
 
+test('T4.2b a blank session still walks the ladder to the retry block at 20s', () => {
+  const { sandbox, timers, box } = buildSlotSandbox({sessionBlank:true})
+  sandbox.armSkeletonWatchdog('s1')
+  timers.advance(19999)
+  assert.equal(box.innerHTML.includes('class="loading-failed"'), false, 'blank or not, no retry block before 20s')
+  timers.advance(1)
+  assert.ok(box.innerHTML.includes('class="loading-failed"'), 'the blank session reaches the failed-load block')
+  assert.ok(box.innerHTML.includes('data-reload="1"'), 'and the same single reload affordance is tappable')
+  assert.equal(timers.pending(), 0, 'the ladder stops after the retry round')
+})
 test('T4.3 content arriving stops the ladder before either stage fires', () => {
   const { sandbox, timers, box } = buildSlotSandbox()
   sandbox.armSkeletonWatchdog('s1')

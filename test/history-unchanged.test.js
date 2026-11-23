@@ -62,11 +62,14 @@ function makeHistoryBridge({ collector = null, hasMore = false } = {}) {
     value: { items: [{ sessionId: 's1', updatedAt: 1, projections: { asOfSeq: 42 } }] },
   })
   bridge.sessionEventCollectors = new Map()
+  // The witness owns this bucket lazily; seed it empty so "never written" is
+  // distinguishable from "not present on this prototype-only bridge".
+  bridge._historyUnchangedSeq = new Map()
   if (collector) bridge.sessionEventCollectors.set('s1', collector)
   return { bridge, notes, pageCalls }
 }
 
-const read = (bridge, extra = {}) => bridge.readSessionHistory({ sessionId: 's1', maxMessages: 30, ...extra })
+const read = (bridge, extra = {}) => bridge.readSessionHistory({ sessionId: 's1', maxMessages: 30, allowUnchanged: true, ...extra })
 
 test('first healthy poll pays one full answer and records the collector baseline', async () => {
   const collector = makeCollector({ seq: 0 })
@@ -165,6 +168,35 @@ test('an unchanged answer still carries hasMore when the page has more', async (
   assert.equal(result.value.throughSeq, 42)
 })
 
+test('without opt-in the witness is neither consulted nor advanced', async () => {
+  const collector = makeCollector({ seq: 0 })
+  const { bridge } = makeHistoryBridge({ collector })
+  await read(bridge) // establish the baseline at seq 0 through the opt-in helper
+  assert.deepEqual(bridge._historyUnchangedSeq.get('s1'), { generation: 'gen-1', seq: 0 })
+
+  const first = await read(bridge, { allowUnchanged: false })
+  const second = await read(bridge, { allowUnchanged: false })
+  assert.equal(first.value.unchanged, undefined, 'the first default-off read is full')
+  assert.ok(Array.isArray(first.value.events))
+  assert.equal(second.value.unchanged, undefined, 'the second default-off read is full too')
+  assert.ok(Array.isArray(second.value.events))
+  assert.deepEqual(bridge._historyUnchangedSeq.get('s1'), { generation: 'gen-1', seq: 0 }, 'the stored baseline is untouched')
+
+  const optedIn = await read(bridge)
+  assert.equal(optedIn.value.unchanged, true, 'the original baseline still decides unchanged after two non-opt-in reads')
+
+  const { bridge: fresh } = makeHistoryBridge({ collector: makeCollector({ seq: 0 }) })
+  await read(fresh, { allowUnchanged: false })
+  await read(fresh, { allowUnchanged: false })
+  assert.equal(fresh._historyUnchangedSeq.has('s1'), false, 'no opt-in means the Map is never written')
+})
+
+test('the unchanged gate is opt-in only', () => {
+  assert.ok(bridgeSource.includes('const unchanged = fields.allowUnchanged === true && this.historyUnchangedWitness(sessionId, beforeSeq)'),
+    'the gate must require an explicit opt-in before consulting the witness')
+  assert.ok(!bridgeSource.includes('const unchanged = this.historyUnchangedWitness(sessionId, beforeSeq)'),
+    'the old unconditional gate must be gone')
+})
 test('bridge builds the unchanged answer in-band and keeps both noteHistoryAnswer call sites', () => {
   assert.ok(bridgeSource.includes('this.noteHistoryAnswer([], true)'),
     'the unchanged branch must record an empty answer')
