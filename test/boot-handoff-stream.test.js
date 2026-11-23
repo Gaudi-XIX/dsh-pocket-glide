@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { startBridge, httpFetch } from './helpers.js'
 import { BOOT_PAYLOAD_CAP_BYTES, LanMobileBridge } from '../lib/bridge.js'
-import { countTailMessages, countVisibleMessageUnits, mobilePageAssets, renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
+import { countTailMessages, countVisibleMessageUnits, mobilePageAssets, preloadMessageCount, renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(join(HERE, '..', 'lib', 'pages.js'), 'utf8')
@@ -136,7 +136,7 @@ test('R4.3 a page that already fills the screen is never walked back', async () 
   const byId = new Map([['s-2', { sessionId: 's-2', updatedAt: 9, projections: { asOfSeq: 60 } }]])
   const tails = await bridge.collectSessionTails(['s-2'], byId, { timeoutMs: 5000 })
   assert.equal(calls, 1, 'the heavy page is already a screen; no second read')
-  assert.ok(tails['s-2'].events.length <= 40, 'the pack stays inside TAIL_MAX_RECORDS')
+  assert.equal(tails['s-2'].events.length, 60, 'an over-screen group stays whole: the turn boundary is not cut by a record ceiling')
   assert.equal(tails['s-2'].hasMore, true, 'dropped records are honestly flagged as more')
 })
 
@@ -377,5 +377,45 @@ test('R5.3 the byte cap measures the payload that ships, team included', async (
   const payload = await bridge.buildMobileBoot()
   const bytes = Buffer.byteLength(JSON.stringify(payload), 'utf8')
   assert.ok(bytes <= BOOT_PAYLOAD_CAP_BYTES, `the shipped payload (team included) stays under the cap, saw ${bytes}`)
-  assert.equal(payload.stageSummary.messages, countVisibleMessageUnits(payload.tails), 'the card still counts what actually shipped')
+  // 留白不出假数：封顶把某会话的整条 tail 删掉后，这一包就不完整了，卡上必须是
+  // 「没有数」（null），不能拿剩下那几会话的条数冒充全量。整包完整时才等于实数。
+  const dropped = Object.keys(payload.tails).length < rows.length
+  assert.equal(payload.stageSummary.messages, dropped ? null : countVisibleMessageUnits(payload.tails), 'an incomplete pack carries no number; a complete one counts what shipped')
+})
+
+test('R4.4 the boot byte cap drops whole turns, never half of one', () => {
+  const bridge = makeBridge()
+  const oneTurn = (label) => [
+    { seq: label * 10 + 1, type: 'user/message', data: { turn: label, message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'q' }] } } },
+    { seq: label * 10 + 2, type: 'turn/start', data: { turn: label } },
+    { seq: label * 10 + 3, type: 'assistant/message', data: { turn: label, message: { content: [{ type: 'text', text: 'a'.repeat(1000) }] } } },
+    { seq: label * 10 + 4, type: 'turn/end', data: { turn: label } },
+  ]
+  const events = Array.from({ length: 400 }, (_, index) => oneTurn(index + 1)).flat()
+  const payload = { tails: { s: { events, hasMore: false } } }
+  const before = Buffer.byteLength(JSON.stringify(payload), 'utf8')
+  assert.ok(before > BOOT_PAYLOAD_CAP_BYTES, 'the fixture is fat enough to trigger the cap')
+  const result = bridge.capBootPayload(payload)
+  const left = payload.tails.s.events
+  assert.ok(result.bytes <= BOOT_PAYLOAD_CAP_BYTES, 'the cap holds')
+  assert.ok(left.length > 0 && left.length % 4 === 0, 'only whole turns remain')
+  assert.equal(left[0].type, 'user/message', 'the oldest surviving turn still has its question')
+  assert.equal(payload.tails.s.hasMore, true, 'dropped turns are reported honestly')
+})
+
+test('R4.5 one whole turn over the byte cap gives up the entry, never an empty tail', () => {
+  const bridge = makeBridge()
+  const oneTurn = [
+    { seq: 1, type: 'user/message', data: { turn: 1, message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'q' }] } } },
+    { seq: 2, type: 'turn/start', data: { turn: 1 } },
+    { seq: 3, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'a'.repeat(BOOT_PAYLOAD_CAP_BYTES) }] } } },
+    { seq: 4, type: 'turn/end', data: { turn: 1 } },
+  ]
+  const payload = { tails: { s: { events: oneTurn, hasMore: false } } }
+  assert.ok(Buffer.byteLength(JSON.stringify(payload), 'utf8') > BOOT_PAYLOAD_CAP_BYTES, 'the single turn alone crosses the cap')
+
+  const result = bridge.capBootPayload(payload)
+  assert.ok(result.bytes <= BOOT_PAYLOAD_CAP_BYTES, 'the cap holds')
+  assert.equal(payload.tails.s, undefined, 'the whole tail is given up as an entry')
+  assert.equal(preloadMessageCount(payload.tails, true), null, 'an incomplete pack carries no number, not a zero')
 })
