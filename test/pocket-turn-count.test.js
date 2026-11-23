@@ -1,5 +1,6 @@
-// 过渡卡第 4 格的口径（change 2026-11-22-fix-pocket-count-口径）：按 turn 从最新往上
-// 装够 390×844 一屏；单轮超一屏整轮记 1 条；裁剪后实际下来的条数就是卡上的数字。
+// 过渡卡第 4 格的口径（change 2026-11-23-fix-pocket-preload-count-truth）：数本次预载包
+// 实际携带的用户可读消息条数（text/image/file 等气泡；过程卡与 turn-error 不计；消息条，
+// 不是屏单位）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { countVisibleMessageUnits, preloadMessageCount } from '../lib/pages.js'
@@ -34,12 +35,14 @@ test('a whole turn with many process records still counts as its painted rows', 
   assert.equal(count(rows), 2, 'process records collapse into one card row')
 })
 
-test('a turn taller than one screen counts as one unit, not a byte-trimmed half', () => {
+// change 2026-11-23-fix-pocket-preload-count-truth：数字与屏像素脱钩——数的是本次预载包
+// 实际携带的用户可读消息条数；回退到「超屏轮只计 1」的屏单位口径时以下三条全部转红。
+test('a turn taller than one screen still counts every readable bubble', () => {
   const [rows] = turn(1, 1, 'y'.repeat(20000))
-  assert.equal(count(rows), 1)
+  assert.equal(count(rows), 2, 'one user bubble + one answer bubble, screen pixels irrelevant')
 })
 
-test('the count walks back from the newest turn and stops at a full screen', () => {
+test('every turn in the pack counts, no screen cutoff from the oldest side', () => {
   let rows = []
   let seq = 1
   for (let label = 1; label <= 12; label += 1) {
@@ -47,21 +50,18 @@ test('the count walks back from the newest turn and stops at a full screen', () 
     rows = rows.concat(one)
     seq = next
   }
-  // one turn = 44px user + 44px answer = 88px; 9 turns = 792px, 10 = 880px > 844px
-  assert.equal(count(rows), 18, 'the ten oldest turns are not part of this screen')
+  assert.equal(count(rows), 24, '12 turns × (1 user + 1 answer) bubbles, all carried by the pack')
 })
 
-test('a row just under one screen per turn counts whole rows', () => {
+test('long rows per turn count whole bubbles, not screen units', () => {
   let rows = []
   let seq = 1
-  // 200 ASCII columns -> ceil(200/24)=9 lines -> 9*20+24=204px; plus 44px user = 248px.
-  // 3 turns = 744px, 4 turns = 992px > 844px.
   for (let label = 1; label <= 6; label += 1) {
     const [one, next] = turn(seq, label, 'a'.repeat(200))
     rows = rows.concat(one)
     seq = next
   }
-  assert.equal(count(rows), 6, 'three whole turns fit; the fourth is not counted')
+  assert.equal(count(rows), 12, '6 turns × (1 user + 1 answer) bubbles')
 })
 
 test('the page merge keeps two same-numbered prompts in one turn', () => {

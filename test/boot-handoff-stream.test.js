@@ -266,6 +266,25 @@ test('R4.4 the card counts drawn bubbles: a sourceless user record and one turn\
   assert.equal(html.split('<div class="message').length - 1, units, 'card number == .message bubbles the page paints')
 })
 
+// 判据 2（2026-11-23-fix-pocket-preload-count-truth）：双向切换判据——一轮超屏、多条
+// 可读气泡时，数字必须等于气泡条数；若实现回退到「超屏轮只计 1」的屏单位口径，这里转红。
+test('R4.5 the card counts every readable bubble even when one turn overflows a screen', async () => {
+  const longText = '长'.repeat(500) // 单条 1000 列折 42 行 ≈ 864px，一轮三条远超一屏（844px）
+  const events = [
+    { seq: 1, type: 'turn/start', data: { turn: 7 } },
+    { seq: 2, type: 'user/message', data: { turn: 7, message: { source: { kind: 'user' }, content: [{ type: 'text', text: '问一句' }] } } },
+    { seq: 3, type: 'assistant/message', data: { turn: 7, step: 1, message: { content: [{ type: 'text', text: longText }] } } },
+    { seq: 4, type: 'assistant/message', data: { turn: 7, step: 2, message: { content: [{ type: 'text', text: longText }] } } },
+    { seq: 5, type: 'assistant/message', data: { turn: 7, step: 3, message: { content: [{ type: 'text', text: longText }] } } },
+  ]
+  const bridge = makeBridge({ invokeHarness: async () => ({ ok: true, value: { records: events, hasMore: false } }) })
+  const byId = new Map([['s-afc', { sessionId: 's-afc', updatedAt: 7, projections: { asOfSeq: 5 } }]])
+  const tails = await bridge.collectSessionTails(['s-afc'], byId, { timeoutMs: 5000 })
+
+  // 屏单位口径下整轮 px 远超 844，只会计 1；真口径数的是包里携带的可读消息条数。
+  assert.equal(countVisibleMessageUnits(tails), 4, 'one user bubble + three answer bubbles, screen pixels irrelevant')
+})
+
 // ---------------------------------------------------------------------------
 // R5 — boot 的 team 与 bot.team 是同一份投影
 // ---------------------------------------------------------------------------
