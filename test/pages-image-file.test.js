@@ -70,6 +70,8 @@ function renderSandbox(locale) {
     `let agentRunning=false`,
     `function formatBytes(n){n=Number(n)||0;if(n<1024)return n+' B';const units=['KB','MB','GB'];let v=n/1024,i=0;while(v>=1024&&i<units.length-1){v/=1024;i++}return v.toFixed(v<10?1:0)+' '+units[i]}`,
     shippedSvgLine(js),
+    // attachmentUrl（2026-11-25 B 修）：renderBlock 的 image/file 分支改经它组 URL。
+    js.slice(js.indexOf('function attachmentUrl('), start),
     js.slice(start, end),
     js.slice(messageStart, messageEnd),
   ].join('\n')

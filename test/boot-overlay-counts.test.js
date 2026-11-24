@@ -525,8 +525,8 @@ test('R2 壳形态 messages 为 null 照样露卡：显示门五格，第四格�
     assert.equal(h.overlay.hidden, false, '壳摘要五格真值，messages 为 null 照样露卡')
     assert.notEqual(h.ovLadder, null, '阶梯启动')
     assert.equal(h.ovState[3], -1, '摘要里没有消息数，第四格不成值')
-    assert.equal(h.rows[3].cell.textContent, '准备中', '第四格显示「准备中」，不写 0、不留白')
-    assert.equal(h.rows[3].cell._final, false, '「准备中」是占位，不许定稿')
+    assert.equal(h.rows[3].cell.textContent, '', 'E1（2026-11-25）：未走到的行右侧留空，不再显示「准备中」占位')
+    assert.equal(h.rows[3].cell._final, false, '留白是占位，不许定稿')
     h.ovState[3] = 3
     advance(h, 4)
     assert.equal(h.rows[3].cell.textContent, '3 条消息', '尾巴腿真数到手，覆写「准备中」')

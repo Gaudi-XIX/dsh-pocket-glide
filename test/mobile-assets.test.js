@@ -1188,6 +1188,13 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   再瘦须动 reentryTails 重问循环等核心修复逻辑，风险大于提额。
 //   按台账公式 max(zh,en) + 8 192 = 314 537，向上取整到千位 ⇒ 315 000
 //   （余量 8 655 / 8 746，均 ≥ 8 000 硬底）。提额回执见 handoff/ship-log.md。
+// 2026-11-24 图片附件 ref 补全 + 会话头标题 + openSession 去自动首拉（2026-11-23-fix-pocket-three-device-defects）收口实测：
+//   实测 zh 306 450（css 50 808 + js 255 642）/ en 306 359（css 50 808 + js 255 551）。
+//   较上一档 zh/en 各 +105 B；余量 8 550 / 8 641，均 ≥ 8 000 硬底。
+//   按台账公式 max(zh,en) + 8 192 = 314 642 ≤ 315 000 ⇒ **本批不提额**，315 000 保持不动。
+//   中途一档曾到 zh 306 726（A 修码写入 earlier-feed 归属断言与注释时），删掉被 A 收编的
+//   earlierPlainRow 死代码后回落；source 注释在 mobilePageAssets() 里被 stripAssetComments
+//   剥掉，故文件 size 变化不等于出货字节变化——上面两组读数即出货实测值。
 const ASSET_BUDGET_BYTES = 315_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。

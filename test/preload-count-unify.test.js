@@ -286,9 +286,9 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
 const STEP_MS = 200
 const advance = (h, beats = 4) => { for (let k = 0; k < beats; k += 1) h.tick(STEP_MS) }
 
-test('T6.2b 壳形态 messages 为 null 照样出卡：显示门五格，第四格「准备中」等尾巴腿', () => {
+test('T6.2b 壳形态 messages 为 null 照样出卡：显示门五格，第四格留空等尾巴腿', () => {
   // 2026-11-24 壳重进回归修复，与 boot-overlay-counts R2 同口径：壳摘要五格真值即露卡，
-  // messages 允许 null；第四格显示「准备中」占位（不定稿），真数由尾巴腿回填。
+  // messages 允许 null；E1（2026-11-25）起第四格右侧留空（不写「准备中」），真数由尾巴腿回填。
   const h = harness({
     bootState: 'shell',
     bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: null, bots: 2, botSessions: 3, rooms: 1 } }
@@ -297,8 +297,8 @@ test('T6.2b 壳形态 messages 为 null 照样出卡：显示门五格，第四�
     assert.equal(h.overlay.hidden, false, '壳摘要五格真值 ⇒ 卡照样露')
     assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
     assert.equal(h.ovState[3], -1, '摘要里没有消息数，第 3 槽不成值')
-    assert.equal(h.rows[3].cell.textContent, '准备中', '第四格显示「准备中」，不写 0、不留白')
-    assert.equal(h.rows[3].cell._final, false, '「准备中」是占位，不许定稿')
+    assert.equal(h.rows[3].cell.textContent, '', 'E1：第四格右侧留空，不出「准备中」占位')
+    assert.equal(h.rows[3].cell._final, false, '留白是占位，不许定稿')
     h.ovState[3] = 5
     advance(h)
     assert.equal(h.rows[3].cell.textContent, '5 条消息', '尾巴腿真数到手覆写占位')

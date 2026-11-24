@@ -46,6 +46,8 @@ function renderSandbox(locale) {
     `let agentRunning=false`,
     `function formatBytes(n){n=Number(n)||0;if(n<1024)return n+' B';const units=['KB','MB','GB'];let v=n/1024,i=0;while(v>=1024&&i<units.length-1){v/=1024;i++}return v.toFixed(v<10?1:0)+' '+units[i]}`,
     shippedSvgLine(js),
+    // attachmentUrl（2026-11-25 B 修）：renderBlock 的 image/file 分支改经它组 URL。
+    js.slice(js.indexOf('function attachmentUrl('), js.indexOf('function renderBlock(')),
     js.slice(start, end),
     js.slice(messageStart, messageEnd),
   ].join('\n')
@@ -58,7 +60,7 @@ function renderSandbox(locale) {
 const DEAD = { kind: 'image', attachment: { name: 'shot.png' }, offloaded: true }
 const ORPHAN = { kind: 'image', attachment: {} }
 const LIVE = { kind: 'image', attachment: { attachmentId: 'a-1', name: 'shot.png' } }
-const FILE_LIVE = { kind: 'file', attachment: { attachmentId: 'f-1', name: 'report.pdf', bytes: 2048 } }
+const FILE_LIVE = { kind: 'file', attachment: { attachmentId: 'f-1', name: 'report.pdf', bytes: 2048, mediaType: 'application/pdf' } }
 const FILE_GONE = { kind: 'file', attachment: { name: 'old.zip' } }
 
 test('M19 a dropped image renders a named chip instead of nothing', () => {
@@ -108,7 +110,7 @@ test('M19 the empty-string branch is gone from the source', () => {
 test('a live file renders a download card pointing at the attachment route', () => {
   const html = renderSandbox('zh').renderBlock(FILE_LIVE, false)
   assert.ok(html.startsWith('<a class="attach-file attach-file-open"'), 'the card is a link')
-  assert.ok(html.includes('href="/api/session-attachment?sessionId=s1&attachmentId=f-1"'), 'points at the attachment route')
+  assert.ok(html.includes('href="/api/session-attachment?sessionId=s1&attachmentId=f-1&mediaType=application%2Fpdf&bytes=2048&name=report.pdf"'), 'points at the attachment route with the full reference')
   assert.ok(html.includes('download'), 'the link asks the browser to save the file')
   assert.ok(html.includes('report.pdf'), 'the real name is shown')
   assert.ok(html.includes('2.0 KB'), 'the size is shown')

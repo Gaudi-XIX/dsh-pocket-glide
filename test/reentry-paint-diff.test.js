@@ -407,7 +407,10 @@ test('R2 probe: an earlier page landing inside the window does not force a cover
   paint.paintMessages(box, SNAPSHOT, { sticky: false, sideEffects: true })
   const first = rows(box).slice()
   assert.equal(box.htmlSets, 1, 'the snapshot frame is the one covering assignment')
-  assert.equal(box.querySelectorAll(':scope > .earlier-feed').length, 0, 'no earlier feed before the page lands')
+  // C（2026-11-25）：feed 宿主从打开那一刻就在（带点击入口），页没到之前没有较早行。
+  const earlyHost = box.querySelectorAll(':scope > .earlier-feed')[0]
+  assert.ok(earlyHost, 'the feed host (with the click entry) exists from the open frame')
+  assert.equal(earlyHost.querySelectorAll('.earlier-msg').length, 0, 'no earlier rows before the page lands')
 
   // The earlier page lands exactly as fetchEarlierPage's finally does it: the host is
   // created at the head and filled, nothing about the row list changes.

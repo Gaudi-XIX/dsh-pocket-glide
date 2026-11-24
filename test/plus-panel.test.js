@@ -177,7 +177,7 @@ test('GET /api/session-attachment decodes Host base64 bytes with the Host media 
     harnessOptions: {
       respond: (pathname, args) => {
         if (pathname === '/api/session/attachment') {
-          assert.deepEqual(args, { request: { sessionId: 's1', attachmentId: 'a1' } })
+          assert.deepEqual(args, { request: { sessionId: 's1', attachment: { attachmentId: 'a1', mediaType: 'image/png', bytes: 8, width: 3, height: 2 } } })
           return {
             ok: true,
             value: { attachment: { attachmentId: 'a1', mediaType: 'image/png' }, data: raw.toString('base64') },
@@ -190,7 +190,7 @@ test('GET /api/session-attachment decodes Host base64 bytes with the Host media 
   try {
     const cookie = await t.pairMobile()
     const res = await httpFetch(
-      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a1`,
+      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a1&mediaType=image/png&bytes=8&width=3&height=2`,
       { headers: { cookie } }
     )
     assert.equal(res.status, 200)
@@ -209,34 +209,28 @@ test('GET /api/session-attachment decodes Host base64 bytes with the Host media 
   }
 })
 
-test('GET /api/session-attachment downloads a non-image file with its real name', async () => {
-  const raw = Buffer.from('fake pdf bytes')
+test('GET /api/session-attachment refuses a non-image reference before reaching the Host', async () => {
+  // 宿主 session/attachment 的 strict schema 只收 image/png|jpeg|webp|gif（typert.host.js
+  // ImageAttachmentRef）——非图片引用在这里就被拒，不发给宿主（B 判据 2026-11-25）。
+  let hostCalled = false
   const t = await startBridge({
     harness: 'fake',
     harnessOptions: {
-      respond: (pathname) =>
-        pathname === '/api/session/attachment'
-          ? {
-              ok: true,
-              value: { attachment: { attachmentId: 'f1', mediaType: 'application/pdf', name: 'report.pdf' }, data: raw.toString('base64') },
-            }
-          : undefined,
+      respond: (pathname) => {
+        if (pathname === '/api/session/attachment') hostCalled = true
+        return undefined
+      },
     },
   })
   try {
     const cookie = await t.pairMobile()
     const res = await httpFetch(
-      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=f1`,
+      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=f1&mediaType=application/pdf&bytes=14&width=3&height=2`,
       { headers: { cookie } }
     )
-    assert.equal(res.status, 200)
-    assert.equal(res.headers.get('content-type'), 'application/octet-stream')
-    assert.equal(
-      res.headers.get('content-disposition'),
-      'attachment; filename="report.pdf"'
-    )
-    const bytes = await readBinary(res)
-    assert.deepEqual(bytes, raw)
+    assert.equal(res.status, 400)
+    assert.equal(await res.text(), 'Attachment reference is incomplete.')
+    assert.equal(hostCalled, false, 'the Host must not be asked for a reference it can never answer')
   } finally {
     await t.stop()
   }
@@ -246,8 +240,8 @@ test('session-attachment filename falls back and is stripped of header-breaking 
   const cases = [
     { name: undefined, expected: 'attachment' },
     { name: '', expected: 'attachment' },
-    { name: 'my"file.pdf', expected: 'myfile.pdf' },
-    { name: 'line\nbreak.pdf', expected: 'linebreak.pdf' },
+    { name: 'my"file.png', expected: 'myfile.png' },
+    { name: 'line\nbreak.png', expected: 'linebreak.png' },
   ]
   for (const { name, expected } of cases) {
     const t = await startBridge({
@@ -257,7 +251,9 @@ test('session-attachment filename falls back and is stripped of header-breaking 
           pathname === '/api/session/attachment'
             ? {
                 ok: true,
-                value: { attachment: { attachmentId: 'f1', mediaType: 'application/pdf', name }, data: Buffer.from('x').toString('base64') },
+                // 宿主行里的类型决定 disposition：svg 走下载（inline 白名单外），
+                // 才会走到 filename 头。请求侧仍是桥校验放行的 image/png。
+                value: { attachment: { attachmentId: 'f1', mediaType: 'image/svg+xml', name }, data: Buffer.from('x').toString('base64') },
               }
             : undefined,
       },
@@ -265,7 +261,7 @@ test('session-attachment filename falls back and is stripped of header-breaking 
     try {
       const cookie = await pairMobileUnchecked(t)
       const res = await httpFetch(
-        `${t.base}/api/session-attachment?sessionId=s1&attachmentId=f1`,
+        `${t.base}/api/session-attachment?sessionId=s1&attachmentId=f1&mediaType=image/png&bytes=1&width=1&height=1`,
         { headers: { cookie } }
       )
       assert.equal(res.status, 200)
@@ -289,7 +285,7 @@ test('missing attachment is answered with 404', async () => {
   try {
     const cookie = await pairMobileUnchecked(t)
     const res = await httpFetch(
-      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=gone`,
+      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=gone&mediaType=image/png&bytes=1&width=1&height=1`,
       { headers: { cookie } }
     )
     assert.equal(res.status, 404)
@@ -314,7 +310,7 @@ test('Host not-found-class attachment codes (session/*) are answered with 404', 
     try {
       const cookie = await pairMobileUnchecked(t)
       const res = await httpFetch(
-        `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a`,
+        `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a&mediaType=image/png&bytes=1&width=1&height=1`,
         { headers: { cookie } }
       )
       assert.equal(res.status, 404, `code ${code} must map to 404`)
@@ -338,7 +334,7 @@ test('Host service-class attachment codes are answered with 502', async () => {
   try {
     const cookie = await pairMobileUnchecked(t)
     const res = await httpFetch(
-      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a`,
+      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a&mediaType=image/png&bytes=1&width=1&height=1`,
       { headers: { cookie } }
     )
     assert.equal(res.status, 502)
@@ -358,7 +354,7 @@ test('transport-level attachment failure (no Host envelope) is answered with 502
   try {
     const cookie = await pairMobileUnchecked(t)
     const res = await httpFetch(
-      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a`,
+      `${t.base}/api/session-attachment?sessionId=s1&attachmentId=a&mediaType=image/png&bytes=1&width=1&height=1`,
       { headers: { cookie } }
     )
     assert.equal(res.status, 502)

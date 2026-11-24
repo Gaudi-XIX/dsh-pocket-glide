@@ -281,7 +281,8 @@ test('an attachment whose record claims text/html is handed back as a download',
   })
   try {
     const cookie = await t.pairMobile()
-    const res = await httpFetch(`${t.base}/api/session-attachment?sessionId=s1&attachmentId=a1`, {
+    // 请求侧须是宿主收的图片 full-ref；宿主行回称 text/html → 桥侧仍以 octet-stream 下载交付。
+    const res = await httpFetch(`${t.base}/api/session-attachment?sessionId=s1&attachmentId=a1&mediaType=image/png&bytes=1&width=1&height=1`, {
       headers: { cookie },
     })
     assert.equal(res.status, 200)

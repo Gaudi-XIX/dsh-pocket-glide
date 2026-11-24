@@ -101,7 +101,7 @@ function sliceArrow(source, marker) {
 // 渲染沙箱：从出货 js 切出「事件流 → 行 → HTML」这一整条渲染真函数
 // ---------------------------------------------------------------------------
 const RENDER_NAMES = [
-  'esc', 'renderBlock', 'renderMessage', 'renderMessageTail', 'visibleMessages',
+  'esc', 'attachmentUrl', 'renderBlock', 'renderMessage', 'renderMessageTail', 'visibleMessages',
   'contentBlocks', 'turnKeyOf', 'eventSeq', 'stepKey', 'formatMessageClock',
   'formatTokens', 'formatElapsed', 'toolActivityCategory', 'processLineHtml',
   'processLineText', 'clusterToolBlocks',
