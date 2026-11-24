@@ -1180,7 +1180,15 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   按台账公式 max(zh,en) + 8 192 = 313 646，向上取整到千位 ⇒ 314 000（余量 8 546 / 8 637，均 ≥ 8 000 硬底）。
 //   提额回执见 handoff/apply-implementer-1.md（旧值 → 实测值 → 新值 → 公式）。
 //   **下一批改动前必须先瘦身，不许再直接抬这一行。**
-const ASSET_BUDGET_BYTES = 314_000
+// 2026-11-24 壳重进回归修复批（fix-pocket-shell-reentry-overlay）收口实测：
+//   实测 zh 306 345（css 50 584 + js 255 761）/ en 306 254（css 50 584 + js 255 670）。
+//   本批补回壳重进同步过渡页：显示门 shell 放宽五格、reentryTails 消费 complete/messages
+//   且 incomplete 整批重问、gate 即时应答（data-reentryPending + toast）、gate.reentryWaiting
+//   结算标记——先做无损瘦身（gate 标记压成 0/1、showSessionList 清理去冗余判约 −70 B），
+//   再瘦须动 reentryTails 重问循环等核心修复逻辑，风险大于提额。
+//   按台账公式 max(zh,en) + 8 192 = 314 537，向上取整到千位 ⇒ 315 000
+//   （余量 8 655 / 8 746，均 ≥ 8 000 硬底）。提额回执见 handoff/ship-log.md。
+const ASSET_BUDGET_BYTES = 315_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 const ASSET_MIN_HEADROOM_BYTES = 8_000

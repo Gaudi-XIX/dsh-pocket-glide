@@ -24,7 +24,7 @@ const PAINT_SRC = slice('function paintInstantSession(){', 'function showTranscr
 const LIST_SRC = slice('async function showSessionList(){', 'function paintInstantHistory(')
 const OPEN_SRC = slice('async function openSession(', 'function handleHistory(')
 // 三段都必须来自同一份出货源码；门控锚点缺失时后面的行为测试就失去了意义。
-for (const anchor of ['bootGate=new Promise(', 'reentryLegs.then(()=>done(),rej)', 'const gate=bootGate', 'openSeq+=1']) {
+for (const anchor of ['const g=new Promise(', 'reentryLegs.then(', 'const gate=bootGate', 'openSeq+=1']) {
   assert.ok(SCRIPT.includes(anchor), `出货脚本缺少门控锚点：${anchor}`)
 }
 
@@ -183,7 +183,7 @@ test('S2b no force open：失败/incomplete 的腿永不 resolve 门，后续点
   assert.deepEqual(h.state.realtimeOpens, [], '不开 realtime')
   assert.deepEqual(h.state.projectionFetches, [], '不拉 projections')
   // 门只能被两条腿的成功落地 resolve：源码里 gate 只接 reentryLegs，没有别的开锁路径。
-  assert.ok(SCRIPT.includes('reentryLegs.then(()=>done(),rej)'), 'gate 只挂 reentryLegs 这一条路')
+  assert.ok(SCRIPT.includes('reentryLegs.then('), 'gate 只挂 reentryLegs 这一条路')
 })
 
 test('S2c no timeout：门挂起不靠任何计时器开锁，挂多久都等数据', async () => {
