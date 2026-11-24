@@ -6,10 +6,10 @@
 // （那门要等三趟读齐，正是旧的串行点）。
 //
 // 这里钉三件行为：
-//   ① id 集与 bgTails 同一份 bootPreloadIds（置顶 + 24h + 三区，上限 TAIL_COVER_MAX），
+//   ① id 集与 bgTails 同一份 bootPreloadIds（置顶 + 24h + 三区，上限 TAIL_COVER_MAX=10），
 //      入参全部取 boot 载荷，不另造一套；
 //   ② 按 TAIL_BATCH_MAX 切批并发发射（桥侧 collectSessionTails 的 10000ms 超时按整批算，
-//      30 个 id 一次发会被判截断）；
+//      超过批上限的 id 一次发会被判截断）；
 //   ③ 第四格只在全部批 complete===true 时写真数，任一批残缺/reject 就留白（-1），
 //      空集交真值 0（vacuous complete）。
 //
@@ -114,7 +114,7 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
     },
     {},
     10,
-    30,
+    10,
     ovState,
     { refresh: () => {} },
     0,
@@ -165,7 +165,7 @@ test('B2 id 集取 boot 载荷、走同一份 bootPreloadIds：行集/置顶/隐
   assert.deepEqual(input.rows, payload.sess.items, '行集＝boot 的 sess.items')
   assert.deepEqual(input.pinnedIds, ['p1'], '置顶来自 boot.ws')
   assert.deepEqual(input.hiddenIds, ['h1'], '隐藏来自 boot.ws')
-  assert.equal(input.cap, 30, '上限与 TAIL_COVER_MAX 同一口径')
+  assert.equal(input.cap, 10, '上限与 TAIL_COVER_MAX 同一口径（页桥同源 10）')
   assert.deepEqual(input.zones.main, ['bot-a'], 'BOT 三区从 boot.team 现算')
   assert.ok(input.zones.other && input.zones.room, '三区键齐全（空也要在）')
 })
@@ -237,7 +237,7 @@ test('B7 第四格一个字都不写，也不越权推阶梯：成功与失败�
       () => [],
       {},
       10,
-      30,
+      10,
       okState,
       { refresh: noLadderCall, settleLast: noLadderCall, halt: noLadderCall },
       0,

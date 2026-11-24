@@ -24,6 +24,7 @@ import assert from 'node:assert/strict'
 import { LanMobileBridge } from '../lib/bridge.js'
 import {
   bootPreloadIds,
+  BOOT_PRELOAD_CAP,
   renderMobileReconnectPage,
   renderPairingPinPage,
   unclaimedSessionIds,
@@ -31,9 +32,6 @@ import {
 
 const DAY = 24 * 60 * 60 * 1000
 const row = (sessionId, updatedAt) => ({ sessionId, updatedAt, blank: false })
-// 镜像 lib/bridge.js 的 TAILS_MAX_SESSIONS：它只是 `session.tails` RPC 的每批上限，
-// 冷启动的尾巴集合与消息格自 2026-11-22 起不再用它截断。
-const TAILS_MAX_SESSIONS = 30
 
 // 2026-11-22（M1 改口径）：buildMobileBoot 只有一条会话集合，别再按两条读。
 //   · 尾巴集合 bootTailIds＝bootPreloadIds(cap 10 + 置顶全收)：既管首屏画多少条尾巴，
@@ -245,7 +243,7 @@ test('单测 2：三区按 窗内主 Bot → 窗内群 → 其他按 updatedAt �
   assert.equal(ids.includes('room-out'), false, '群同理')
 })
 
-test('单测 2：三区合计遇 cap 截断，主 Bot 超额时截到 cap', () => {
+test('单测 2：主 BOT 不占 cap，room+other 合计受 cap 约束，24h 与既有过滤保留', () => {
   const now = 5_000 * DAY
   const rows = []
   const main = []
@@ -253,20 +251,55 @@ test('单测 2：三区合计遇 cap 截断，主 Bot 超额时截到 cap', () =
     rows.push(row(`m${i}`, now - (i + 1) * 1000))
     main.push(`m${i}`)
   }
+  rows.push(row('main-old', now - 3 * DAY))
   rows.push(row('room-1', now - 100))
+  rows.push(row('room-2', now - 200))
+  rows.push(row('hidden-main', now - 300))
+  rows.push({ ...row('sub-main', now - 400), origin: 'subagent' })
+  rows.push(row('loose-main', now - 500))
   const ids = bootPreloadIds({
     rows,
     pinnedIds: [],
-    zones: { main, room: ['room-1'], other: [] },
+    zones: {
+      main: [...main, 'main-old', 'hidden-main', 'sub-main'],
+      room: ['room-1', 'room-2'],
+      other: [],
+    },
+    ungroupedIds: ['loose-main'],
+    hiddenIds: ['hidden-main'],
+    now,
+    cap: 10,
+  })
+  for (let i = 0; i < 12; i += 1) {
+    assert.ok(ids.includes(`m${i}`), `窗内主 BOT m${i} 全进：main 不占 cap`)
+  }
+  assert.ok(ids.includes('room-1') && ids.includes('room-2'),
+    '12 个 main 之后 room 仍进：zoneCount 只数 room+other')
+  assert.equal(ids.length, 14, '12 main + 2 room，不受 cap=10 截断')
+  assert.equal(ids.includes('main-old'), false, '主 BOT 也守 24h 窗：窗外就是窗外')
+  assert.equal(ids.includes('hidden-main'), false, '隐藏行的 main 仍排除')
+  assert.equal(ids.includes('sub-main'), false, '子代理行的 main 仍排除')
+  assert.equal(ids.includes('loose-main'), false, '未归属行的 main 仍排除')
+
+  // cap 仍约束 room+other：另造一组 12 个 room，连同 1 个 main 只放进 10 个 room。
+  const cappedRows = [row('m0', now - 1000)]
+  const roomIds = []
+  for (let i = 0; i < 12; i += 1) {
+    cappedRows.push(row(`r${i}`, now - (i + 2) * 1000))
+    roomIds.push(`r${i}`)
+  }
+  const capped = bootPreloadIds({
+    rows: cappedRows,
+    pinnedIds: [],
+    zones: { main: ['m0'], room: roomIds, other: [] },
     ungroupedIds: [],
     hiddenIds: [],
     now,
     cap: 10,
   })
-  assert.equal(ids.length, 10, '三区合计的上限是 cap，不是每区各给 cap')
-  assert.deepEqual(ids, ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9'],
-    '主 Bot 先吃满名额，群排在它后面因此一个都进不来——次序就是优先级')
-  assert.equal(ids.includes('room-1'), false, '满额后按次序截断，不是按区分摊')
+  assert.equal(capped.length, 11, 'main 不占名额，room+other 合计仍被 cap=10 截断')
+  assert.deepEqual(capped, ['m0', ...roomIds.slice(0, 10)],
+    '主 BOT 先入但不计数，room 按原次序取满 10 个')
 })
 
 test('单测 2：三区段不吃置顶——窗外未置顶的照样进不来，置顶行只由工作区段收一次', () => {
@@ -400,14 +433,15 @@ function barrierSource() {
   return html.slice(at, end + BARRIER_END.length)
 }
 
-/** 页侧补取上限取自出货页真身，不凭空喂魔数；并钉死与桥侧 TAILS_MAX_SESSIONS 同口径
- *  （M1/R3）。2026-11-22 起这条腿只管 landing 已渲染行的补齐，与冷启动消息格无关。 */
+/** 页侧补取上限取自出货页真身，不凭空喂魔数；并钉死与桥侧同源的预载名额
+ *  （BOOT_PRELOAD_CAP=10）。2026-11-22 起这条腿只管 landing 已渲染行的补齐，
+ *  与冷启动消息格无关；名额之外由 requestVisibleTails / jt 落地后补齐。 */
 function pageCoverMax() {
   const html = renderMobileReconnectPage({ locale: 'zh' })
   const match = /const TAIL_COVER_MAX=(\d+);/.exec(html)
   assert.ok(match, '出货页里必须声明 TAIL_COVER_MAX')
-  assert.equal(Number(match[1]), TAILS_MAX_SESSIONS,
-    '页侧补取上限必须与桥侧 TAILS_MAX_SESSIONS 同口径：两条腿都受同一个 RPC 批上限约束')
+  assert.equal(Number(match[1]), BOOT_PRELOAD_CAP,
+    '页侧补取上限必须与桥侧预载名额同口径：两侧读同一个 BOOT_PRELOAD_CAP')
   return Number(match[1])
 }
 
