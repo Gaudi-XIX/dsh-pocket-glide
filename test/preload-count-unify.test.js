@@ -207,7 +207,7 @@ function fakeRows() {
   })
 }
 
-function harness({ bootPayload, keepFallback = false }) {
+function harness({ bootPayload, keepFallback = false, bootState = null }) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -240,10 +240,15 @@ function harness({ bootPayload, keepFallback = false }) {
     querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : [])
   }
   // 无摘要趟的同步收卡在 firstFrameScript（changeRoot/tests/ 专项）；本 harness 只跑
-  // 主脚本卡段，按同一道六键门收敛「主脚本开跑那一刻」的出生态（同 boot-overlay-counts）。
+  // 主脚本卡段，按同一道显示门收敛「主脚本开跑那一刻」的出生态（同 boot-overlay-counts）。
+  // 2026-11-24 壳重进回归修复：显示门放宽为五格（messages 允许 null），bootState='shell'
+  // 时镜像壳形状，否则保持原六键。
   const summary = bootPayload && bootPayload.stageSummary
-  const gateOpen = !!summary && summary.ready === true &&
-    ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms', 'messages'].every((k) => typeof summary[k] === 'number')
+  const fiveKeys = ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms'].every((k) => typeof summary?.[k] === 'number')
+  const gateOpen = !!summary && summary.ready === true && fiveKeys &&
+    (bootState === 'shell'
+      ? summary.messages === null || typeof summary.messages === 'number'
+      : typeof summary.messages === 'number')
   if (!gateOpen) overlay.hidden = true
   const store = new Map()
   const sessionStorage = {
@@ -265,7 +270,7 @@ function harness({ bootPayload, keepFallback = false }) {
   )
   const api = make(
     $, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub,
-    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), {},
+    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), bootState ? { __POCKET_BOOT_STATE__: bootState } : {},
     () => bootPayload, null, () => new Promise(() => {}),
     (id, error) => {
       const box = documentStub.getElementById(id)
@@ -281,24 +286,28 @@ function harness({ bootPayload, keepFallback = false }) {
 const STEP_MS = 200
 const advance = (h, beats = 4) => { for (let k = 0; k < beats; k += 1) h.tick(STEP_MS) }
 
-test('T6.2b messages 为 null 时不出卡：阶梯根本不启动，第四格与末行都不写', () => {
+test('T6.2b 壳形态 messages 为 null 照样出卡：显示门五格，第四格「准备中」等尾巴腿', () => {
+  // 2026-11-24 壳重进回归修复，与 boot-overlay-counts R2 同口径：壳摘要五格真值即露卡，
+  // messages 允许 null；第四格显示「准备中」占位（不定稿），真数由尾巴腿回填。
   const h = harness({
+    bootState: 'shell',
     bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: null, bots: 2, botSessions: 3, rooms: 1 } }
   })
   try {
-    assert.equal(h.overlay.hidden, true, '六格缺一格（messages）⇒ 卡不露')
-    assert.equal(h.ovLadder, null, 'ovLadder 为 null，阶梯不启动')
+    assert.equal(h.overlay.hidden, false, '壳摘要五格真值 ⇒ 卡照样露')
+    assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
+    assert.equal(h.ovState[3], -1, '摘要里没有消息数，第 3 槽不成值')
+    assert.equal(h.rows[3].cell.textContent, '准备中', '第四格显示「准备中」，不写 0、不留白')
+    assert.equal(h.rows[3].cell._final, false, '「准备中」是占位，不许定稿')
+    h.ovState[3] = 5
     advance(h)
-    for (const slot of h.rows) assert.equal(slot.cell._final, false, '一行都没被定稿')
-    assert.equal(h.rows[3].cell.textContent, '', '第四格留白')
-    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '末行不写')
-    assert.equal(h.ovState[3], -1, '没写数就不该有第 3 槽读数')
+    assert.equal(h.rows[3].cell.textContent, '5 条消息', '尾巴腿真数到手覆写占位')
   } finally {
     h.stop()
   }
 })
 
-test('T6.2b messages 为 number 时出卡：第四行按同一口径写下发的数', () => {
+test('T6.2b non-shell 文档 messages 为 number 时出卡：第四行按同一口径写下发的数', () => {
   const h = harness({
     bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 } }
   })

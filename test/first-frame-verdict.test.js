@@ -226,3 +226,22 @@ test('AC-P7 the verdict stays silent while the boot card holds the page', async 
   assert.equal(run.box.hidden, true, 'no verdict lands while the card is up')
   assert.match(run.beacons[0].body, /verdict=card/)
 })
+
+// 2026-11-24 壳重进回归修复：壳文档的摘要 messages 恒 null（壳没有尾巴包），显示门
+// 放宽为五格后过渡卡在首帧照样露出来——裁决条保持 verdict=card，不落失败面。
+test('AC-P8 a shell reentry with a null-messages summary still shows the boot card (shell card)', async () => {
+  const payload = {
+    ws: { items: [] }, sess: { items: [] },
+    stageSummary: { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1, messages: null }
+  }
+  const html = renderMobilePage({
+    locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'shell',
+    assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
+  })
+  const run = runVerdict(html, { shape: 'shell', rows: 0, payload, card: true })
+  run.limitTimer.fn()
+  assert.equal(run.box.hidden, true, '过渡卡在场上，裁决不落失败面')
+  const body = run.beacons[0].body
+  assert.match(body, /mode=shell/)
+  assert.match(body, /verdict=card/)
+})

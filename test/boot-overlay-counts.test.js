@@ -91,7 +91,7 @@ function fakeRows() {
 // bots+rooms=botSessions 一并钉进夹具：第 0 行只读 botSessions 单键，卡片不自己加。
 const SUMMARY = { ready: true, workspaces: 4, sessions: 4, messages: 3, bots: 2, botSessions: 3, rooms: 1 }
 
-function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY }, keepFallback = false, pre = '', wrap = null } = {}) {
+function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY }, keepFallback = false, pre = '', wrap = null, bootState = null } = {}) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -124,11 +124,16 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : []),
   }
   // 无摘要那一趟的收卡是 firstFrameScript 同层同步门（专项在 changeRoot/tests/）。
-  // 本 harness 只跑主脚本卡段，故按同一道六键门把出生态收敛成「主脚本开跑那一刻的
+  // 本 harness 只跑主脚本卡段，故按同一道显示门把出生态收敛成「主脚本开跑那一刻的
   // 样子」：门过=可见（出生即卡），门不过=已被同步收掉。判据 R15-2.2 乙断言不变。
+  // 2026-11-24 壳重进回归修复：显示门放宽为五格（messages 允许 null），与出货页
+  // ovSummary 同一判定——bootState='shell' 时镜像壳形状，否则保持原六键。
   const summary = bootPayload && bootPayload.stageSummary
-  const gateOpen = !!summary && summary.ready === true &&
-    ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms', 'messages'].every((k) => typeof summary[k] === 'number')
+  const fiveKeys = !!summary && ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms'].every((k) => typeof summary[k] === 'number')
+  const gateOpen = !!summary && summary.ready === true && fiveKeys &&
+    (bootState === 'shell'
+      ? summary.messages === null || typeof summary.messages === 'number'
+      : typeof summary.messages === 'number')
   if (!gateOpen) overlay.hidden = true
   const store = new Map()
   const sessionStorage = {
@@ -195,7 +200,7 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     documentStub,
     new Array(payloadWs).fill({}),
     new Array(payloadRows).fill({ botName: 'x' }),
-    {},
+    bootState ? { __POCKET_BOOT_STATE__: bootState } : {},
     () => bootPayload,
     null,
     requestVisibleTailsStub,
@@ -471,9 +476,9 @@ test('M7 没有人为等待上限：列表请求 15 秒还没回，卡既不 hal
 // 重进那趟的露卡门与收卡门
 //
 // 壳形态（关闭后外面点链接进来）没有尾巴包 ⇒ `stageSummary.messages` 为 null
-// （lib/bridge.js 的 `if (!withTails) fitShellBudget` 分支无条件覆盖）。六键同门
-// 要求 `typeof messages === 'number'`，于是 messages 为 null 时 ovSummary 恒 null、
-// 卡根本不露。第四格不再由 reentryTails 回填，直接随门一起放行/拦。
+// （lib/bridge.js 的 `if (!withTails) fitShellBudget` 分支无条件覆盖）。2026-11-24 起显示门
+// 放宽为五格、messages 允许 null：卡照样露，第四格显示「准备中」，真数由 reentryTails
+// 尾巴腿经 session.tails 拉回后回填（R2）。
 // ---------------------------------------------------------------------------
 
 test('R1 引导页那张票只作残留清理：它不再压住落地卡，带票那趟照样露卡', () => {
@@ -496,14 +501,40 @@ test('R1 引导页那张票只作残留清理：它不再压住落地卡，带�
   }
 })
 
-test('R2 壳形态 messages 为 null 时不露卡：六键同门拦住，fail-closed 收卡', async () => {
-  const h = harness({ bootPayload: { stageSummary: { ...SUMMARY, messages: null } } })
+test('gate parity 显示门同一判定：ovSummary 与 firstFrameScript 键集合与 shell 放宽一致', () => {
+  // 2026-11-24 壳重进回归修复：两处门必须同源——firstFrameScript 的五键循环与 ovSummary
+  // 的五键链一一对应，且都带同一条 shell 放宽（messages 允许 null）；非壳分支仍要求
+  // messages 为 number。任何一处单独改门（键集漂移、只放宽一半）都让本断言红。
+  const firstFrameFiveKeys = "['workspaces','sessions','bots','botSessions','rooms'].forEach"
+  const firstFrameShell = "if(S==='shell'){ok=ok&&(typeof sm.messages==='number'||sm.messages===null)}else{ok=ok&&typeof sm.messages==='number'}"
+  const ovFiveKeys = 'wm(s.workspaces)&&wm(s.sessions)&&wm(s.bots)&&wm(s.botSessions)&&wm(s.rooms)'
+  const ovShell = 'shell?wm(s.messages)||s.messages===null:wm(s.messages)'
+  assert.ok(SHIPPED.includes(firstFrameFiveKeys), 'firstFrameScript 是五键循环（messages 不在其中）')
+  assert.ok(SHIPPED.includes(firstFrameShell), 'firstFrameScript 带 shell 放宽：messages 允许 null')
+  assert.ok(SHIPPED.includes(ovFiveKeys), 'ovSummary 是五键链')
+  assert.ok(SHIPPED.includes(ovShell), 'ovSummary 带 shell 放宽：messages 允许 null')
+  assert.equal(SHIPPED.includes("rooms','messages'].forEach"), false, '六键循环的旧形态已从首帧脚本消失')
+})
+
+test('R2 壳形态 messages 为 null 照样露卡：显示门五格，第四格「准备中」等尾巴腿真数', () => {
+  // 2026-11-24 壳重进回归修复：壳摘要五格真值即露卡，messages 允许 null（壳没有尾巴包，
+  // 消息数由 reentryTails 尾巴腿单独拉）。第四格先显示「准备中」占位（不定稿、不写 0），
+  // 尾巴腿把真数写进 ovState[3] 后，下一拍用真数覆写并定稿。
+  const h = harness({ bootState: 'shell', bootPayload: { stageSummary: { ...SUMMARY, messages: null } } })
   try {
-    assert.equal(h.overlay.hidden, true, 'messages 为 null，ovSummary 为 null，卡不露')
-    assert.equal(h.ovLadder, null, 'ovLadder 为 null，阶梯根本不启动')
-    assert.equal(h.rows[3].cell.textContent, '', '第四行留白')
-    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '不写末行')
-    // 卡不露，overlay.hidden 保持 true
+    assert.equal(h.overlay.hidden, false, '壳摘要五格真值，messages 为 null 照样露卡')
+    assert.notEqual(h.ovLadder, null, '阶梯启动')
+    assert.equal(h.ovState[3], -1, '摘要里没有消息数，第四格不成值')
+    assert.equal(h.rows[3].cell.textContent, '准备中', '第四格显示「准备中」，不写 0、不留白')
+    assert.equal(h.rows[3].cell._final, false, '「准备中」是占位，不许定稿')
+    h.ovState[3] = 3
+    advance(h, 4)
+    assert.equal(h.rows[3].cell.textContent, '3 条消息', '尾巴腿真数到手，覆写「准备中」')
+    assert.equal(h.rows[3].cell._final, true, '真数定稿')
+    h.ovReady()
+    h.tick(STEP_MS)
+    h.tick(500)
+    assert.equal(h.overlay.hidden, true, '五格齐真值后照常走完阶梯收卡')
   } finally {
     h.stop()
   }

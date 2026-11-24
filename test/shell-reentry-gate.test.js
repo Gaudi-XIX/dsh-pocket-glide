@@ -24,7 +24,7 @@ const PAINT_SRC = slice('function paintInstantSession(){', 'function showTranscr
 const LIST_SRC = slice('async function showSessionList(){', 'function paintInstantHistory(')
 const OPEN_SRC = slice('async function openSession(', 'function handleHistory(')
 // 三段都必须来自同一份出货源码；门控锚点缺失时后面的行为测试就失去了意义。
-for (const anchor of ['bootGate=new Promise(', 'reentryLegs.then(done,done)', 'const gate=bootGate', 'openSeq+=1']) {
+for (const anchor of ['bootGate=new Promise(', 'reentryLegs.then(()=>done(),rej)', 'const gate=bootGate', 'openSeq+=1']) {
   assert.ok(SCRIPT.includes(anchor), `出货脚本缺少门控锚点：${anchor}`)
 }
 
@@ -45,6 +45,8 @@ function harness() {
     htmlWrites: [],
     realtimeOpens: [],
     projectionFetches: [],
+    toasts: [],
+    tailFilled: false,
   }
   const elements = new Map()
   const makeEl = () => {
@@ -85,9 +87,10 @@ function harness() {
       pushState(entry) { state.bodyEntered = true; state.entries.push(entry) },
       replaceState(entry) { state.bodyEntered = true; state.entries.push(entry) },
     },
-    document: { hidden: false, body: { classList: { add() {}, remove() {}, toggle() {} } } },
+    document: { hidden: false, body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} } },
     $,
     L: { syncingMessages: 'syncing', untitled: 'untitled', subagentReadonly: '' },
+    showToast(message) { state.toasts.push(String(message)) },
     esc(value) { state.escCalls.push(String(value)); return String(value) },
     paintInstantHistory() { state.paintHits += 1 },
     windowEvents: () => [{ role: 'assistant', content: 'tail' }],
@@ -137,17 +140,22 @@ test('S1 shell 重进：尾巴腿落地前点击不进 openSession，落地后�
   assert.equal(h.state.bodyEntered, false, '尾巴腿未落地：点击没有进入 openSession 主体')
   assert.equal(h.state.paintHits, 0, '门未开时不画')
   assert.equal(h.state.escCalls.length, 0, '门未开时不画 syncingMessages')
+  assert.deepEqual(h.state.htmlWrites, [], '门未开时不写 syncingMessages 占位')
+  assert.equal(h.state.toasts.length, 1, '点击即时应答：toast 立刻发出')
+  assert.equal(h.state.toasts[0], 'syncing', 'toast 文案是 L.syncingMessages')
+  assert.equal(h.world.document.body.dataset.reentryPending, '1', '点击写 data-reentryPending 标记')
 
   land()
   await h.world.bootGate
   await click
+  assert.equal(h.world.document.body.dataset.reentryPending, undefined, '门开了就清掉 pending 标记')
   assert.equal(h.state.bodyEntered, true, '落地后点击进入主体')
   assert.ok(h.state.paintHits >= 1, 'paintInstantSession() 命中 tailCache.pack')
   assert.equal(h.state.escCalls.length, 0, 'waitRowHtml() 未被调用')
   assert.deepEqual(h.state.htmlWrites, [], '没有写入 syncingMessages 占位')
 })
 
-test('S2 非壳文档不创建 bootGate，reject 分支也放行', async () => {
+test('S2 非壳文档不创建 bootGate；壳门 reject 不放行（no force open）', async () => {
   const plain = harness()
   plain.world.window.__POCKET_BOOT_STATE__ = 'none'
   plain.api.installShell()
@@ -159,9 +167,37 @@ test('S2 非壳文档不创建 bootGate，reject 分支也放行', async () => {
   failed.world.fillListFromServer = () => Promise.reject(new Error('leg down'))
   failed.api.installShell()
   assert.ok(failed.world.bootGate instanceof Promise, 'shell 分支仍然建门')
-  await failed.world.bootGate
   await failed.api.openSession('s1', 'rejected')
-  assert.equal(failed.state.bodyEntered, true, 'reentryLegs reject 也放行，不把点击卡死')
+  assert.equal(failed.state.bodyEntered, false, '腿失败门 reject：点击不进主体，不静默放进半成品页面')
+  assert.deepEqual(failed.state.entries, [], '没有 pushState')
+  assert.equal(failed.world.document.body.dataset.reentryPending, undefined, 'reject 后 pending 标记已清')
+})
+
+test('S2b no force open：失败/incomplete 的腿永不 resolve 门，后续点击同样被拦', async () => {
+  const h = harness()
+  h.world.fillListFromServer = () => Promise.reject(new Error('leg down'))
+  h.api.installShell()
+  await h.world.bootGate.catch(() => {})
+  await h.api.openSession('s1', 'after-fail')
+  assert.equal(h.state.bodyEntered, false, '门 reject 后没有「强制放行」的出口')
+  assert.deepEqual(h.state.realtimeOpens, [], '不开 realtime')
+  assert.deepEqual(h.state.projectionFetches, [], '不拉 projections')
+  // 门只能被两条腿的成功落地 resolve：源码里 gate 只接 reentryLegs，没有别的开锁路径。
+  assert.ok(SCRIPT.includes('reentryLegs.then(()=>done(),rej)'), 'gate 只挂 reentryLegs 这一条路')
+})
+
+test('S2c no timeout：门挂起不靠任何计时器开锁，挂多久都等数据', async () => {
+  const h = harness()
+  h.world.fillListFromServer = () => new Promise(() => {})
+  h.api.installShell()
+  const click = h.api.openSession('s1', 'pending')
+  await tick()
+  assert.equal(h.state.bodyEntered, false, '挂起中')
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(h.state.bodyEntered, false, '真实时间走过仍不放行：没有任何计时器能开这道门')
+  assert.equal(h.state.toasts.length, 1, '挂起期间点击照样有即时应答，不是无响应卡死')
+  // 两腿都走 RPC_NO_TIMEOUT 档：桥什么时候答就什么时候算，页侧不掐表。
+  assert.ok(SCRIPT.includes('RPC_NO_TIMEOUT'), '列表/尾巴两腿走不限时档')
 })
 
 test('S3 连续点击 A/B：尾巴腿落地后只有 B 进主体，A 被作废', async () => {
@@ -216,4 +252,36 @@ test('S4 挂起期间返回列表：showSessionList 推进令牌使 A 作废', a
   assert.deepEqual(h.state.realtimeOpens, [], 'A 未开 realtime')
   assert.deepEqual(h.state.projectionFetches, [], 'A 未拉 projections')
   assert.equal(h.state.paintHits, 0, 'A 未画消息')
+})
+
+test('S5 tailCache before gate：尾巴腿在门 resolve 之前就把 tailCache 填好', async () => {
+  const h = harness()
+  h.world.tailCache = new Map()
+  h.world.reentryTails = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    h.state.tailFilled = true
+    h.world.tailCache.set('s1', { pack: [{ role: 'assistant', content: 'tail' }], filled: true })
+  }
+  h.api.installShell()
+  await tick()
+  assert.equal(h.state.tailFilled, false, '门建好时尾巴腿还没落地')
+  await h.world.bootGate
+  assert.equal(h.state.tailFilled, true, 'gate resolve 前尾巴腿已跑完')
+  assert.ok(h.world.tailCache.get('s1') && h.world.tailCache.get('s1').filled, 'tailCache 已 filled')
+  await h.api.openSession('s1', 'S5')
+  assert.ok(h.state.paintHits >= 1, '进主体时 tailCache 直接命中，不再等第二次拉取')
+})
+
+test('S6 scroll 门 pending 期间滚动不被阻塞：#workspaces 可滚、遮罩不吃指针', async () => {
+  const h = harness()
+  h.world.fillListFromServer = () => new Promise(() => {})
+  h.api.installShell()
+  const click = h.api.openSession('s1', 'pending')
+  await tick()
+  assert.equal(h.state.bodyEntered, false, '门还挂着')
+  const ws = h.api ? h.world.$('workspaces') : null
+  ws.scrollTop = 120
+  assert.equal(ws.scrollTop, 120, '过渡页显示期间 #workspaces 的滚动照常推进（不 await gate）')
+  // 遮罩保持穿透：卡不吃点击，滚动/点按都落在下层列表。
+  assert.ok(/#bootOverlay\{pointer-events:none\}/.test(SHIPPED), '#bootOverlay 保持 pointer-events:none')
 })

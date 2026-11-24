@@ -10,7 +10,8 @@
 //      入参全部取 boot 载荷，不另造一套；
 //   ② 按 TAIL_BATCH_MAX 切批并发发射（桥侧 collectSessionTails 的 10000ms 超时按整批算，
 //      超过批上限的 id 一次发会被判截断）；
-//   ③ 第四格只在全部批 complete===true 时写真数，任一批残缺/reject 就留白（-1），
+//   ③ 第四格只在全部批 complete===true 时写真数（各批 messages 求和，complete gate）；
+//      任一批 incomplete/error 就同批经同一条 RPC 重问、腿保持 pending（不设超时/重试上限），
 //      空集交真值 0（vacuous complete）。
 //
 // 跑的是出货页里的真源码：从 renderMobilePage() 的输出里切出 reentryTails 整段，
@@ -181,38 +182,42 @@ test('B4 一批 reject 就上抛：第四格先回留白，异常交给收卡门
   await assert.rejects(() => h.fn(boot()), /boom/)
 })
 
-test('B3 批自报 incomplete 也不再留痕于页侧：已到的尾包照样落缓存', async () => {
+test('B3 complete gate：批自报 incomplete 就同批重问，直到 complete 才写第四格', async () => {
+  // 2026-11-24 壳重进回归修复：桥自报 incomplete 的批经同一条 rpc('session.tails',…) 重问，
+  // 腿保持 pending——不新增定时器、超时、重试上限；complete 的批只数一次。
   const h = legsFor({
     ids: Array.from({ length: 20 }, (_, i) => 's' + i),
     rpcImpl: (method, payload, index) =>
       Promise.resolve(
         index === 1
           ? { complete: false, messages: null, tails: { bad: { events: [] } } }
-          : { complete: true, messages: 2, tails: { good: { events: [] } } }
+          : { complete: true, messages: index === 0 ? 2 : 3, tails: { good: { events: [] } } }
       ),
   })
   await h.fn(boot())
   assert.equal(h.applied.length >= 1, true, '拿回来的尾包仍要落 tailCache —— 能用的先用')
-  assert.equal(h.state[3], -1, '页侧不再自己汇总、也不写第四格：那个数只由桥侧给')
+  assert.equal(h.calls.length, 3, '两批首发＋incomplete 那批重问一次：同一条 RPC，不另起炉灶')
+  assert.deepEqual(h.calls[2].sessions.length, 10, '重问的正是 incomplete 的那一整批')
+  assert.equal(h.state[3], 5, '全批 complete 后第四格＝各批 messages 之和（2＋3）')
 })
 
-test('B5 空集：不发 rpc，也不碰第四格（页侧没有第二套计数）', async () => {
+test('B5 空集：不发 rpc，只在页面覆盖层写 0（vacuous complete）', async () => {
   const h = legsFor({ ids: [] })
   await h.fn(boot())
   assert.equal(h.calls.length, 0, '没有要预取的会话就不发请求')
-  assert.equal(h.state[3], -1, '空集也不写 0：没数过就是没数过，留白交给桥侧的 null')
+  assert.equal(h.state[3], 0, '空集＝本次确实同步了 0 条消息，第四格写 0')
 })
 
-test('B6 真 0 也是桥侧的事：页侧不写第四格', async () => {
+test('B6 真 0 也是真读数：complete 且 messages===0 时第四格写 0', async () => {
   const h = legsFor({ ids: ['s0'], rpcImpl: () => Promise.resolve({ complete: true, messages: 0, tails: { s0: { events: [] } } }) })
   await h.fn(boot())
-  assert.equal(h.state[3], -1, '桥侧交 0 还是 null 由 session.tails 决定，页侧原样不动')
+  assert.equal(h.state[3], 0, '桥交 0 是真读数，页侧原样写进第四格')
 })
 
-test('B7 第四格一个字都不写，也不越权推阶梯：成功与失败都一样', async () => {
+test('B7 第四格只经 complete gate 出口写数，不越权推阶梯：成功与失败都一样', async () => {
   const okState = [-1, -1, -1, -1, 0]
-  // R2/R3 后阶梯按行自推（beat 每拍自己轮 lock(i)）；本卡之后页侧连 ovState[3] 也不写了——
-  // 那个数只由桥侧的 preloadMessageCount 一次算出。这里把三个阶梯方法都做成一调就抛，
+  // 2026-11-24 complete gate：第四格由 reentryTails 在全批 complete 后写（求和），但阶梯
+  // 仍按行自推（beat 每拍自己轮 lock(i)）；这里把三个阶梯方法都做成一调就抛，
   // 任何人再往 reentryTails 里塞 ovLadder.refresh()/settleLast()/halt() 都会直接红。
   const noLadderCall = () => { throw new Error('reentryTails must not nudge the ladder: the beat loop polls lock(i) itself') }
   const make = (rpcImpl) =>
@@ -243,9 +248,9 @@ test('B7 第四格一个字都不写，也不越权推阶梯：成功与失败�
       0,
     )
   await make(() => Promise.resolve({ complete: true, messages: 5, tails: {} }))(boot())
-  assert.equal(okState[3], -1, '成功也不写第四格：真数由桥侧首包/尾巴包带下来')
+  assert.equal(okState[3], 5, '成功写第四格：complete gate 的求和出口（不是留白）')
   await assert.rejects(() => make(() => Promise.reject(new Error('x')))(boot()), /x/)
-  assert.equal(okState[3], -1, '失败同样不写：可见出口是收卡门的 #listError')
+  assert.equal(okState[3], 5, '传输失败上抛：第四格保持已写入的真数，可见出口是收卡门的 #listError')
 })
 
 // B0 静态作用域守卫：reentryTails 必须与 ovState / ovLadder 同处一个词法作用域。

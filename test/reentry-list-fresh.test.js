@@ -146,3 +146,52 @@ test('T3-6 tails:false still omits the key (not null / not false)', () => {
   assert.equal(count(bridgeSource, 'const withTails = options.tails !== false'), 1, 'the app-shell gate is intact')
   assert.equal(count(bridgeSource, '...(withTails ? { tails } : {})'), 1, 'the key is omitted, never shipped as false or null')
 })
+
+// --- T3-7 重进后的列表状态 = 本次强制刷新结果 --------------------------------
+// 进主页那一刻的列表（未读/排序/数量）必须等于 reentry 强制刷新拿回的目录，
+// 不是 floor 里的陈旧目录：先把 3 行旧目录灌进缓存与地板，Host 换成 5 行新
+// 目录（新会话、顺序反转），再走一次 reentry:true，读回的行集必须是新目录。
+
+test('reentry list state equals the forced-refresh result, not the floored cache', async () => {
+  const staleRows = rows(3)
+  const freshRows = [
+    { sessionId: 's-new', updatedAt: 3000, running: true },
+    { sessionId: 's2', updatedAt: 1002 },
+    { sessionId: 's1', updatedAt: 1001 },
+    { sessionId: 's0', updatedAt: 1000 },
+    { sessionId: 's-older', updatedAt: 900 },
+  ]
+  const calls = []
+  const bridge = Object.create(LanMobileBridge.prototype)
+  bridge.log = () => {}
+  bridge.locale = () => 'zh'
+  bridge.now = () => Date.now()
+  bridge.pendingQuestions = new Map()
+  bridge.workspaceSnapshot = { items: [] }
+  bridge.noteSavings = () => {}
+  bridge.cachedSettings = async () => ({ ok: true, value: {} })
+  bridge._calls = calls
+  bridge._hostRows = staleRows
+  bridge.invokeHarness = async (endpoint) => {
+    calls.push(endpoint)
+    if (endpoint === 'session/list') return { ok: true, value: { items: bridge._hostRows.map((i) => ({ ...i })) } }
+    return { ok: true, value: {} }
+  }
+
+  // 非重进读把陈旧目录灌进缓存与地板。
+  const stale = await bridge.forwardRpc('session.list', {})
+  assert.equal(stale.ok, true)
+  assert.equal(stale.value.items.length, 3, 'the stale catalogue is cached first')
+  assert.deepEqual(stale.value.items.map((i) => i.sessionId), ['s0', 's1', 's2'], 'stale order')
+  expireTtl(bridge)
+
+  // Host 换新目录；重进这一趟必须把新目录原样带回来。
+  bridge._hostRows = freshRows
+  const fresh = await bridge.forwardRpc('session.list', { reentry: true })
+  assert.equal(fresh.ok, true)
+  const got = fresh.value.items
+  assert.equal(got.length, freshRows.length, '数量等于本次强制刷新结果')
+  assert.deepEqual(got.map((i) => i.sessionId), freshRows.map((i) => i.sessionId), '排序等于本次强制刷新结果的行序')
+  assert.equal(got.find((i) => i.sessionId === 's-new').running, true, '新会话的运行态原样透传（进主页即看到）')
+  assert.equal(listCalls(bridge), 2, 'the reentry read really paid the Host')
+})
