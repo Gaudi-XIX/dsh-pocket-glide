@@ -228,7 +228,11 @@ test('AC2.2：同一 sessionId 同时在 session.list 与 bot.team 时，行取 
 
   const fresh = summaries.find((r) => r.sessionId === 's-new')
   assert.ok(fresh, 'AC2.2 反向：不在行表里的 bot.sessionId 必须追加补缺行')
-  assert.equal(fresh.updatedAt, 0, 'AC2.2 补缺行的 updatedAt 是 0——bot.team 的 777 不是宿主真值，不许冒充')
+  // 2026-11-25 主页红点根因卡改判：补缺行曾钉 updatedAt=0（「bot.team 的 777 不是宿主
+  // 真值」）——但 session.list 已剥离 Bot 工区行，补缺行是这些会话唯一的行形态，
+    // updatedAt=0 让 isNoticeUnread 的 at<=0 门把红点永远关死（行钟走 lastMessageAtOf
+  // 所以显示是新的，掩盖了零输入）。现在补缺行接住 bot.team 的戳；在表里的行仍保宿主真值。
+  assert.equal(fresh.updatedAt, 777, 'AC2.2 补缺行接住 bot.team 的 updatedAt（红点唯一输入）')
   assert.equal(summaries.length, before + 2, 'AC2.2 只补缺：新增的恰好是 s-new 与 room-1 两行')
   assert.deepEqual(
     summaries.slice(before).map((r) => r.sessionId),
@@ -238,7 +242,7 @@ test('AC2.2：同一 sessionId 同时在 session.list 与 bot.team 时，行取 
   assert.equal(fresh.projections.values.title, '只有 bot.team 知道的会话', '补缺行带上 bot 名字（它自己没有标题）')
 
   const room = summaries.find((r) => r.sessionId === 'room-1')
-  assert.equal(room.updatedAt, 0, 'AC2.2 群同理：没有 session.list 行时 updatedAt 是 0，不是 team 的 888888')
+  assert.equal(room.updatedAt, 888888, 'AC2.2 群同理：补缺行接住 team 戳（红点输入），在表里的行才保宿主真值')
   assert.deepEqual(cards.map((c) => c.botSection), ['main', 'other', 'room'], 'AC2.2 三个段都成卡')
 })
 
