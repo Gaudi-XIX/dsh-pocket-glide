@@ -63,7 +63,7 @@ const MORE_ROWS = assetNumber(/MORE_ROWS=(\d+)/, 'MORE_ROWS')
 
 // L 表从壳里现取，不硬编码任何中文文案（改文案不该改红本文件）。
 const L = JSON.parse(js.match(/^const L=(\{.*\});/m)[1])
-for (const key of ['mainBot', 'otherBots', 'rooms', 'tagMain', 'tagNoModel', 'untitled', 'unknownSession', 'externalChat']) {
+for (const key of ['mainBot', 'otherBots', 'rooms', 'tagMain', 'tagNoModel', 'untitled', 'unknownSession']) {
   assert.equal(typeof L[key], 'string', `L.${key} 必须仍在壳里`)
 }
 const BOT_STAGE = new Function(`${extractFunction(js, 'botStage')}\nreturn botStage`)()
@@ -314,7 +314,7 @@ test('BOT 卡里没有摘要行的会话仍画成可点行，标题回退到 Bot
   assert.ok(ROW_TITLES(html).includes('设计 BOT'), '标题回退到 Bot 名，绝不留空标题')
 })
 
-test('两条同名「设计」但归属不同的行渲染后标题可区分（Bot 名前缀 vs 外部会话前缀）', () => {
+test('两条同名「设计」的行渲染后标题恰为原标题，不带任何归属前缀（2026-11-25 用户裁定：前缀噪音整体移除，归属只留 data-bot）', () => {
   // 未分组桶的两条同名会话：一条有 botName（part），一条没有（foreign）。
   const now = Date.now()
   const summaries = [
@@ -325,9 +325,12 @@ test('两条同名「设计」但归属不同的行渲染后标题可区分（Bo
   const html = paintLanding({ team: null, cards, summaries, expanded: ['ws-mixed'] })
   const titles = ROW_TITLES(html)
 
-  assert.ok(titles.includes(`${'设计 BOT'} · 设计`), '有归属的行标题带 Bot 名前缀，与无归属的同名行区分开')
-  assert.ok(titles.includes(`${L.externalChat} · 设计`), '无归属的行标题带外部会话前缀')
-  assert.notDeepEqual(titles, ['设计', '设计'], '两条同名的行不再视觉同形')
+  assert.deepEqual(titles, ['设计', '设计'], '行标题恰为原标题，不加 Bot 名也不加「外部会话」前缀')
+  assert.ok(!titles.some((t) => String(t).includes(L.externalChat || '__gone__')), '外部会话前缀不再出现在任何行里')
+  assert.ok(
+    BOT_ATTRS(html).some(([id, bot]) => id === 's-owned' && bot === '设计 BOT'),
+    '归属能力保留：data-bot 行属性仍带 Bot 名',
+  )
 })
 
 // ---------------------------------------------------------------- ⑤ fetchEarlierPage provenance 守卫
