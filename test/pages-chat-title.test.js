@@ -197,7 +197,7 @@ for (const locale of ['zh', 'en']) {
     for (const [what, literal] of [
       ['startDraftChat 写 newChat', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=L.newChat;"],
       ['showSessionList 写空串', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent='';"],
-      ['openSession 写归属前缀 + title||summary?.title', "const composed=(ownLabel?(ct&&ct!==ownLabel?ownLabel+' · '+ct:ownLabel):ct)||L.untitled;const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=composed;"],
+      ['openSession 写 title||summary?.title', "const ct=title||summary?.title||'';const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=ct||L.untitled;"],
     ]) {
       assert.ok(js.includes(literal), `${what}：出货 js 里找不到 ${literal}`)
     }

@@ -181,7 +181,7 @@ test('INTERLEAVE-3c a thinking-only segment settles as a process fold, not think
   assert.deepEqual(shape(out), ['user', 'process#0'], 'the whole turn is one fold, titled by the thinking phrase')
 })
 
-test('INTERLEAVE-4 the pill and the clock still ride only the final reply of the turn', () => {
+test('INTERLEAVE-4 the clock still rides only the final reply of the turn', () => {
   const sandbox = buildSandbox()
   const usage = { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
   const events = [
@@ -193,10 +193,10 @@ test('INTERLEAVE-4 the pill and the clock still ride only the final reply of the
     turnEnd(6, 1),
   ]
   const out = sandbox.visibleMessages(events)
-  const billed = out.filter((message) => message.usage !== undefined)
-  assert.equal(billed.length, 1, 'exactly one bubble carries the pill')
-  assert.equal(billed[0].blocks[0].text, '最终回复', 'and it is the final reply, not the first')
-  assert.ok(billed[0].messageTime, 'the clock rides the same bubble')
+  const clocked = out.filter((message) => message.role === 'assistant' && message.messageTime !== undefined)
+  assert.equal(clocked.length, 1, 'exactly one bubble carries the clock')
+  assert.equal(out.filter((message) => message.usage !== undefined).length, 0, 'no bubble carries a pill any more')
+  assert.equal(clocked[0].blocks[0].text, '最终回复', 'and it is the final reply, not the first')
 })
 
 test('INTERLEAVE-5 a reply-cut segment is history; only the open tail group stays live', () => {

@@ -103,7 +103,7 @@ function sliceArrow(source, marker) {
 const RENDER_NAMES = [
   'esc', 'attachmentUrl', 'renderBlock', 'renderMessage', 'renderMessageTail', 'visibleMessages',
   'contentBlocks', 'turnKeyOf', 'eventSeq', 'stepKey', 'formatMessageClock',
-  'formatTokens', 'formatElapsed', 'toolActivityCategory', 'processLineHtml',
+  'formatElapsed', 'toolActivityCategory', 'processLineHtml',
   'processLineText', 'clusterToolBlocks',
   'renderProcessLine', 'processRows', 'activityIcon', 'activityChevron',
   'reasoningSummary', 'bindOpenState', 'rememberOpenState', 'baseNameOf',
@@ -125,7 +125,6 @@ const RENDER_CONST = `
   const SE = SJ + '</svg>'
   const SC = ' stroke="currentColor" stroke-width="1.6"'
   const markdown = (s) => '<p>' + String(s == null ? '' : s) + '</p>'
-  const normalizeUsage = (u) => u
   const noteSessionPaths = () => {}
   const mergeEntries = () => {}
   const zh = true

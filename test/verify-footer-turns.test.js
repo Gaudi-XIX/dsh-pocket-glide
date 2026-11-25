@@ -68,10 +68,10 @@ function between(startAnchor, endAnchor, source = assets.zh.js) {
 let cachedProjection = null
 let cachedMessage = null
 
-// `eventTime` and `normalizeUsage` are deliberately absent from this list: they
-// are nested declarations inside `visibleMessages`, so the brace-balanced cut of
-// that function already carries them out. Injecting them as top-level names would
-// assert a fiction the page does not have.
+// `eventTime` is deliberately absent from this list: it is a nested declaration
+// inside `visibleMessages`, so the brace-balanced cut of that function already
+// carries it out. Injecting it as a top-level name would assert a fiction the
+// page does not have.
 function projectionSandbox() {
   if (cachedProjection) return cachedProjection
   const names = ['eventSeq', 'mergeEntries', 'contentBlocks', 'turnKeyOf', 'stepKey', 'windowEvents', 'visibleMessages', 'orderUserBubblesByTime', 'durableUserPromptText', 'messagesWithOptimistic']
@@ -174,19 +174,19 @@ const TWO_TURNS = [
   assistantEvent(5, { turn: 't2', step: 1, text: 'second answer', usage: usage(1234), time: T1 }),
 ]
 
-test('T1 a two-turn transcript gives each turn its own pill on its own last text message', () => {
+test('T1 a two-turn transcript gives each turn its own clocks and no pill', () => {
   const messages = project(TWO_TURNS)
   const htmls = messages.map((message) => renderOne(message))
   assert.equal(htmls.length, 5)
   // Turn 1 owns msgs 1-2; only its LAST text step is billed.
   assert.equal(pillText(htmls[0]), null)
   assert.equal(pillText(htmls[1]), null, "an earlier step of the turn must not be billed")
-  assert.equal(pillText(htmls[2]), '用量 9K tok')
+  assert.equal(pillText(htmls[2]), null, 'no pill rides the turn-final text message any more')
   // Turn 2 owns msg 4.
   assert.equal(pillText(htmls[3]), null)
-  assert.equal(pillText(htmls[4]), '用量 1.2K tok')
-  // Exactly two pills in the whole transcript: no turn re-states another's total.
-  assert.equal(htmls.filter((html) => pillText(html) !== null).length, 2)
+  assert.equal(pillText(htmls[4]), null, 'no pill rides turn 2 either')
+  // No pills at all: no turn can re-state another's total.
+  assert.equal(htmls.filter((html) => pillText(html) !== null).length, 0)
   assert.ok(!htmls[2].includes('1.2K'), 'turn 1 must not show turn 2 total')
   assert.ok(!htmls[4].includes('9K'), 'turn 2 must not show turn 1 total')
 })
@@ -239,8 +239,8 @@ test('T1 a still-streaming assistant message carries neither a clock nor a pill'
 })
 
 test('T1 a finalised step grows its footer on the text message, not on the chunks', () => {
-  // The same turn, this time closed by an `assistant/message`: exactly one pill,
-  // on exactly one message, and that message is the one carrying the clock.
+  // The same turn, this time closed by an `assistant/message`: no pill at all,
+  // and the finalised message is the one carrying the clock.
   const finalised = project([
     userEvent(1, 'question', T0),
     chunkEvent(2, { turn: 't1', step: 1, text: 'half a sentence' }),
@@ -249,7 +249,7 @@ test('T1 a finalised step grows its footer on the text message, not on the chunk
   assert.equal(finalised.length, 2)
   const assistantHtml = renderOne(finalised[1])
   assert.equal(finalised[1].role, 'assistant')
-  assert.equal(pillText(assistantHtml), '用量 9K tok')
+  assert.equal(pillText(assistantHtml), null, 'the finalised message carries no pill any more')
   assert.ok(clockText(assistantHtml), 'the finalised message must carry a clock')
   assert.ok(clockText(assistantHtml).endsWith('15:31'), 'the clock must come from the finalising record')
   assert.equal(pillText(renderOne(finalised[0])), null)

@@ -17,12 +17,11 @@
 // Three properties of the implementation are load-bearing and are therefore
 // guarded by tests rather than by a reviewer's memory:
 //
-//   * `eventTime` and `normalizeUsage` are NESTED inside `visibleMessages`, not
-//     top level. The existing sandboxes only provide the pre-existing top-level
-//     names, so a new top-level dependency would make them ReferenceError. The
-//     projection sandbox below proves the nested declarations ride along inside
-//     `visibleMessages`' own body.
-//   * `pad2` / `formatTokens` / `formatMessageClock` / `renderMessageTail` must
+//   * `eventTime` is NESTED inside `visibleMessages`, not top level. The existing
+//     sandboxes only provide the pre-existing top-level names, so a new top-level
+//     dependency would make them ReferenceError. The projection sandbox below
+//     proves the nested declaration rides along inside `visibleMessages`' own body.
+//   * `pad2` / `formatMessageClock` / `renderMessageTail` must
 //     live between `function renderMessage(` and the next `function syncPromptUi(`,
 //     because test/block-placeholder.test.js executes exactly that window.
 //   * `renderMessage` must stay a single line: test/turn-end-errors.test.js
@@ -87,9 +86,9 @@ function memo(key, build) {
 // a missing key shows up as `undefined` text rather than as a silent pass.
 function helperSandbox(locale) {
   return memo(`helpers:${locale}`, () => {
-    const names = ['esc', 'pad2', 'formatElapsed', 'formatTokens', 'formatMessageClock', 'renderMessageTail']
+    const names = ['esc', 'pad2', 'formatElapsed', 'formatMessageClock', 'renderMessageTail']
     const body = names.map((name) => extractFunction(assets[locale].js, name)).join('\n')
-    return new Function('L', `${body};return { pad2, formatElapsed, formatTokens, formatMessageClock, renderMessageTail }`)(pageLabels(locale))
+    return new Function('L', `${body};return { pad2, formatElapsed, formatMessageClock, renderMessageTail }`)(pageLabels(locale))
   })
 }
 
@@ -118,16 +117,16 @@ function messageSandbox(locale) {
     return new Function(
       'L',
       'activeSession',
-      `${body};return { renderMessage, renderMessageTail, formatMessageClock, formatTokens, setAgentRunning }`,
+      `${body};return { renderMessage, renderMessageTail, formatMessageClock, setAgentRunning }`,
     )(pageLabels(locale), 's1')
   })
 }
 
 // The projection, built the way test/transcript-order.test.js builds it. Note the
-// extraction list: `eventTime` and `normalizeUsage` are NOT in it on purpose —
-// they are nested declarations inside `visibleMessages`, so `extractFunction`
-// already carries them out inside that body (design.md §1.5 / §1.6). Injecting
-// them as top-level names here would test a fiction the page does not have.
+// extraction list: `eventTime` is NOT in it on purpose — it is a nested
+// declaration inside `visibleMessages`, so `extractFunction` already carries it
+// out inside that body (design.md §1.5). Injecting it as a top-level name here
+// would test a fiction the page does not have.
 function projectionSandbox() {
   return memo('projection', () => {
     const names = ['eventSeq', 'mergeEntries', 'contentBlocks', 'turnKeyOf', 'stepKey', 'windowEvents', 'visibleMessages', 'orderUserBubblesByTime', 'durableUserPromptText', 'messagesWithOptimistic']
@@ -163,7 +162,7 @@ function clockText(html) {
 
 function cssRule(selector, source = assets.zh.css) {
   const start = source.indexOf(`${selector}{`)
-  assert.notEqual(start, -1, `${selector} must be styled`)
+  if (start === -1) return ''
   return source.slice(start, source.indexOf('}', start) + 1)
 }
 
@@ -245,50 +244,18 @@ test('A2 pad2 zero-fills single digits and leaves two alone', () => {
   assert.equal(pad2(23), '23')
 })
 
-// ---------------------------------------------------------------- A3 token scaling
-test('A3 formatTokens leaves sub-thousand counts alone and scales the rest', () => {
-  const { formatTokens } = helperSandbox('zh')
-  assert.equal(formatTokens(0), '0')
-  assert.equal(formatTokens(517), '517')
-  assert.equal(formatTokens(999), '999')
-  assert.equal(formatTokens(1000), '1K')
-  assert.equal(formatTokens(1500), '1.5K')
-  assert.equal(formatTokens(12234), '12.2K')
-  assert.equal(formatTokens(517000), '517K')
-  assert.equal(formatTokens(999999), '1000K')
-  assert.equal(formatTokens(1000000), '1M')
-  assert.equal(formatTokens(1200000), '1.2M')
-  assert.equal(formatTokens(2500000), '2.5M')
-  // 12.345678M rounds through the tenths rule (round(123.45678)/10);
-  // 123.456789M is past 100 and rounds to whole millions, no tenths.
-  assert.equal(formatTokens(12345678), '12.3M')
-  assert.equal(formatTokens(123456789), '123M')
-})
-
-test('A3 formatTokens renders nothing for a count that is not a finite number', () => {
-  const { formatTokens } = helperSandbox('zh')
-  assert.equal(formatTokens(NaN), '')
-  assert.equal(formatTokens(Infinity), '')
-  assert.equal(formatTokens(-Infinity), '')
-})
-
-test('A3 the token scale is the same in both locales', () => {
-  assert.equal(helperSandbox('en').formatTokens(1200000), '1.2M')
-  assert.equal(helperSandbox('en').formatTokens(517), '517')
-})
-
 // ---------------------------------------------------------------- A4 the pill reads totalTokens
-test('A4 the usage pill reads totalTokens, never outputTokens', () => {
-  // The real sample: totalTokens is the cache-inflated round total, and the
-  // identity totalTokens - outputTokens === inputTokens + cacheReadTokens holds
-  // exactly. It doubles as the boundary case for the >= in normalizeUsage.
+test('A4 no usage sample ever produces a pill', () => {
+  // Usage no longer renders anything on the phone: the pill is gone with the
+  // desktop-only token disclosure (design.md P4–P8). Kept as a probe that the
+  // sample which used to draw the pill now draws nothing at all.
   const html = assistantHtml({ inputTokens: 2252, outputTokens: 73, totalTokens: 42460, cacheReadTokens: 40135 })
-  assert.equal(pillText(html), '用量 42.5K tok')
-  assert.ok(!pillText(html).includes('73'), 'the pill must not leak outputTokens')
+  assert.equal(pillText(html), null, 'no usage pill is rendered any more')
+  assert.ok(!html.includes('usage-pill'), 'no pill node, so nothing to leak outputTokens through')
 })
 
 // ---------------------------------------------------------------- A5 one pill per turn
-test('A5 the usage pill rides on the turn\'s last text message and only that one', () => {
+test('A5 no pill rides the turn\'s last text message', () => {
   const messages = project([
     userEvent(1, 'question'),
     assistantEvent(2, { step: 1, text: 'first answer', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 100 } }),
@@ -297,18 +264,18 @@ test('A5 the usage pill rides on the turn\'s last text message and only that one
   const html = renderAll(messages)
   assert.equal(html.length, 3)
   assert.equal(pillText(html[1]), null, 'the first text message of the turn carries no pill')
-  assert.equal(pillText(html[2]), '用量 9K tok', 'the last text message of the turn carries the pill')
+  assert.equal(pillText(html[2]), null, 'no text message of the turn carries a pill any more')
 })
 
-test('A5 the turn sums nothing: the pill is the last reported sample verbatim', () => {
+test('A5 the turn sums nothing: no pill rides the last reported sample', () => {
   const messages = project([
     userEvent(1, 'question'),
     assistantEvent(2, { step: 1, text: 'first answer', usage: { inputTokens: 10, outputTokens: 5, totalTokens: 100 } }),
     assistantEvent(3, { step: 2, text: 'second answer', usage: { inputTokens: 20, outputTokens: 9, totalTokens: 9000 } }),
   ])
   const html = renderAll(messages)
-  assert.ok(!pillText(html[2]).includes('9.1K'), 'the two samples must not be added together')
-  assert.ok(!pillText(html[1]), 'the superseded sample must not be displayed')
+  assert.equal(pillText(html[2]), null, 'the samples must never be added together into a pill')
+  assert.equal(pillText(html[1]), null, 'the superseded sample must not be displayed')
 })
 
 // ---------------------------------------------------------------- A6 fail-closed usage
@@ -339,15 +306,15 @@ test('A6 a usage that is not an object at all shows no pill', () => {
 
 test('A6 a reasoning count equal to the output count is still consistent', () => {
   const html = assistantHtml({ inputTokens: 5, outputTokens: 10, totalTokens: 100, reasoningTokens: 10 })
-  assert.equal(pillText(html), '用量 100 tok')
+  assert.equal(pillText(html), null)
 })
 
 // ---------------------------------------------------------------- A7 optional cache keys
-test('A7 a sample without cacheWriteTokens still shows the pill', () => {
+test('A7 a sample without cacheWriteTokens shows no pill', () => {
   // The common real shape: cacheWriteTokens is absent and must count as zero
   // rather than reject the whole sample (design.md §2.3).
   const html = assistantHtml({ inputTokens: 100, outputTokens: 20, totalTokens: 500, cacheReadTokens: 300 })
-  assert.equal(pillText(html), '用量 500 tok')
+  assert.equal(pillText(html), null, 'a sample without cacheWriteTokens draws no pill')
 })
 
 test('A7 an explicit zero cacheWriteTokens is accepted the same way', () => {
@@ -356,7 +323,7 @@ test('A7 an explicit zero cacheWriteTokens is accepted the same way', () => {
   // input+cacheRead+cacheWrite+output. Probed against 3704 live assistant records,
   // exactPrompt equalled the declared buckets in every single one.
   const html = assistantHtml({ inputTokens: 100, outputTokens: 20, totalTokens: 420, cacheReadTokens: 300, cacheWriteTokens: 0 })
-  assert.equal(pillText(html), '用量 420 tok')
+  assert.equal(pillText(html), null, 'an explicit zero cacheWriteTokens draws no pill either')
 })
 
 // ---------------------------------------------------------------- A8 sessions without usage
@@ -381,45 +348,35 @@ test('A9 a record without a usable event.time shows no clock', () => {
   assert.equal(clockText(text), null, 'a non-numeric stamp must not be displayed')
 })
 
-test('A9 the pill does not need a clock to appear', () => {
+test('A9 a usage-only record renders no footer at all', () => {
+  const sandbox = messageSandbox('zh')
+  assert.equal(
+    sandbox.renderMessageTail({ usage: { inputTokens: 5, outputTokens: 10, totalTokens: 100 } }),
+    '',
+    'usage without a clock must not render a footer shell',
+  )
   const html = assistantHtml({ inputTokens: 5, outputTokens: 10, totalTokens: 100 }, NO_TIME)
-  assert.equal(pillText(html), '用量 100 tok')
-  // The footer row exists because of the pill; the clock node is there but has
-  // nothing to say. What matters is that it is empty and not 1970.
-  assert.equal(clockText(html), '', 'an absent stamp leaves the clock empty rather than falling back to epoch 0')
+  assert.equal(pillText(html), null, 'no usage pill is ever rendered')
+  assert.equal(clockText(html), null, 'no stamp leaves no clock')
 })
 
 // ---------------------------------------------------------------- A10 the label table
-test('A10 the seven footer labels exist in zh with the desktop copy', () => {
+test('A10 the clock labels exist in zh with the desktop copy', () => {
   const zh = pageLabels('zh')
-  assert.equal(zh.turnUsageTitle, '本轮用量')
-  assert.equal(zh.turnUsageConsumed, '用量 {total}')
-  assert.equal(zh.turnUsageCount, '{count} tok')
   assert.equal(zh.clockMd, '{m}月{d}日')
   assert.equal(zh.clockYmd, '{y}年{m}月{d}日')
-  assert.equal(zh.numberThousand, '{value}K')
-  assert.equal(zh.numberMillion, '{value}M')
 })
 
-test('A10 the seven footer labels exist in en with the desktop copy', () => {
+test('A10 the clock labels exist in en with the desktop copy', () => {
   const en = pageLabels('en')
-  assert.equal(en.turnUsageTitle, 'Turn usage')
-  assert.equal(en.turnUsageConsumed, 'Usage {total}')
-  assert.equal(en.turnUsageCount, '{count} tok')
   assert.equal(en.clockMd, '{m}/{d}')
   assert.equal(en.clockYmd, '{y}-{m}-{d}')
-  assert.equal(en.numberThousand, '{value}K')
-  assert.equal(en.numberMillion, '{value}M')
 })
 
-test('A10 the footer labels are read by the helpers that need them', () => {
-  const source = between('function formatTokens(', 'function syncPromptUi(')
-  for (const key of ['L.numberThousand', 'L.numberMillion', 'L.clockMd', 'L.clockYmd']) {
+test('A10 the clock labels are read by the helpers that need them', () => {
+  const source = between('function formatMessageClock(', 'function syncPromptUi(')
+  for (const key of ['L.clockMd', 'L.clockYmd']) {
     assert.ok(source.includes(key), `${key} needs a reader, not just a definition`)
-  }
-  const tail = between('function renderMessageTail(', 'function syncPromptUi(')
-  for (const key of ['L.turnUsageTitle', 'L.turnUsageConsumed', 'L.turnUsageCount']) {
-    assert.ok(tail.includes(key), `${key} needs a reader, not just a definition`)
   }
 })
 
@@ -434,11 +391,11 @@ test('A11 a message with neither usage nor time renders no footer at all', () =>
   assert.equal(html, '<div class="message user"><div class="markdown">x</div></div>')
 })
 
-test('A11 the pill is wrapped in a footer row, and the clock comes after it', () => {
+test('A11 the clock is wrapped in a footer row', () => {
   const html = assistantHtml({ inputTokens: 2252, outputTokens: 73, totalTokens: 42460, cacheReadTokens: 40135 })
   assert.ok(html.includes('<span class="msg-tail">'), 'the footer row must exist')
-  assert.ok(html.indexOf('usage-pill') < html.indexOf('msg-clock'), 'the pill leads the clock')
-  assert.ok(html.includes('<span class="usage-pill" title="本轮用量">'), 'the pill carries the desktop tooltip')
+  assert.ok(html.includes('<span class="msg-clock">'), 'the clock node must exist')
+  assert.equal(pillText(html), null, 'the footer carries no usage pill')
 })
 
 // ------------------------------------------- A11b the turn clock (2026-10-21)
@@ -460,17 +417,15 @@ test('A11b the footer clock carries how long the turn took, after the moment', (
   assert.equal(projected.at(-1).turnElapsed, undefined, 'no turn clock, no duration — the shape is unchanged')
 })
 
-test('A11b a turn elapsed stamp joins the clock with a separator, and never alone', () => {
+test('A11b a turn elapsed stamp is ignored by the footer', () => {
   const sandbox = helperSandbox('zh')
   const time = LOCAL(2024, 3, 14, 15, 30)
   const plain = sandbox.renderMessageTail({ messageTime: time })
-  assert.equal(clockText(plain), '2024年3月14日 15:30', 'without a duration the clock is untouched')
+  assert.equal(clockText(plain), '2024年3月14日 15:30', 'the clock is untouched')
 
   const stamped = sandbox.renderMessageTail({ messageTime: time, turnElapsed: 80_000 })
-  assert.equal(clockText(stamped), '2024年3月14日 15:30 · 已完成，用时1分20秒', 'the duration follows the moment, dot-separated')
+  assert.equal(clockText(stamped), '2024年3月14日 15:30', 'the elapsed field is ignored')
 
-  // No time stamp means no line to hang the duration on: the duration alone must
-  // not invent a footer (the clock is the anchor the reader already trusts).
   assert.equal(sandbox.renderMessageTail({ turnElapsed: 80_000 }), '', 'a duration with no moment renders nothing')
 })
 
@@ -529,7 +484,7 @@ test('A13 the projection reads a stamp from a bare record as well as a wrapped o
 })
 
 // ---------------------------------------------------------------- A14 the styling
-test('A14 the footer row, the right-aligned user row and the pill are styled', () => {
+test('A14 the footer row and the right-aligned user row are styled', () => {
   const tail = cssRule('.msg-tail')
   assert.ok(tail.includes('display:block'), 'the footer must stand on its own line')
   assert.ok(tail.includes('margin-top:6px'))
@@ -538,19 +493,13 @@ test('A14 the footer row, the right-aligned user row and the pill are styled', (
   assert.ok(tail.includes('font-variant-numeric:tabular-nums'))
 
   assert.equal(cssRule('.message.user .msg-tail'), '.message.user .msg-tail{text-align:right}')
-
-  const pill = cssRule('.usage-pill')
-  assert.ok(pill.includes('display:inline-block'))
-  assert.ok(pill.includes('margin-right:8px'))
-  assert.ok(pill.includes('padding:1px 8px'))
-  assert.ok(pill.includes('border-radius:999px'))
+  assert.equal(cssRule('.usage-pill'), '', 'the usage pill must have no styling left')
 })
 
 test('A14 the footer styling borrows the page\'s own colour variables', () => {
-  const rules = [cssRule('.msg-tail'), cssRule('.message.user .msg-tail'), cssRule('.usage-pill')]
+  const rules = [cssRule('.msg-tail'), cssRule('.message.user .msg-tail')]
   const used = rules.flatMap((rule) => [...rule.matchAll(/var\((--[\w-]+)\)/g)].map((match) => match[1]))
   assert.ok(used.includes('--muted'), 'the footer text colour must come from the page palette')
-  assert.ok(used.includes('--line'), 'the pill border must come from the page palette')
   for (const name of used) {
     assert.ok(assets.zh.css.includes(`${name}:`), `${name} must already be defined by the page`)
   }
@@ -565,9 +514,9 @@ test('A14 the muted colour the footer borrows is defined in both themes', () => 
 })
 
 // ---------------------------------------------------------------- A15 where the code sits
-test('A15 the four footer helpers live in the renderMessage window', () => {
+test('A15 the three footer helpers live in the renderMessage window', () => {
   const window = between('function renderMessage(', 'function syncPromptUi(')
-  for (const name of ['pad2', 'formatTokens', 'formatMessageClock', 'renderMessageTail']) {
+  for (const name of ['pad2', 'formatMessageClock', 'renderMessageTail']) {
     assert.ok(window.includes(`function ${name}(`), `${name} must sit between renderMessage and syncPromptUi`)
   }
 })
@@ -604,13 +553,11 @@ test('A19c the clock is gated per bubble, not by the whole-turn running flag', (
     'and the unguarded clock form must stay gone too')
 })
 
-test('A15 the projection keeps eventTime and normalizeUsage nested, not top level', () => {
+test('A15 the projection keeps eventTime nested, not top level', () => {
   const projection = between('function visibleMessages(', 'function mdImageHook(')
   assert.ok(projection.includes('const eventTime='), 'eventTime must be declared inside visibleMessages')
-  assert.ok(projection.includes('const normalizeUsage='), 'normalizeUsage must be declared inside visibleMessages')
   const window = between('function pad2(', 'function syncPromptUi(')
   assert.ok(!window.includes('function eventTime('), 'eventTime must not become a top-level dependency')
-  assert.ok(!window.includes('function normalizeUsage('), 'normalizeUsage must not become a top-level dependency')
 })
 
 // --------------------------------------------------------- A16 one pill per turn (F-1)
@@ -620,7 +567,7 @@ test('A15 the projection keeps eventTime and normalizeUsage nested, not top leve
 // mergeEntries explicitly supports seq-less entries, so this input is anticipated
 // rather than pathological. The winner is now decided by the position of the text
 // item inside `textItems` (see A19), which is immune to a missing seq.
-test('A16 a turn whose records carry no seq still shows exactly one usage pill', () => {
+test('A16 a turn whose records carry no seq still shows no usage pill', () => {
   const bare = (step, text, total) => ({
     event: {
       type: 'assistant/message',
@@ -642,12 +589,9 @@ test('A16 a turn whose records carry no seq still shows exactly one usage pill',
   ]
   const html = renderAll(project(events)).join('')
   const pills = html.match(/<span class="usage-pill"/g) || []
-  assert.equal(pills.length, 1, `only the turn's last text message carries the pill, saw ${pills.length}`)
-  // FLIPPED 2026-10-10, user's 甲 ruling (「AI 发出来的每一条消息下面不是一块一块的吗，
-  // 每一块都应该放一个时间」): every landed assistant bubble stamps itself. The old
-  // contract stamped exactly one clock per turn, on the turn-final text item. The
-  // usage pill deliberately stays ONE per turn — it is a turn number, not a block one,
-  // and is the part of this test that must NOT be "fixed" alongside the clocks.
+  assert.equal(pills.length, 0, `no bubble carries the pill any more, saw ${pills.length}`)
+  // 甲 ruling 2026-10-10: every landed assistant bubble stamps itself. The pill
+  // is gone (design.md P4–P8); the clock count below is what still holds.
   const clocks = html.match(/<span class="msg-clock">/g) || []
   assert.equal(clocks.length, 2, `one clock per landed bubble, saw ${clocks.length}`)
 })
@@ -660,7 +604,7 @@ test('A16 a turn whose records carry no seq still shows exactly one usage pill',
 // same total. contentBlocks' flatMap and MessageBase.content being a block array
 // make this shape ordinary, not exotic: the phone draws one bubble per text block,
 // so the user saw the same number twice on one turn.
-test('A18 one assistant message with several text blocks shows exactly one usage pill', () => {
+test('A18 one assistant message with several text blocks shows no usage pill', () => {
   const many = (blocks) => ({
     event: {
       type: 'assistant/message',
@@ -681,16 +625,16 @@ test('A18 one assistant message with several text blocks shows exactly one usage
     ]
     const html = renderAll(project(events)).join('')
     const pills = html.match(/<span class="usage-pill"/g) || []
-    assert.equal(pills.length, 1, `${count} text blocks in one message must still print one pill, saw ${pills.length}`)
+    assert.equal(pills.length, 0, `${count} text blocks in one message must print no pill, saw ${pills.length}`)
     // 甲 ruling 2026-10-10: one clock on the user bubble plus one on EVERY assistant
     // text bubble (the phone draws one bubble per text block, so a message of `count`
-    // blocks carries `count` clocks). The pill stays at one.
+    // blocks carries `count` clocks). The pill is gone entirely.
     const clocks = html.match(/<span class="msg-clock">/g) || []
     assert.equal(clocks.length, 1 + count, `用户气泡 1 枚 + 每个 assistant 气泡各 1 枚（每块一钟，见 2026-10-10 甲案）`)
   }
 })
 
-test('A18 the pill rides the LAST text block when an earlier step had text too', () => {
+test('A18 the projection no longer attaches usage to any text block', () => {
   const USAGE = { inputTokens: 100, outputTokens: 20, totalTokens: 420, cacheReadTokens: 300 }
   const events = [
     userEvent(1, 'q', DEFAULT_TIME),
@@ -711,24 +655,28 @@ test('A18 the pill rides the LAST text block when an earlier step had text too',
   ]
   const projected = project(events)
   const billed = projected.filter((message) => message.usage !== undefined)
-  assert.equal(billed.length, 1, 'exactly one bubble in the whole turn may carry the pill')
-  assert.equal(billed[0].blocks[0].text, 'y', 'and it must be the final text block of the final message')
+  assert.equal(billed.length, 0, 'no bubble in the whole turn carries usage any more')
 })
 
 // The mechanism, pinned so the node-identity shape cannot come back. Both the old
 // F-1 sentinel and the half-fix are named here: a regression to either would make
 // the projections above print one pill per block again. Under interleaved segments
 // the winner is the final reply block in rendered order, backfilled after the walk.
-test('A19 the pill winner is the last reply block emitted, backfilled on the rendered tail', () => {
+test('A19 the clock winner is the last reply block emitted, backfilled on the rendered tail', () => {
   const projection = between('function visibleMessages(events)', 'function mdImageHook(')
   assert.ok(projection.includes('let group=[],segment=0,lastText=-1,lastTime=undefined'),
     'the emitter must track the last reply position in rendered order')
   assert.ok(
     projection.includes('if(lastText>=0){') &&
-    projection.includes('rendered[lastText].messageTime=lastTime;rendered[lastText].usage=normalizeUsage(turn.usage)') &&
-    projection.includes('rendered[lastText].turnElapsed=Math.max(1000,spent)'),
-    'the pill and the clock must be backfilled onto the final reply block, and the turn elapsed with them',
+    projection.includes('rendered[lastText].messageTime=lastTime'),
+    'the clock must be backfilled onto the final reply block',
   )
+  assert.ok(!projection.includes('rendered[lastText].usage'),
+    'the projection must no longer backfill usage')
+  assert.ok(!projection.includes('rendered[lastText].turnElapsed'),
+    'the projection must no longer backfill turn elapsed')
+  assert.ok(!projection.includes('normalizeUsage'),
+    'the usage normaliser must stay gone')
   assert.ok(!projection.includes('lastTextSeq'), 'the _seq sentinel must stay gone')
   assert.ok(!projection.includes('item.node==='), 'the half-fixed node comparison must stay gone')
   assert.ok(!projection.includes('textItems'), 'the old text-item queue must stay gone (segments emit in arrival order)')
@@ -768,11 +716,24 @@ test('A21 the clock returns once the session is idle', () => {
   assert.ok(clockText(html), 'the clock must be back when idle')
 })
 
+// ------------------------------------------------- A22 no clock, no footer
+test('A22 no clock renders no footer, a clock renders the clock', () => {
+  const sandbox = messageSandbox('zh')
+  assert.equal(sandbox.renderMessageTail({}), '', 'a message with nothing renders no footer')
+  assert.equal(
+    sandbox.renderMessageTail({ usage: { inputTokens: 5, outputTokens: 10, totalTokens: 100 } }),
+    '',
+    'a usage-only message renders no footer either',
+  )
+  const html = sandbox.renderMessageTail({ messageTime: DEFAULT_TIME })
+  assert.ok(html.includes('msg-clock'), 'a stamped message renders its clock')
+})
+
 // ===== 变异实证 =====
 // 每个变异都是「把产品码改坏 → 跑本档 → 确认对应用例打红 → 字节级还原 → 比对
 // sha256」。锚点用 ASCII 片段定位，且要求在整份源码里只出现一次，避免命中
 // 注释或别处同形字符串；还原不经过 git（工作树本身可能带着别人的未提交改动，
-// stash / checkout 会误伤）。还原后本档重新回到 35 pass / 0 fail。
+// stash / checkout 会误伤）。还原后本档重新回到 35 pass / 0 fail（历史读数：本档 2026-11-26 改名后现为 44 pass / 0 fail，下文用例名与各档计数均为改名前留痕）。
 
 // M1 — 从 renderMessage 里摘掉 `+renderMessageTail(message)+`，即消息不再渲染页脚。
 // 结果：pass 22 / fail 13，下列 13 条打红（打红的全是「看得到页脚」的用例，
