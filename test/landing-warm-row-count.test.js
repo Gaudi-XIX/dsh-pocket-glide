@@ -626,9 +626,10 @@ test('the shell row set is the landing paint, id for id (bot cards, ungrouped, p
   const unownedIds = ['s-u1', 's-u2']
   const claimedPainted = painted.filter((id) => !unownedIds.includes(id))
   assert.deepEqual(claimedPainted, shipped, '页侧已认领行的 id 集 === 桥首帧行集（顺序也算）')
-  // 三个数同源：摘要的 sessions 就是这一份行集的长度，不是原件、也不是减法。
-  assert.equal(shell.sessions, shipped.length, 'stageSummary.sessions === |P|')
-  assert.equal(bridge.pageWarmSummary('landing').sessions, shipped.length, '卡上的数与壳同源')
+  // 三个数同源：2026-11-25 裁定后第三格 === 工作区卡的会话行数（s-a1/s-a2/s-a3/s-b1），
+  // BOT 卡的 s-main/s-other-1/s-room-1 三行随壳发行、但不进格上的数。
+  assert.equal(shell.sessions, 4, '第三格 = 工作区会话行数，BOT 行不算')
+  assert.equal(bridge.pageWarmSummary('landing').sessions, 4, '卡上的数与壳同源')
   // 三条容易假绿的边界，逐条钉住：
   assert.ok(shipped.includes('s-other'), '团队里有、会话列表里没有的 Bot 会话，桥要合成同一行')
   // 测试意图取代：原钉「两个未归属会话进未分组卡，各画一次」（11-02 判据④ 恢复显示），

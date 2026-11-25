@@ -91,7 +91,10 @@ test('J3 the revalidated shell ships the rows the landing paints, and no tails',
     assert.ok(embedded.length > shell.length, '全量文档比壳大')
     assert.ok(shell.length <= 65_536, `壳 ${shell.length} B 必须落在 64 KB 档（K2），远小于 ${embedded.length} B`)
     // K5：行集的三个数只有一个来源（`paintRows`），壳自己就得自证这一点。
-    assert.equal(boot.sess.items.length, boot.stageSummary.sessions, 'sess.items 与摘要的 sessions 必须同数')
+    // 2026-11-25 裁定：第三格只数工作区会话行，BOT 卡行不算——sess.items 里多出的
+    // BOT stub 行（如 r1）不进格上的数，故不再要求 sessions === 行集总数。
+    const shellWsIds = boot.ws.items.flatMap((item) => item.sessionIds || [])
+    assert.equal(boot.stageSummary.sessions, shellWsIds.length, 'sessions === 工作区卡上的行数（BOT 行不算）')
   } finally {
     await t.stop()
   }
@@ -121,7 +124,11 @@ test('K5 the shell ships exactly the rows its cards paint — no id twice, no id
     const boot = embeddedBoot(await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text())
     const ids = boot.sess.items.map((row) => row.sessionId)
     assert.equal(new Set(ids).size, ids.length, 'sess.items 里一个 id 只出现一次')
-    assert.equal(ids.length, boot.stageSummary.sessions, 'sess.items.length === stageSummary.sessions')
+    const shellWsIds2 = boot.ws.items.flatMap((item) => item.sessionIds || [])
+    assert.equal(ids.length - shellWsIds2.length,
+      ids.filter((id) => !shellWsIds2.includes(id)).length,
+      '行集总数 − 工作区行 = 非工作区行（BOT stub 行仍在首帧行集里，只是不进第三格）')
+    assert.equal(boot.stageSummary.sessions, shellWsIds2.length, 'sessions === 工作区卡上的行数（2026-11-25：BOT 行不算会话）')
 
     const wsIds = boot.ws.items.flatMap((item) => item.sessionIds || [])
     for (const item of boot.ws.items) {
@@ -300,7 +307,8 @@ test('K2 a heavy row set is cut to the shell budget and the three numbers still 
     const bootBytes = Buffer.byteLength(JSON.stringify(boot))
     assert.ok(shell.length <= 65_536, `壳 ${shell.length} B 必须 ≤ 65 536`)
     assert.ok(bootBytes <= 45_000, `boot ${bootBytes} B 必须 ≤ 45 000（壳自己的那半预算）`)
-    assert.equal(boot.sess.items.length, boot.stageSummary.sessions, '裁行之后 sess.items 与摘要仍同数')
+    assert.equal(boot.stageSummary.sessions, boot.ws.items.flatMap((item) => item.sessionIds || []).length,
+      '裁行之后 sessions 与工作区卡上的行数仍同数（2026-11-25：BOT 行不算会话）')
     assert.ok(boot.sess.items.length < bigRows.length, '重行集确实被护栏裁过（否则这条用例没测到护栏）')
     assert.ok(boot.ws.items.every((item) => item.sessionIds.length <= boot.sess.items.length), '卡上的 id 随被裁的行一起缩')
   } finally {
@@ -420,8 +428,10 @@ test('M2/M3 the shell spends the budget on rows: every card paints, three number
       assert.ok(item.sessionIds.every((id) => ids.includes(id)), `${item.workspaceId}: 卡上的 id 都在行集里`)
       assert.ok(item.sessionIds.length <= item.sessionTotal, `${item.workspaceId}: 行数不超过原成员数`)
     }
-    // M3：三个数一个来源 —— 行集、摘要、卡上画出来的行。
-    assert.equal(boot.stageSummary.sessions, boot.sess.items.length, 'stageSummary.sessions === sess.items.length')
+    // M3：三个数一个来源 —— 行集、摘要、卡上画出来的行。2026-11-25 裁定后
+    // sessions === 工作区卡上的行数（BOT stub 行随壳发行、但不进第三格）。
+    const wsIds3 = boot.ws.items.flatMap((item) => item.sessionIds || [])
+    assert.equal(boot.stageSummary.sessions, wsIds3.length, 'stageSummary.sessions === 工作区卡上的行数')
     assert.equal(boot.stageSummary.workspaces, boot.ws.items.length, '工作区数取本次读数')
     const botIds = botStage(boot.team, [], { mainBot: '', otherBots: '', rooms: '' })
       .flatMap((card) => card.sessionIds || [])
@@ -446,7 +456,8 @@ test('M3 the shell summary counts this document and shares the single messages s
   const { t, cookie } = await readyBridge()
   try {
     const boot = await shellBootOf(t, cookie)
-    assert.equal(boot.stageSummary.sessions, boot.sess.items.length)
+    assert.equal(boot.stageSummary.sessions, boot.ws.items.flatMap((item) => item.sessionIds || []).length,
+      'sessions === 工作区卡上的行数（2026-11-25：BOT 行不算会话）')
     assert.equal(boot.stageSummary.ready, true)
     const embedded = await t.bridge.buildMobileBoot()
     assert.equal(boot.stageSummary.messages, embedded.stageSummary.messages,
