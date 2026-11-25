@@ -112,12 +112,13 @@ test('earlierItemHtml falls back to an assistant row for plain bot items', () =>
 // ---------------------------------------------------- 3. page ordering (v1 bug)
 
 function buildRowsSandbox() {
-  const body = ['earlierRowsHtml', 'earlierMoreRowHtml', 'earlierPartsHtml'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
+  const body = ['earlierRowsHtml', 'earlierMoreRowHtml', 'earlierPartsHtml', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
   return new Function(`
     let earlierPages=[]
     let earlierCursor=null
     let earlierDone=false
     let earlierBusy=false
+    let olderHasMore=false,olderBusy=false,olderRunBusy=false,olderExhausted=true,streamEvents=[],olderEvents=[]
     function esc(t){return String(t)}
     const L={earlierMore:'加载更早的对话',earlierPartsLoading:'正在加载更早的对话…'}
     function earlierItemHtml(item){return item.id}
@@ -148,7 +149,7 @@ test('earlier rows paint pages-reversed but keep in-page order (newest page firs
     'earlierPartsHtml wraps the rows in the feed container')
 })
 
-test('no pages loaded yet still offers the click entry (C 2026-11-25)', () => {
+test('no pages loaded yet still offers the click entry once this round is exhausted (C 2026-11-25)', () => {
   const s = buildRowsSandbox()
   assert.equal(s.rows(), '', 'no rows')
   assert.match(s.html(), /data-earlier="1"/,
@@ -177,7 +178,7 @@ test('a leading-empty page still paints the next-page row', () => {
 function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages = [] } = {}) {
   const js = assets.zh.js
   const fetchSrc = 'async ' + extractFunction(js, 'fetchEarlierPage')
-  const body = ['startEarlierParts', 'resetEarlierParts', 'earlierMoreRowHtml'].map((name) => extractFunction(js, name)).join('\n')
+  const body = ['startEarlierParts', 'resetEarlierParts', 'earlierMoreRowHtml', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(js, name)).join('\n')
   return new Function('init', `
     let activeSession=init.session
     let earlierPages=init.pages
@@ -186,6 +187,7 @@ function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages 
     let earlierBusy=false
     let earlierStartedFor=null
     let earlierGen=0
+    let olderHasMore=false,olderBusy=false,olderRunBusy=false,olderExhausted=true,streamEvents=[],olderEvents=[]
     const calls=[]
     const resolvers=[]
     const zh=true
@@ -202,6 +204,7 @@ function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages 
       reset:resetEarlierParts,
       moreRow:earlierMoreRowHtml,
       setCursorBusy(o){earlierCursor=o.cursor;earlierDone=o.done;earlierBusy=!!o.busy},
+      setRound(o){olderHasMore=!!o.hasMore;olderBusy=!!o.busy;olderRunBusy=!!o.runBusy;olderExhausted=!!o.exhausted;streamEvents=o.stream||[];olderEvents=o.older||[]},
       setSession(id){activeSession=id},
       respond(value){const r=resolvers.shift();resolverAssert(r);r(value)},
       fail(err){const r=resolvers.shift();resolverAssert(r);r(Promise.reject(err))},
@@ -417,14 +420,17 @@ test('paintEarlierFeed keeps the host while only the next-page row remains', () 
 // ------------------------------------ 6. next-page row + transcript-probe fix
 
 function buildMoreRowSandbox() {
-  const body = ['earlierMoreRowHtml', 'esc'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
+  const body = ['earlierMoreRowHtml', 'olderButtonHtml', 'esc', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
   return new Function(`
-    let earlierCursor=null,earlierDone=false,earlierBusy=false
-    const L={earlierMore:'加载更早的对话',earlierPartsLoading:'正在加载更早的对话…'}
+    let activeSession='s1',earlierCursor=null,earlierDone=false,earlierBusy=false
+    let olderHasMore=false,olderBusy=false,olderRunBusy=false,olderExhausted=true,streamEvents=[],olderEvents=[]
+    const L={earlierMore:'加载更早的对话',earlierPartsLoading:'正在加载更早的对话…',olderStart:'已经是最早的消息了',olderExhausted:'没有更多消息了',olderMore:'加载更多消息',olderLoading:'正在加载更早的消息…'}
     ${body}
     return {
       html: earlierMoreRowHtml,
+      older: olderButtonHtml,
       set(o){earlierCursor=o.cursor;earlierDone=o.done;earlierBusy=!!o.busy},
+      setRound(o){olderHasMore=!!o.hasMore;olderBusy=!!o.busy;olderRunBusy=!!o.runBusy;olderExhausted=!!o.exhausted;streamEvents=o.stream||[];olderEvents=o.older||[]},
     }
   `)()
 }
@@ -441,6 +447,38 @@ test('earlierMoreRowHtml keeps the click entry alive without a cursor (C 2026-11
   assert.ok(s.html().includes('正在加载更早的对话…'), 'the busy label is the loading copy')
   s.set({ cursor: { part: 0, beforeSeq: 5 }, done: true, busy: false })
   assert.equal(s.html(), '', 'done hides the row')
+})
+
+test('earlierMoreRowHtml stays blank while this round still has more (C 2026-11-25)', () => {
+  const s = buildMoreRowSandbox()
+  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: true, exhausted: false })
+  assert.equal(s.html(), '', 'a round with older pages left keeps the earlier row off screen')
+  s.setRound({ hasMore: true, busy: true, exhausted: false })
+  assert.equal(s.html(), '', 'an in-flight older pull keeps it off screen too')
+  s.setRound({ hasMore: false, runBusy: true, exhausted: false })
+  assert.equal(s.html(), '', 'a running older fill keeps it off screen as well')
+  s.setRound({ hasMore: false, exhausted: true, stream: [{ _seq: 1 }] })
+  assert.match(s.html(), /data-earlier="1"/, 'and it appears once the round is exhausted')
+})
+
+test('earlierMoreRowHtml stays blank when nothing is painted and this round has not refused (C 2026-11-25)', () => {
+  const s = buildMoreRowSandbox()
+  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: false, exhausted: false, stream: [], older: [] })
+  assert.equal(s.html(), '', 'no transcript and no exhausted round: no entry, or the first pull has no anchor')
+  s.setRound({ hasMore: false, exhausted: false, stream: [], older: [{ _seq: 0 }] })
+  assert.match(s.html(), /data-earlier="1"/, 'a painted older event opens the entry without the exhausted flag')
+})
+
+test('when this round is exhausted the older row is an inert status line and earlier is the only tappable entry (C 2026-11-25)', () => {
+  const s = buildMoreRowSandbox()
+  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: false, exhausted: true, stream: [{ _seq: 1 }], older: [{ _seq: 0 }] })
+  const older = s.older()
+  assert.match(older, /data-older="1"/, 'the older row still renders')
+  assert.match(older, /disabled/, 'but as a disabled status line, not a tappable entry')
+  assert.ok(older.includes('已经是最早的消息了'), 'the terminal copy is the "start of the conversation" line')
+  const earlier = s.html()
+  assert.match(earlier, /data-earlier="1"/, 'the earlier row is the one real entry')
+  assert.ok(!earlier.includes('disabled'), 'and it is tappable')
 })
 
 test('the feed exposes a real next-page reader and the transcript probes skip earlier rows', () => {

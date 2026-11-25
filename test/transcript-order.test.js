@@ -940,6 +940,7 @@ function buildPullSandbox(opts) {
     const paintBox={scrollHeight:0,scrollTop:0,clientWidth:0,querySelectorAll(){return []}}
     const $=()=>paintBox
     function paintMessages(){calls.push('paint')}
+    function paintEarlierFeed(){}
     function settleOlderShift(){calls.push('settle')}
     function programmaticScroll(){}
     function renderMessage(){return ''}
@@ -971,6 +972,7 @@ function buildPageFetchSandbox(opts) {
     function visibleMessages(){return []}
     function messagesWithOptimistic(list){return list}
     function paintMessages(){}
+    function paintEarlierFeed(){}
     function showError(){calls.push('error')}
     let transcriptAnchor=null,skipAnchorOnce=false
     function readTranscriptAnchor(){return null}

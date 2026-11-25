@@ -151,7 +151,7 @@ test('T1 showError/clearTransientError chatError call sites unchanged (zero JS d
   // finally, so it needs its own catch — a throw there would otherwise escape the
   // finally and leave olderRunBusy pinned true for the rest of the visit. One more
   // additive call site on the same line, not drift.
-  assert.equal(shown, 25, 'showError chatError call count: 21 + 2 send() failure reports (2026-10-16) + 1 earlier-parts fetch (2026-10-21) + 1 loadOlder repaint catch (2026-10-24)')
+  assert.equal(shown, 28, 'showError chatError call count: 21 + 2 send() failure reports (2026-10-16) + 1 earlier-parts fetch (2026-10-21) + 1 loadOlder repaint catch (2026-10-24) + 3 earlier-feed repaint hooks (2026-11-25, fix-pocket-earlier-single-entry)')
   // 3 baseline sites + the banner dismiss (2026-10-07-fix-pocket-banner-dismiss-and-ttl):
   // the tap-the-right-end exit must leave through the same guard as the frame exit, so it
   // is a fourth call site by construction, not a drift.

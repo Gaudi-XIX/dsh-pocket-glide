@@ -360,8 +360,11 @@ function buildPaintWithEarlier(box) {
     extractFunction(js, 'earlierMoreRowHtml'),
     extractFunction(js, 'earlierPartsHtml'),
     extractFunction(js, 'paintEarlierFeed'),
+    extractFunction(js, 'earlierEntryReady'),
+    extractFunction(js, 'transcriptHasContent'),
     sigDecl,
     'let earlierPages=[],earlierCursor=null,earlierDone=false,earlierBusy=false,transcriptAnchor=null;',
+    'let olderHasMore=false,olderBusy=false,olderRunBusy=false,olderExhausted=true,streamEvents=[],olderEvents=[];',
     NL + 'return {paintMessages:paintMessages,paintEarlierFeed:paintEarlierFeed,land:function(items){earlierPages=earlierPages.concat([items]);earlierCursor="c1";return items.length}}',
   ].join(NL)
   const stubs = {

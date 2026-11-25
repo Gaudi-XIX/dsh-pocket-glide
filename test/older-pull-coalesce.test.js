@@ -90,6 +90,7 @@ const HARNESS = `
   function paintProbe(){}
   function probeMark(tag){probes.push(tag)}
   function paintMessages(){paints.push(box.scrollHeight)}
+  function paintEarlierFeed(){}
   function rpc(method,payload){
     seq-=1
     return Promise.resolve({events:[{event:{seq,type:'assistant',role:'assistant',_seq:seq,text:'older'}}],hasMore:true})
