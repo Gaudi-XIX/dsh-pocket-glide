@@ -17,7 +17,8 @@ import {
 } from '../lib/pages.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const CHANGE_ROOT = path.resolve(HERE, '../../.agents/flow/changes/fix-pocket-preload-bot-sessions')
+// change 目录归档后移入 archive/<日期>-<名>/；fixture 随归档走，路径跟着指。
+const CHANGE_ROOT = path.resolve(HERE, '../../.agents/flow/changes/archive/2026-11-25-fix-pocket-preload-bot-sessions')
 const HANDOFF = path.join(CHANGE_ROOT, 'handoff')
 const STAMPS_MODE = 'boot'
 const NOW = 1795579000000

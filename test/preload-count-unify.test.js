@@ -125,25 +125,25 @@ const rows = (n) => Array.from({ length: n }, (_, i) => ({
 // T6.2 两形状：嵌入文档数本次，壳形状对本次数不出来就留白（不复用旧读数）
 // ---------------------------------------------------------------------------
 
-test('T6.2 嵌入文档出本次读数，壳形状恒留白', async () => {
+test('T6.2 嵌入文档出本次读数，壳形状同源同数', async () => {
   const items = rows(3)
   const bridge = makeBridge({ items })
   const embedded = await bridge.buildMobileBoot()
   assert.equal(embedded.stageSummary.messages, 3, '嵌入文档：三个会话各一条用户消息 ⇒ 3')
   assert.equal(bridge._landingMessages, 3, '带尾包那次落地的存底，只供本次嵌入式读数')
-  // pageWarmSummary 仍可读到上一次落地读数，但壳不再把它抄进 stageSummary。
+  // pageWarmSummary 仍可读到上一次落地读数，但壳只发本次算出的唯一数。
   bridge._sessionListValue = { result: { ok: true, value: { items } } }
   const warm = bridge.pageWarmSummary('landing')
   assert.equal(warm.messages, 3, '预热摘要命中同一个数')
   const shell = await bridge.buildMobileBoot({ tails: false, stageSummary: warm })
-  assert.equal(shell.stageSummary.messages, null, '壳没有尾巴包，本次数不出来就留白')
+  assert.equal(shell.stageSummary.messages, 3, '壳与 embedded 同源同数（唯一填法在桥侧，判据①）')
   assert.equal('tails' in shell, false, '壳形状仍然不带尾巴包（两形状只差体积）')
 })
 
-test('T6.2 壳形状显式传入旧读数也留白（唯一字段，没有第二套算法）', async () => {
+test('T6.2 壳形状显式传入旧读数也只发本次算出的数', async () => {
   const bridge = makeBridge({ items: rows(3) })
   const shell = await bridge.buildMobileBoot({ tails: false, stageSummary: { messages: 7 } })
-  assert.equal(shell.stageSummary.messages, null, '壳不照抄上一次落地的读数')
+  assert.equal(shell.stageSummary.messages, 3, '壳不照抄传入旧读数，只发本次唯一填法的数')
 })
 
 // ---------------------------------------------------------------------------

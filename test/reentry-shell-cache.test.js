@@ -436,25 +436,29 @@ test('M2/M3 the shell spends the budget on rows: every card paints, three number
   }
 })
 
-test('M3 the shell summary counts this document and leaves messages blank', async () => {
+test('M3 the shell summary counts this document and shares the single messages source', async () => {
   // `pageWarmSummary('landing')` 缓存的是上一次全量文档的读数。壳若整份沿用它，
   // `fitShellBudget` 的 tracks 判据就是 false，裁完行也不重算 —— 真机正是这样
   // 留下 items=6 / sessions=29。这条把「壳的 sessions 只可能等于本次行集」钉住。
-  // 本卡改后 messages 只有一条口径：壳阶段不发数，固定为 null（留白），
-  // 不沿用上一次带尾包落地算出的数，也不接受调用方传进来的旧读数。
+  // fix-pocket-landing-card4-single-source 后 messages 只有一条填法：桥侧
+  // buildMobileBoot 尾部一次算好，embedded 与壳同源同数；壳只是不下发 tails 包。
+  // 不接受调用方传进来的旧读数。
   const { t, cookie } = await readyBridge()
   try {
     const boot = await shellBootOf(t, cookie)
     assert.equal(boot.stageSummary.sessions, boot.sess.items.length)
     assert.equal(boot.stageSummary.ready, true)
-    assert.equal(boot.stageSummary.messages, null, '壳阶段的 messages 留白，不沿用上一次落地数')
+    const embedded = await t.bridge.buildMobileBoot()
+    assert.equal(boot.stageSummary.messages, embedded.stageSummary.messages,
+      '壳与 embedded 的第四格同源同数（单一填法，判据①②）')
     // 二次渲染：同一个唯一口径，读数不因再渲染一次而变化。
     const again = await shellBootOf(t, cookie)
     assert.ok(again, '二次壳渲染照常发货')
-    assert.equal(again.stageSummary.messages, null, '第二次壳渲染仍是留白')
-    // AC-2 壳形状直接调用：即便调用方带来旧读数，壳也固定 null。
+    assert.equal(again.stageSummary.messages, boot.stageSummary.messages, '第二次壳渲染仍是同一来源读数')
+    // 壳形状直接调用：即便调用方带来旧读数，也只输出本次计算的唯一数。
     const shellShape = await t.bridge.buildMobileBoot({ tails: false, stageSummary: { messages: 7 } })
-    assert.equal(shellShape.stageSummary.messages, null, '壳分支不接受传入的旧读数')
+    assert.equal(shellShape.stageSummary.messages, embedded.stageSummary.messages,
+      '壳分支不沿用传入的旧读数，只发本次算出的数')
   } finally {
     await t.stop()
   }
