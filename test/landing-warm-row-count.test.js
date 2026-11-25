@@ -141,7 +141,8 @@ const PAGE_NAMES = [
   'mergeBotParts', 'visibleSessions', 'projectSessionRows', 'applyRunningMarks', 'ungroupedCards',
   // 归属的唯一算法：`ungroupedCards` 与桥侧 `pageWarmSummary` 读的是同一个纯函数
   // （判据 2：不许第二份过滤，收进公共函数）。少它，页面沙箱会 ReferenceError。
-  'unclaimedSessionIds',
+  // `sessionOwnership`（2026-11-25 跨 bot 归属）同理：renderWorkspaces 逐行算归属。
+  'unclaimedSessionIds', 'sessionOwnership',
 ]
 
 // 变量声明顺序照抄 asset：`projectSessionRows` 读 `pendingSendAt`/`pendingSend`/`activeSession`，
@@ -178,6 +179,7 @@ const PAGE_TRAILER = [
   'let lastMessageAt={}',
   'let openedAtLedgerReady=true',
   'const sessionSummaries=projectSessionRows(fixture.rows)',
+  'const teamState=null',
   // 判据读的是「展开全部工作区后」的行数（`F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-unify-pocket-bot-20261030.md:284`），
   // 所以每张卡都算展开——未分组那一桶的 key 是空串，一并放进集合。
   "const expandedWsIds=new Set(fixture.workspaces.map((w)=>w.ungrouped?'':String(w.workspaceId??'')).concat(['']))",

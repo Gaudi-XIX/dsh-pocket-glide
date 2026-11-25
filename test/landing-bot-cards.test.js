@@ -154,6 +154,8 @@ function paintLanding({ team, workspaces: baseCards, summaries, expanded = [] })
     'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
     'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'renderWorkspaces',
     'tailTextOf', 'normalizeSelection', 'fieldText',
+    // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属（team 命中/BOT 分段/外部）。
+    'sessionOwnership',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const make = new Function(

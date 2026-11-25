@@ -216,7 +216,7 @@ test('fetchEarlierPage pulls a page and advances the cursor', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
   assert.equal(s.state().earlierBusy, true, 'busy during flight')
-  s.respond({ items: [{ kind: 'bot', text: 'a' }], cursor: { part: 0, beforeSeq: 5 } })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'a' }], cursor: { part: 0, beforeSeq: 5 } })
   assert.equal(await p, true, 'a non-empty page returns true')
   const st = s.state()
   assert.equal(st.earlierPages.length, 1, 'the page is appended')
@@ -235,6 +235,7 @@ test('a cross-session batch is rejected wholesale: nothing lands, cursor untouch
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
   s.respond({
+    provenance: { partSessionIds: ['s1'] },
     items: [
       { kind: 'bot', text: 'other bot content', sessionId: 'session-other' },
       { kind: 'user', text: 'ours', sessionId: 's1' },
@@ -251,7 +252,7 @@ test('a cross-session batch is rejected wholesale: nothing lands, cursor untouch
 test('items without a sessionId stamp still land (the host does not stamp every kind)', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
-  s.respond({ items: [{ kind: 'bot', text: 'a' }, { kind: 'divider', time: 5 }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'a' }, { kind: 'divider', time: 5 }], cursor: null })
   assert.equal(await p, true, 'unstamped items are accepted')
   assert.equal(s.state().earlierPages.length, 1, 'unstamped items append normally')
 })
@@ -259,7 +260,7 @@ test('items without a sessionId stamp still land (the host does not stamp every 
 test('fetchEarlierPage stops when the host returns no cursor', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
-  s.respond({ items: [{ kind: 'bot', text: 'a' }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'a' }], cursor: null })
   assert.equal(await p, true, 'the last page still lands')
   assert.equal(s.state().earlierDone, true, 'no cursor marks the feed complete')
 })
@@ -267,7 +268,7 @@ test('fetchEarlierPage stops when the host returns no cursor', async () => {
 test('fetchEarlierPage reports an empty page honestly', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
-  s.respond({ items: [], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [], cursor: null })
   assert.equal(await p, false, 'no items returns false')
   assert.equal(s.state().earlierDone, true, 'still marks done (nothing older)')
 })
@@ -276,7 +277,7 @@ test('fetchEarlierPage ignores a late reply after the session switched', async (
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
   s.setSession('s2')
-  s.respond({ items: [{ kind: 'bot', text: 'stale' }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'stale' }], cursor: null })
   assert.equal(await p, false, 'a stale reply is dropped')
   const st = s.state()
   assert.equal(st.earlierPages.length, 0, 'no page appended')
@@ -320,7 +321,7 @@ test('startEarlierParts never auto-pulls (C 2026-11-25): it primes state, the cl
   // The user taps「加载更多消息」: the first page is fetched on demand.
   const p = s.run()
   assert.equal(rpcCount(), 1, 'the click, not the open, sends the first pull')
-  s.respond({ items: [{ kind: 'bot', text: 'a' }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'a' }], cursor: null })
   await p
   assert.equal(s.state().earlierPages.length, 1, 'the tapped page lands')
   assert.equal(s.state().earlierDone, true, 'and completes when the host has no more')
@@ -335,7 +336,7 @@ test('startEarlierParts never auto-pulls (C 2026-11-25): it primes state, the cl
 test('resetEarlierParts clears the feed state', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
-  s.respond({ items: [{ kind: 'bot', text: 'a' }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'a' }], cursor: null })
   await p
   assert.equal(s.state().earlierDone, true, 'feed completed before reset')
   s.reset()
@@ -462,7 +463,7 @@ test('reset invalidates an in-flight fetch (generation guard)', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
   s.reset()
-  s.respond({ items: [{ kind: 'bot', text: 'stale' }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'stale' }], cursor: null })
   assert.equal(await p, false, 'the reply that started before the reset is dropped')
   assert.equal(s.state().earlierPages.length, 0, 'no page is appended after the reset')
 })
@@ -474,7 +475,7 @@ test('reset invalidates an in-flight fetch (generation guard)', async () => {
 test('an empty page with a live cursor keeps the feed open', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const p = s.run()
-  s.respond({ items: [], cursor: { part: 7, beforeSeq: 400 } })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [], cursor: { part: 7, beforeSeq: 400 } })
   assert.equal(await p, false, 'an empty page still reports false (nothing landed)')
   const st = s.state()
   assert.equal(st.earlierDone, false, 'a live cursor means the feed is NOT done')
@@ -490,11 +491,11 @@ test('a stale reply cannot clear the busy flag of the newer generation', async (
   const p1 = s.run()                 // generation 0 in flight
   s.reset()                          // A→B→A: gen 1, busy cleared by reset
   const p2 = s.run()                 // generation 1 in flight
-  s.respond({ items: [{ kind: 'bot', text: 'g0' }], cursor: null }) // gen 0's reply arrives first
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'g0' }], cursor: null }) // gen 0's reply arrives first
   assert.equal(await p1, false, 'the gen-0 reply is dropped')
   assert.equal(s.state().earlierBusy, true, 'the gen-0 finally must NOT clear the gen-1 busy flag')
   assert.match(s.moreRow(), /disabled/, 'with gen 1 in flight the row is offered but busy')
-  s.respond({ items: [{ kind: 'bot', text: 'g1' }], cursor: { part: 4, beforeSeq: 900 } }) // gen 1's reply
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'g1' }], cursor: { part: 4, beforeSeq: 900 } }) // gen 1's reply
   assert.equal(await p2, true, 'the gen-1 reply lands')
   const st = s.state()
   assert.equal(st.earlierPages.length, 1, 'exactly one page appended, not two')
@@ -518,13 +519,13 @@ test('tapping through pages stops at the end of the feed', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const rpcCount = () => s.calls.filter((c) => c.method === 'bot.earlier').length
   const p1 = s.run()
-  s.respond({ items: [{ id: 'p1' }], cursor: { part: 2, beforeSeq: 300 } })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ id: 'p1' }], cursor: { part: 2, beforeSeq: 300 } })
   assert.equal(await p1, true)
   const p2 = s.run()
-  s.respond({ items: [{ id: 'p2' }], cursor: { part: 1, beforeSeq: 200 } })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ id: 'p2' }], cursor: { part: 1, beforeSeq: 200 } })
   assert.equal(await p2, true)
   const p3 = s.run()
-  s.respond({ items: [{ id: 'p3' }], cursor: null })
+  s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ id: 'p3' }], cursor: null })
   assert.equal(await p3, true)
   assert.equal(s.state().earlierDone, true, 'cursor null completes the feed')
   assert.equal(s.moreRow(), '', 'the row hides itself at the end')

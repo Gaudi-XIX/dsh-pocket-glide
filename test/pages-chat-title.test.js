@@ -11,7 +11,7 @@
 // 的抽段 + with(world)+Proxy 兜底法，未显式喂入的标识符都拿到可调用惰性替身。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mobilePageAssets, renderMobilePage } from '../lib/pages.js'
+import { mobilePageAssets, renderMobilePage, sessionOwnership } from '../lib/pages.js'
 
 const slices = {}
 const localeCopy = {}
@@ -93,6 +93,10 @@ function harness(locale) {
     document: { hidden: false, body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} } },
     $,
     L: extractConstObject(localeCopy[locale].js, 'const L={'),
+    // 归属纯函数照页面作用域里的同一件事：出货页里它是注入的同名声明，替身里直接给真身，
+    // 否则 world 的 Proxy 会把 sessionOwnership 兜成 generic，own.botName 变函数、前缀失真。
+    sessionOwnership,
+    teamState: null,
     workspaces: [{ workspaceId: 'w0' }],
     expandedWsIds: new Set(),
     draftWorkspaceId: null,
@@ -144,18 +148,22 @@ function harness(locale) {
 for (const locale of ['zh', 'en']) {
   test(`D 会话头标题：openSession 写显式标题、摘要标题兜底、缺标题归零不留上一会话（${locale}）`, async () => {
     const h = harness(locale)
+    const { L } = h.world
+    const foreign = `${L.externalChat} · `
 
     // ① 列表点击那条路：title 传 undefined，标题从 sessionSummaries 里回落到摘要。
+    //    归因前缀（2026-11-25 跨 bot 归属）：这三行都没有 botName ⇒ kind==='foreign'，
+    //    头里必须带「外部会话」前缀——78 个同名「设计」会话靠它区分。
     await h.api.openSession('s2', undefined)
-    assert.equal(h.headTitle(), 'Beta', 'summary.title 是列表点击时的标题来源')
+    assert.equal(h.headTitle(), foreign + 'Beta', 'summary.title 是列表点击时的标题来源')
 
     // ② 显式标题（历史入口 handleHistory 传 state.title）优先于摘要。
     await h.api.openSession('s1', 'Alpha')
-    assert.equal(h.headTitle(), 'Alpha', '显式 title 覆盖摘要标题')
+    assert.equal(h.headTitle(), foreign + 'Alpha', '显式 title 覆盖摘要标题')
 
-    // ③ 切到一个既无 title 也无摘要标题的会话：头里必须是空的，不许残留 Alpha。
+    // ③ 切到一个既无 title 也无摘要标题的会话：头里只剩归属标签，不许残留 Alpha。
     await h.api.openSession('s3', undefined)
-    assert.equal(h.headTitle(), '', '切到无标题会话时不许残留上一会话的标题（串味的反面判据）')
+    assert.equal(h.headTitle(), L.externalChat, '切到无标题会话时不许残留上一会话的标题（串味的反面判据）')
   })
 
   test(`D 会话头标题：showSessionList 清空、startDraftChat 写新建对话文案（${locale}）`, async () => {
@@ -190,12 +198,15 @@ for (const locale of ['zh', 'en']) {
     for (const [what, literal] of [
       ['startDraftChat 写 newChat', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=L.newChat;"],
       ['showSessionList 写空串', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent='';"],
-      ['openSession 写 title||summary?.title', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=title||summary?.title||'';"],
+      ['openSession 写归属前缀 + title||summary?.title', "const composed=(ownLabel?(ct&&ct!==ownLabel?ownLabel+' · '+ct:ownLabel):ct)||L.untitled;const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=composed;"],
     ]) {
       assert.ok(js.includes(literal), `${what}：出货 js 里找不到 ${literal}`)
     }
     // 写入点与元素 id 是两半：只改一半（把 span 的 id 换掉）时上面几条仍绿，但页面上头就永远是空的。
-    assert.equal(occurrences(script, "$('chatTitle')"), 3, "抽到的脚本块里三处都从 $('chatTitle') 取元素")
+    // 五处：startDraftChat、showSessionList、openSession 的标题落点，以及 2026-11-25
+    // 归属守卫的两处拒开落点（unknownSession 一处、Bot 卡归属矛盾一处；守卫各用独立局部变量，
+    // 不进 headTitle 计数）。
+    assert.equal(occurrences(script, "$('chatTitle')"), 5, "抽到的脚本块里五处都从 $('chatTitle') 取元素")
     assert.equal(
       occurrences(renderMobilePage({ locale, boot: null }), '<span id="chatTitle" class="chat-title"></span>'),
       1,

@@ -3,7 +3,7 @@
 // openSession 全文。世界对象用 with + Proxy 兜底所有无关依赖，只把观察点写实。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { renderMobilePage } from '../lib/pages.js'
+import { renderMobilePage, sessionOwnership } from '../lib/pages.js'
 
 const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
 const SCRIPT = [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
@@ -83,6 +83,10 @@ function harness() {
     sessionCache: new Map(),
     tailCache: new Map([['s1', { pack: [{ role: 'assistant', content: 'tail' }], filled: true }]]),
     sessionSummaries: [{ sessionId: 's1', blank: false, projections: {} }],
+    // 归属纯函数与它读的 team 全局（2026-11-25 跨 bot 归属）：Proxy 兜底会把
+    // sessionOwnership 变成 generic，own.botName 就成了函数，拼标题时抛 ToPrimitive。
+    sessionOwnership,
+    teamState: null,
     history: {
       pushState(entry) { state.bodyEntered = true; state.entries.push(entry) },
       replaceState(entry) { state.bodyEntered = true; state.entries.push(entry) },

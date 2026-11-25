@@ -173,6 +173,8 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
     'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
     'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'renderWorkspaces',
     'tailTextOf', 'normalizeSelection', 'fieldText',
+    // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属，沙箱必须带同一个纯函数。
+    'sessionOwnership',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const make = new Function(
@@ -190,6 +192,7 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
     const RECENT_WINDOW_MS=${RECENT_WINDOW_MS}
     const MORE_ROWS=${MORE_ROWS}
     const workspaces=fixture.workspaces, sessionSummaries=fixture.summaries
+    const teamState=null
     const expandedWsIds=new Set(fixture.expanded), revealedLists=new Map(fixture.revealed)
     const pinnedSessionIds=fixture.pinned, activeSession=null
     const pinBusy=new Set()

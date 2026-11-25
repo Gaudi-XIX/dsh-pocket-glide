@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { mobilePageAssets } from '../lib/pages.js'
+import { mobilePageAssets, sessionOwnership } from '../lib/pages.js'
 
 function extractFunction(source, name) {
   const start = source.indexOf(`function ${name}(`)
@@ -39,6 +39,10 @@ function makeOpenSession(options = {}) {
     Error, RegExp, setTimeout, clearTimeout, parseInt, parseFloat, isNaN,
     activeSession: null,
     sessionSummaries: [{ sessionId: 's1', blank: false }],
+    // 归属纯函数是页面作用域里的真身（2026-11-25 跨 bot 归属）：不喂进来，Proxy 会给
+    // 一个 noop，openSession 的守卫读到 undefined.kind 直接抛。
+    sessionOwnership,
+    teamState: null,
     sessionCache: new Map(),
     tailCache: new Map(),
     streamConnected: false,

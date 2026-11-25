@@ -70,6 +70,8 @@ const NAMES = [
   'wsRunning', 'wsGlyphOf', 'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap',
   'noteSessionMessageAt', 'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank',
   'wsHeadTimeAt', 'renderWorkspaces', 'tailTextOf', 'normalizeSelection', 'fieldText',
+  // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属。
+  'sessionOwnership',
 ]
 
 const sum = (sessionId, updatedAt = OLD) => ({
@@ -98,6 +100,7 @@ function paint({ workspaces, summaries, expanded = [] }) {
     const RECENT_WINDOW_MS=${RECENT_WINDOW_MS}
     const MORE_ROWS=${MORE_ROWS}
     const sessionSummaries=fixture.summaries
+    const teamState=null
     let workspaces=fixture.workspaces
     const hiddenWsListed=false, hiddenWsSessionIds=[], archivedSessionIds=[]
     const expandedWsIds=new Set(fixture.expanded), revealedLists=new Map()

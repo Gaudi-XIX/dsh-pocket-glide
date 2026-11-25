@@ -221,6 +221,8 @@ function paintPage({ workspaces, sessionSummaries, hiddenWsSessionIds = [], arch
     'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
     'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'renderWorkspaces',
     'tailTextOf', 'normalizeSelection', 'fieldText',
+    // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属。
+    'sessionOwnership',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const make = new Function(
@@ -238,6 +240,7 @@ function paintPage({ workspaces, sessionSummaries, hiddenWsSessionIds = [], arch
     const RECENT_WINDOW_MS=${RECENT_WINDOW_MS}
     const MORE_ROWS=${MORE_ROWS}
     const workspaces=fixture.workspaces, sessionSummaries=fixture.sessionSummaries
+    const teamState=null
     // hiddenWsListed=false = 「这一页没有隐藏工作区」。页面的早退条件是
     // hiddenWsListed && 隐藏成员为空 ⇒ 字段在场但为空时直接返回工作区、根本不建桶。
     // 沙箱若把字段设成「在场且为空」，桶就永远算不出来，renderWorkspaces 的过滤

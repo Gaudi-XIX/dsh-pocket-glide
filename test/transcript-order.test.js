@@ -385,7 +385,7 @@ test('one back action always leaves the chat view', () => {
     'the boot reconcile opens nothing at all: a reconcile jump inside a chat the reader never chose is what put them one entry away from the exit (live report 2026-10-12, back button left the app)',
   )
   assert.ok(js.includes('await ensureSession()'), 'creating a session stays user-initiated: the draft mints it at the first real action, so that open still pushes history')
-  assert.ok(js.includes('void openSession(btn.dataset.id)'), 'opening a session row stays user-initiated, so it still pushes history')
+  assert.ok(js.includes("void openSession(btn.dataset.id,'',false,true,btn.dataset.bot?{expectBot:btn.dataset.bot}:null)"), 'opening a session row stays user-initiated, so it still pushes history (and carries the row owner as expectBot, the cross-bot attribution gate)')
 })
 
 test('handleHistory collapses only the identical entry — a back into a DIFFERENT session reopens it', () => {

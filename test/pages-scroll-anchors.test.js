@@ -590,6 +590,8 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
     // the sandbox has to carry them exactly like the renderer it extracts.
     'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf', 'sessionModelLabel',
     'normalizeSelection', 'fieldText',
+    // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属。
+    'sessionOwnership',
   ]
     .map((name) => extractFunction(js, name))
     .join('\n')
@@ -605,6 +607,7 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
     // 12h 窗与未读点无关：此档钉 ledger 语义，窗口豁免防 fixture 新旧把行藏进「更多」。窗口钉在 ROWS-RECENT。
     const RECENT_WINDOW_MS=Infinity
     let openedAtLedgerReady=true
+    const teamState=null
     // 2026-10-13 pin passthrough: the renderer sorts pinned rows to the front, so the
     // sandbox owns the same page-level array (empty = no workspace is pinned).
     let pinnedSessionIds=[]

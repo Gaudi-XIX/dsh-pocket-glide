@@ -266,6 +266,9 @@ function buildRenderSandbox({ workspaces = [], summaries = [], expanded = null, 
     ${extractFunction(js, 'formatMessageClock')}
     ${extractFunction(js, 'timeFor')}
     ${extractFunction(js, 'titleFor')}
+    // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属（team 命中/BOT 分段/外部）。
+    const teamState=null
+    ${extractFunction(js, 'sessionOwnership')}
     ${extractFunction(js, 'wsFlagOf')}
     ${extractFunction(js, 'wsFlagClass')}
     ${extractFunction(js, 'wsFlagRank')}

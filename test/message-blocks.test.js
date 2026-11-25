@@ -23,7 +23,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
-import { mobilePageAssets } from '../lib/pages.js'
+import { mobilePageAssets, sessionOwnership } from '../lib/pages.js'
 import { applyDescendantRunning, isRecord } from '../lib/projections.js'
 import { withSessionErrors, noteSessionTurnEnd } from '../lib/session-stream.js'
 
@@ -575,6 +575,9 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const history = { pushState: noop, replaceState: noop }
     const L = { untitled: '未命名', subagentReadonly: '' }
     const sessionSummaries = init.summaries
+    // 2026-11-25 跨 bot 归属：openSession 的入口守卫与标题前缀读这两个自由变量。
+    const teamState = null
+    ${sessionOwnership.toString()}
     const stopListPoll = noop, evictSessionCache = noop, resetEarlierParts = noop
     const closeSessionStream = noop, noteSessionOpened = noop, agentPresetOf = () => null
     const closeSessionSettings = noop, resetOptimisticMessages = noop, resumeSend = noop

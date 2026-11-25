@@ -1195,7 +1195,12 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   中途一档曾到 zh 306 726（A 修码写入 earlier-feed 归属断言与注释时），删掉被 A 收编的
 //   earlierPlainRow 死代码后回落；source 注释在 mobilePageAssets() 里被 stripAssetComments
 //   剥掉，故文件 size 变化不等于出货字节变化——上面两组读数即出货实测值。
-const ASSET_BUDGET_BYTES = 315_000
+// 2026-11-24 跨 bot 归属批（sessionOwnership 纯函数 + openSession 入口守卫 + 标题前缀
+//   + Bot 行 data-bot + earlier provenance 守卫；lib/pages.js 出货脚本一并增长）收口实测：
+//   实测 zh 308 947（css 50 808 + js 258 139）/ en 308 869（css 50 808 + js 258 061）。
+//   按台账公式 max(zh,en) + 8 192 = 317 139，向上取整到千位 ⇒ 318 000
+//   （余量 9 053 / 9 131，均 ≥ 8 000 硬底）。提额回执同上批，记入 handoff/ship-log.md。
+const ASSET_BUDGET_BYTES = 318_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 const ASSET_MIN_HEADROOM_BYTES = 8_000
