@@ -39,7 +39,6 @@ function makeOpenSession(options = {}) {
     Error, RegExp, setTimeout, clearTimeout, parseInt, parseFloat, isNaN,
     activeSession: null,
     openSeq: 0,
-    bootGate: null,
     tailArmedAt: {},
     sessionSummaries: [{ sessionId: 's1', blank: false }],
     // 归属纯函数是页面作用域里的真身（2026-11-25 跨 bot 归属）：不喂进来，Proxy 会给

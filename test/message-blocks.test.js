@@ -572,7 +572,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     let composerDrafts = [], kr = 0
     const sessionCache = new Map(), tailCache = new Map(), subagentRowsByParent = new Map()
     const tailArmedAt = {}
-    let openSeq = 0, bootGate = null
+    let openSeq = 0
     const history = { pushState: noop, replaceState: noop }
     const L = { untitled: '未命名', subagentReadonly: '' }
     const sessionSummaries = init.summaries

@@ -98,8 +98,8 @@ test('V1 数据面：行数、sess.items、stageSummary.sessions 同源', async 
   )
 })
 
-test('壳形状（tails: false）同样把未分组桶交给页面', async () => {
-  const b = await boot({ tails: false })
+test('the single document shape still hands the ungrouped bucket to the page', async () => {
+  const b = await boot()
   const face = dataFace(b)
   assert.deepEqual(face.neither, [])
   assert.ok(face.ungroupedItem)

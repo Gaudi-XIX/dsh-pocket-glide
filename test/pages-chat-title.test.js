@@ -118,7 +118,6 @@ function harness(locale) {
     streamConnected: false,
     openSeq: 0,
     poll: null,
-    bootGate: null,
     sessionCache: new Map(),
     tailCache: new Map(),
     // s1 有 title、s2 的 title 只存在于摘要里（列表点击传 undefined 的那条路）；

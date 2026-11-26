@@ -39,27 +39,23 @@ function extractFunction(hay, name) {
 
 // 2026-11-21 审查 Major 1：轮询链被提到数据腿之前（超时不再连坐跳掉整条 60 秒链），
 // 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
-const bootBranch = slice(js, 'if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
+const bootBranch = slice(js, 'startListPoll();if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')
 const firstFrameToCatchup = slice(js, 'const painted=poolFresh&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id)hideSyncOverlay()}")
 const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}){', 'syncScrollAnchors()')
 
 // --- R1 / Task 1 -----------------------------------------------------------
 
-test('R1 AC1 new path: the re-entry arm reconciles once, and the poll is armed before the data leg', () => {
-  assert.equal(count(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')"), 1, 'guard present exactly once')
-  // Anchor followed to the marked form by change 2026-11-18-bugfix-pocket-glide-reentry-reconcile-freshness
-  // T2: this call now carries {reentry:true} so the bridge can force a real catalogue read.
-  // invariant (exactly one reconciliation per trip) unchanged; assertion is stronger (marker checked).
-  // 2026-11-18 重进并发腿：这一句仍是本趟唯一的列表重对账，但改成与尾巴腿同一同步点发射的
-  // Promise.all（不再是 void fire-and-forget）；标记、次数、「不推迟到定时器」三条不变式不动。
-  assert.equal(count(bootBranch, 'fillListFromServer({reentry:true})'), 1, 'exactly one list reconciliation in this trip, carrying the reentry marker')
-  assert.equal(count(bootBranch, 'bootListPartial=false;'), 1, 'the gate that would issue a 2nd list read is suppressed')
+test('R1 AC1 new path: the document arrives with rows and no second reconciliation leg', () => {
+  assert.equal(count(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')"), 0, 'the shell arm is retired')
+  // 统一形状后文档自带行集与尾巴，页面不再有标记补拉腿（判据 2：收卡只等数据本身）。
+  assert.equal(count(bootBranch, 'fillListFromServer({reentry:true})'), 0, 'no marked reentry leg remains')
+  assert.equal(count(bootBranch, 'applyBootData(boot)'), 1, 'the one reconciliation is the document itself')
   assert.equal(count(bootBranch, "rpc('session.list'"), 0, 'no direct rpc in the arm (synonym variant)')
   assert.equal(count(bootBranch, 'listPing'), 0, 'no listPing-style direct call (synonym variant)')
   const firstFrame = bootBranch.indexOf('renderWorkspaces();')
-  const reentry = bootBranch.indexOf("if(window.__POCKET_BOOT_STATE__==='shell')")
-  assert.ok(firstFrame !== -1 && reentry > firstFrame, 'first frame -> reconciliation (symbol order)')
+  const poll = bootBranch.indexOf('startListPoll();')
+  assert.ok(firstFrame !== -1 && poll !== -1 && poll < firstFrame, 'poll armed before the data leg')
   assert.equal(
     has(js, 'startListPoll();if(handoff){applyBootData(boot)'),
     true,
@@ -122,12 +118,11 @@ test('R1 AC3 a new session is unread and drives the red-dot flag', () => {
   assert.equal(count(extractFunction(js, 'wsFlagOf'), "if(state!=='running'&&isSessionUnread(s,at,activeId))return'wsNewDone'"), 1, 'wsFlagOf scoped call site')
 })
 
-test('R1 AC4 LIST_POLL_MS stays 60000 and the re-entry does not wait for it', () => {
+test('R1 AC4 LIST_POLL_MS stays 60000 and the document does not wait for it', () => {
   assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the 60s beat is intact (no high-frequency downgrade)')
   assert.equal(has(extractFunction(js, 'startListPoll'), 'LIST_POLL_MS'), true, 'startListPoll still schedules on LIST_POLL_MS')
-  const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'fillListFromServer({reentry:true})')
-  assert.equal(count(guard, 'setTimeout'), 0, 'the reconciliation is not deferred to a timer')
-  assert.equal(count(bootBranch, 'fillListFromServer({reentry:true})'), 1, 'this trip completes the reconciliation once, carrying the reentry marker, without the poll beat')
+  assert.equal(count(bootBranch, 'setTimeout'), 0, 'the document reconciliation is not deferred to a timer')
+  assert.equal(count(bootBranch, 'applyBootData(boot)'), 1, 'the document itself carries the one reconciliation, without the poll beat')
 })
 
 // --- R1 AC5 / the service worker (assert.rejects, never assert.throws) ---
@@ -136,13 +131,13 @@ function swFns(log) {
   const parts = [extractFunction(sw, 'storeShell'), extractFunction(sw, 'revalidateShell')]
   for (const p of parts) assert.ok(p.length > 100, 'SW function extracted in full')
   const body = parts.join(NL) + NL + 'return { storeShell: storeShell, revalidateShell: revalidateShell }'
-  const make = new Function('Response','caches','fetch','URL','setTimeout','hasRows','SHELL_MAX_CHARS','SHELL_WAIT_MS','V','SHELL', body)
+  const make = new Function('Response','caches','fetch','URL','setTimeout','hasRows','SHELL_MAX_CHARS','SHELL_WAIT_MS','REVALIDATE_MIN_MS','lastRevalidateAt','V','SHELL', body)
   return (fetchImpl) => make(
     Response,
     { open: async () => ({ put: async (k) => { log.puts.push(String(k)) }, match: async () => undefined }) },
     fetchImpl, URL, () => 0,
     (t) => typeof t === 'string' && t.includes('"ws":') && t.includes('"sess":{"items":[{"'),
-    65536, 10000, 'pocket-v3', '/__shell__',
+    400000, 10000, 60000, 0, 'pocket-v3', '/__shell__',
   )
 }
 const hasRowsDoc = (marker) => new Response(rowHtml, { status: 200, headers: marker ? { 'content-type': 'text/html', 'x-pocket-cache': 'app' } : { 'content-type': 'text/html' } })
@@ -178,15 +173,17 @@ test('R1 AC5 SW: a normal revalidate still returns the fresh doc (original capab
 
 test('R1 AC5 zero-round-trip cached answer is intact', () => {
   assert.equal(count(sw, 'if(cached){event.waitUntil(revalidateShell().catch(()=>{}));return cached}'), 1, 'cached answer is returned without waiting on the network')
+  assert.equal(count(sw, 'const SHELL_MAX_CHARS=400000;'), 1, 'the cache cap is 400 KB (skeleton + 300 KB payload cap)')
+  assert.equal(count(sw, 'const REVALIDATE_MIN_MS=60000;'), 1, 'background revalidation is throttled to one per minute')
+  assert.equal(count(sw, 'let lastRevalidateAt=0;'), 1, 'the throttle timestamp is declared once')
 })
 
 test('R1 AC6 old path unchanged, no switch introduced', () => {
   assert.equal(has(bootBranch, '}else{await loadListData()}'), true, 'cold start still takes loadListData()')
   assert.equal(count(js, 'if(bootListPartial&&boot!==handoffBoot)void fillListFromServer();'), 1, 'the original partial-boot gate is intact')
-  const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'fillListFromServer({reentry:true})')
-  assert.equal(count(guard, 'sessionStorage.getItem'), 0, 'no new config switch read in the re-entry arm')
-  assert.equal(count(guard, 'localStorage.getItem'), 0, 'no new localStorage switch in the re-entry arm')
-  assert.equal(has(src, "window.__POCKET_BOOT_STATE__==='shell'"), true, 'the guard reuses the bridge-produced boot state, not a new flag')
+  assert.equal(count(bootBranch, 'sessionStorage.getItem'), 0, 'no new config switch read in the document arm')
+  assert.equal(count(bootBranch, 'localStorage.getItem'), 0, 'no new localStorage switch in the document arm')
+  assert.equal(has(src, "window.__POCKET_BOOT_STATE__==='shell'"), false, 'the shell boot-state guard is retired entirely')
 })
 
 // --- R2 / Task 2 -----------------------------------------------------------

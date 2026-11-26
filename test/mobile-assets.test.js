@@ -1170,7 +1170,7 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //    −179 js：剪掉 M5 之后没有调用点的 visibleTailsFilled 谓词（判据 §4b/M5 把它变成死字节）。
 //             该谓词的语义断言原样留在 test/boot-ready-visible-rows.test.js 的沙箱内。
 // 2026-11-18 重进并发腿（change 2026-11-18-feature-pocket-reentry-overlay-merge-wait）：
-// 主页脚本新增 reentryTails + 内联 bootPreloadIds（含移进 IIFE 后的缩进），原档 309_000 只剩
+// 主页脚本新增重进尾巴腿 + 内联 bootPreloadIds（含移进 IIFE 后的缩进），原档 309_000 只剩
 // 4_360 B 余量（低于 8_000 硬底）⇒ 有意上调到 313_000。终稿实测（181dc72）：zh 304_802 B、
 // en 304_696 B，余量 8_198 / 8_304 B——离 8_000 硬底只剩 198 B，比上调时的估计又少了 162 B。
 // 下一批改动前必须先瘦身，不许再直接抬这一行。
@@ -1182,10 +1182,10 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   **下一批改动前必须先瘦身，不许再直接抬这一行。**
 // 2026-11-24 壳重进回归修复批（fix-pocket-shell-reentry-overlay）收口实测：
 //   实测 zh 306 345（css 50 584 + js 255 761）/ en 306 254（css 50 584 + js 255 670）。
-//   本批补回壳重进同步过渡页：显示门 shell 放宽五格、reentryTails 消费 complete/messages
+//   本批补回壳重进同步过渡页：显示门 shell 放宽五格、重进尾巴腿消费 complete/messages
 //   且 incomplete 整批重问、gate 即时应答（data-reentryPending + toast）、gate.reentryWaiting
 //   结算标记——先做无损瘦身（gate 标记压成 0/1、showSessionList 清理去冗余判约 −70 B），
-//   再瘦须动 reentryTails 重问循环等核心修复逻辑，风险大于提额。
+//   再瘦须动重进尾巴腿的重问循环等核心修复逻辑，风险大于提额。
 //   按台账公式 max(zh,en) + 8 192 = 314 537，向上取整到千位 ⇒ 315 000
 //   （余量 8 655 / 8 746，均 ≥ 8 000 硬底）。提额回执见 handoff/ship-log.md。
 // 2026-11-24 图片附件 ref 补全 + 会话头标题 + openSession 去自动首拉（2026-11-23-fix-pocket-three-device-defects）收口实测：

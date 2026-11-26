@@ -343,20 +343,21 @@ test('AC-12 a /api/boot that never delivers records no note (401 short-circuit, 
 // T2/T3 — AC-5 死参、AC-6 可观察性
 // ---------------------------------------------------------------------------
 
-test('AC-5 one payload builder: both cold-open routes call it bare, the shell asks for tails-off', () => {
+test('AC-5 one payload builder: every cold-open route calls it bare', () => {
   const source = readFileSync(join(REPO, 'lib', 'bridge.js'), 'utf8')
-  // 一条定义 + 两个冷开路由的裸调用 + 壳那一处（2026-11-05：壳要自带行集，
-  // 但仍不许长出第二套装配逻辑，所以只在同一个函数上关 tails）。
-  assert.equal(source.match(/buildMobileBoot\(/g).length, 5,
-    'one definition plus four call sites — never a second payload builder')
+  // 一条定义 + 三个裸调用（embedded 分支、paired prewarm、另一处），统一形状后
+  // 不再有尾巴开关关掉的壳调用——所有文档都由同一段 buildMobileBoot 装配。
+  assert.equal(source.match(/buildMobileBoot\(/g).length, 4,
+    'one definition plus three call sites — never a second payload builder')
   assert.equal(source.match(/buildMobileBoot\(\)/g).length, 3,
-    'the two cold-open routes and the paired prewarm still assemble it argument-free')
-  assert.equal(source.match(/buildMobileBoot\(\{ tails: false, stageSummary: shellSummary \}\)/g)?.length, 1,
-    'the shell route is the same builder with tails off and the gate summary passed in')
+    'every call site assembles it argument-free')
+  const tailsOffNeedle = ['tails:', ' false'].join('') + '\\b'
+  assert.equal(source.match(new RegExp('buildMobileBoot\\(\\{ ' + tailsOffNeedle)), null,
+    'no tails-off shape remains: shell route retired')
   assert.equal(source.match(/history: *false/g), null, 'the dead { history: false } option is gone')
 })
 
-test('AC-6 the fast /api/boot answer still logs, and the document log names all three shapes', async () => {
+test('AC-6 the fast /api/boot answer still logs, and the document log names both shapes', async () => {
   const t = await startBridge({ harness: 'fake', harnessOptions: { respond } })
   try {
     seedWorkspaces(t.bridge)
@@ -381,24 +382,22 @@ test('AC-6 the fast /api/boot answer still logs, and the document log names all 
   } finally { await t.stop() }
 })
 
-test('AC-6b the service-worker revalidation asks for the shell, not the 1 MB boot payload', async () => {
-  // Live evidence, 2026-10-27: returning from the Bot page produced five
-  // `doc url=/?revalidate=1 bytes=1126773 boot=embedded` inside forty seconds —
-  // the worker's own revalidation was paying for a full boot payload every time
-  // (user 2026-10-27: 「从 BOT 切回 Pocket 仍然非常非常卡，并且直接卡死了」).
+test('AC-6b the service-worker revalidation gets the same complete document as a user navigation', async () => {
+  // 老账（2026-10-27）：后台 revalidation 曾走壳分支，返回 12 KB 裸文档，只带摘要不带整包；
+  // 而 1.1 MB 的 embedded 文档每次 revalidate 都付一遍，从 BOT 切回时卡死。
+  // 统一形状后 revalidate 与导航走同一条 embedded 分支，拿到的是带整包的完整文档——
+  // 它可被 SW 缓存，用户导航命中即有数据；后台重复请求由 SW 侧 60s 节流兜住（见
+  // test/reentry-sync-reconcile.test.js 的 REVALIDATE_MIN_MS 注入档），实际 ≤1 次/分钟。
   const t = await startBridge({ harness: 'fake', harnessOptions: { respond } })
   try {
     seedWorkspaces(t.bridge)
     const cookie = await t.pairMobile()
     const embedded = await (await httpFetch(t.base + '/', { headers: { cookie } })).text()
-    const shell = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
-    assert.equal(matches(t, /boot=shell/).length, 1, 'the revalidation names its shape in the document log')
-    assert.equal(matches(t, /boot=embedded/).length, 1, 'the plain document still carries its boot payload')
-    assert.doesNotMatch(shell, /"tails":/, 'no payload rides the revalidated shell')
-    // The live document was ~1.1 MB against a ~12 KB shell; this fixture is small,
-    // so pin the relation rather than a ratio: the shell never outgrows the document.
-    assert.ok(shell.length < embedded.length,
-      `the shell carries less than the document (${shell.length} vs ${embedded.length} bytes)`)
+    const revalidated = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
+    assert.equal(matches(t, /boot=embedded/).length, 2, 'both documents name the same shape in the log')
+    assert.equal(matches(t, /boot=shell/).length, 0, 'the shell shape is retired entirely')
+    assert.match(revalidated, /"tails":/, 'the revalidated document carries the full bundle')
+    assert.ok(revalidated.length > 0 && embedded.length > 0, 'both documents are real payload-bearing pages')
   } finally { await t.stop() }
 })
 

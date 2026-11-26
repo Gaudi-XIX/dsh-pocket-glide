@@ -249,7 +249,7 @@ function embeddedBoot(html) {
   return match ? JSON.parse(match[1]) : null
 }
 
-test('FIX-1：shell 形状的七数门在三键上给出真数字，roster 取不到时整份不发（fail-closed）', async () => {
+test('FIX-1：统一形状文档的七数门在三键上给出真数字，roster 取不到时三键留 null（fail-closed）', async () => {
   let rosterAnswers = true
   const t = await startBridge({
     harness: 'fake',
@@ -270,32 +270,32 @@ test('FIX-1：shell 形状的七数门在三键上给出真数字，roster 取�
       pinnedSessionIds: [],
     }
     const cookie = await t.pairMobile()
-    // 先走一趟普通文档：`_sessionListValue` 与 `_landingMessages` 都是那一趟落进缓存的
-    // （`lib/bridge.js:7782-7783`、`:8092`）。shell 那条门只认这两份 held 值。
+    // 先走一趟普通文档，让 `_sessionListValue` 与 `_landingMessages` 落进桥的 held 缓存
+    // （`lib/bridge.js:7782-7783`、`:8354`）。第二趟也要造同一份 embedded 文档。
     await httpFetch(t.base + '/', { headers: { cookie } })
     assert.equal(t.bridge._sessionListValue?.result?.ok, true, '会话列表已就绪（held 有值）')
 
-    // 把 roster 三处副本全清掉：壳分支那次 `await this.botRoster()`（`:7577`）必须真的发生，
-    // 而且它得把 `botWorkspaceCache.id` 一起写回来，否则 `landingSummary` 的 `:8992`
-    // 那道 `hidden === null` 会先一步把 `workspaces` 也打成 null。
+    // 把 roster 三处副本全清掉：embedded 分支里那次 `await this.botRoster()`（`:8220`）
+    // 必须真的发生，而且它得把 `botWorkspaceCache.id` 一起写回来，否则 `landingSummary`
+    // 的 `:9809` 那道 `hidden === null` 会先一步把 `workspaces` 也打成 null。
     t.bridge._botTeamValue = undefined
     t.bridge.botWorkspaceCache = undefined
     t.bridge.botRosterFlight = null
 
-    const shell = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
-    assert.equal(t.logs.filter((line) => /boot=shell/.test(line.message)).length, 1,
-      '这一趟走的确是壳分支（`lib/bridge.js:7568`），不是 embedded／handoff——否则整包也带 stageSummary，本用例就成了空转')
-    assert.equal(/"tails":/.test(shell), false, '壳里没有整包（`lib/handoff-boot-dedup.test.js:379` 同一条不变量）')
-    const boot = embeddedBoot(shell)
-    assert.ok(boot, '七数门全绿 ⇒ shell 必须带一份带行集的载荷（R15-2.2 甲）')
-    // 2026-11-05 change：壳必须自带 ws + sess 行集，否则关掉 PWA（sessionStorage 清空）
-    // 后重进拿到的又是一份画不出列表的空壳——那正是「重进卡死」的根。tails 仍不下发。
-    assert.equal(typeof boot.ws, 'object', '壳里带工作区行集，不是只有摘要')
-    assert.equal(typeof boot.sess, 'object', '壳里带会话行集')
+    // 统一形状后不再有 shell 分支；`/` 与 `/?revalidate=1` 都造 embedded 文档，恒带整包。
+    const doc = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
+    assert.equal(t.logs.filter((line) => /boot=embedded/.test(line.message)).length >= 1, true,
+      '这一趟走的是 embedded 分支（`lib/bridge.js:8119`）——统一形状后不再有 shell／handoff 之外的第三档')
+    const boot = embeddedBoot(doc)
+    assert.ok(boot, '七数门全绿 ⇒ 文档必须带一份完整载荷（R15-2.2 甲）')
+    // 2026-11-05 change：文档自带 ws + sess 行集，否则关掉 PWA（sessionStorage 清空）
+    // 后重进拿到的又是一份画不出列表的空壳——那正是「重进卡死」的根。尾巴也恒随文档下发。
+    assert.equal(typeof boot.ws, 'object', '文档里带工作区行集，不是只有摘要')
+    assert.equal(typeof boot.sess, 'object', '文档里带会话行集')
     assert.ok(Array.isArray(boot.sess?.items), '会话行集是可画的数组')
-    assert.equal(Object.keys(boot).includes('tails'), false, '尾巴包不随壳下发')
+    assert.ok('tails' in boot, '尾巴包随统一形状文档下发（不再有尾巴开关关掉的壳档）')
     const summary = boot.stageSummary
-    assert.ok(summary, '壳里的载荷带的正是 stageSummary')
+    assert.ok(summary, '文档里的载荷带的正是 stageSummary')
     assert.deepEqual(Object.keys(summary), LANDING_KEYS, '仍是同一份七键形状')
     const expectedBots = 1 + ROSTER_OTHERS.length
     const expectedRooms = ROSTER_ROOMS.length
@@ -308,19 +308,21 @@ test('FIX-1：shell 形状的七数门在三键上给出真数字，roster 取�
     assert.equal(summary.botSessions, expectedBots + expectedRooms, '与 roster 计数一致：3 + 2 = 5')
     assert.equal(summary.ready, true, '七数门要求 ready 为真；同时钉住旧格仍在')
 
-    // 负向：roster 取不到 ⇒ 三键停在 null（这里是 `lib/bridge.js:8987 if (team)` 不成立，
-    // 不是 `:8995` 那条「认不出快照」豁免）⇒ `:7582-7590` 的七数门拒绝整份摘要。
+    // 负向：roster 取不到 ⇒ 三键停在 null（`lib/bridge.js:9804 if (team)` 不成立，
+    // 不是 `:9809` 那条「认不出快照」豁免）⇒ 页面六数门拒绝整份摘要，不出卡（fail-closed）。
     // `botWorkspaceCache` 有意留在上一趟读出来的 `w-bot`：让失败只落在三键上、不牵连
-    // `workspaces`，这样「三键缺一个就整份不发」才是被单独钉住的那一条。
+    // `workspaces`，这样「三键缺一个就不露卡」才是被单独钉住的那一条。
     rosterAnswers = false
     t.bridge._botTeamValue = undefined
     t.bridge.botRosterFlight = null
-    const shell2 = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
-    assert.equal(t.logs.filter((line) => /boot=shell/.test(line.message)).length, 2,
-      '第二趟也走壳分支——「不发摘要」因此是七数门的裁决，不是走错了分支')
-    assert.equal(embeddedBoot(shell2), null,
-      'roster 取不到 ⇒ bots/botSessions/rooms 为 null ⇒ 七数门拒绝，摘要整份不发（fail-closed）')
-    assert.equal(/window\.__POCKET_BOOT__=/.test(shell2), false, '不发就是真的不在文档里')
+    const doc2 = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
+    const boot2 = embeddedBoot(doc2)
+    assert.ok(boot2, '统一形状文档恒发整包——fail-closed 由页面六数门拒绝，不是靠不发文档')
+    assert.equal(boot2.stageSummary?.bots, null, 'roster 取不到 ⇒ bots 留 null，不编 0')
+    assert.equal(boot2.stageSummary?.botSessions, null, 'botSessions 留 null')
+    assert.equal(boot2.stageSummary?.rooms, null, 'rooms 留 null')
+    assert.equal(boot2.stageSummary?.ready, true, 'ready 仍真，但三键 null ⇒ 页面门拒绝露卡')
+    assert.equal(/window\.__POCKET_BOOT__=/.test(doc2), true, '文档里确实有整包，只是三键为 null')
   } finally {
     await t.stop()
   }

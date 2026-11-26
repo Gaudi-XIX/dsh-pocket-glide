@@ -158,7 +158,6 @@ function openHarness() {
     streamConnected: false,
     openSeq: 0,
     poll: null,
-    bootGate: null,
     sessionCache: new Map(),
     tailCache: new Map(),
     // 只有一个有归属的行：unknown 的 id 不在这里。

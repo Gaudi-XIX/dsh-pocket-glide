@@ -1,7 +1,7 @@
 // 预载消息数量（阶梯第 4 格）的唯一口径 —— 本卡 T1–T5 的终点锚。
 //
 // 缺陷：同一个数在两处各算一遍。桥侧 `buildMobileBoot` 把 `stageSummary.messages`
-// 留在壳分支的 null 上、页侧 `reentryTails` 又按自己的 RPC 回包累加一遍，于是
+// 留在壳分支的 null 上、页侧重进尾巴腿又按自己的 RPC 回包累加一遍，于是
 // 「卡上写 4、真画出来 49」「壳形态恒留白」两种漂移同时存在（2026-10-21 用户原话）。
 // 定案：一个函数 `preloadMessageCount(tails, complete)`，只在桥侧算一次：
 //   ① 没数完（complete !== true）⇒ null，绝不写 0；
@@ -122,28 +122,30 @@ const rows = (n) => Array.from({ length: n }, (_, i) => ({
 }))
 
 // ---------------------------------------------------------------------------
-// T6.2 两形状：嵌入文档数本次，壳形状对本次数不出来就留白（不复用旧读数）
+// T6.2 统一形状：文档出本次读数，单一来源
 // ---------------------------------------------------------------------------
 
-test('T6.2 嵌入文档出本次读数，壳形状同源同数', async () => {
+test('T6.2 every document reports this trip\'s count from the one source', async () => {
   const items = rows(3)
   const bridge = makeBridge({ items })
   const embedded = await bridge.buildMobileBoot()
-  assert.equal(embedded.stageSummary.messages, 3, '嵌入文档：三个会话各一条用户消息 ⇒ 3')
-  assert.equal(bridge._landingMessages, 3, '带尾包那次落地的存底，只供本次嵌入式读数')
-  // pageWarmSummary 仍可读到上一次落地读数，但壳只发本次算出的唯一数。
+  assert.equal(embedded.stageSummary.messages, 3, '文档：三个会话各一条用户消息 ⇒ 3')
+  assert.equal(bridge._landingMessages, 3, '带尾包那次落地的存底，唯一读写点')
+  assert.equal('tails' in embedded, true, '尾巴包恒随文档下发')
+  // pageWarmSummary 仍可读到上一次落地读数，但文档只发本次算出的唯一数。
   bridge._sessionListValue = { result: { ok: true, value: { items } } }
   const warm = bridge.pageWarmSummary('landing')
   assert.equal(warm.messages, 3, '预热摘要命中同一个数')
-  const shell = await bridge.buildMobileBoot({ tails: false, stageSummary: warm })
-  assert.equal(shell.stageSummary.messages, 3, '壳与 embedded 同源同数（唯一填法在桥侧，判据①）')
-  assert.equal('tails' in shell, false, '壳形状仍然不带尾巴包（两形状只差体积）')
+  const again = await bridge.buildMobileBoot()
+  assert.equal(again.stageSummary.messages, 3, '再渲染一次仍是本次唯一填法的数（判据①）')
+  assert.equal('tails' in again, true, '再渲染一次也带尾巴包')
 })
 
-test('T6.2 壳形状显式传入旧读数也只发本次算出的数', async () => {
+test('T6.2 a fresh build ignores stale stored readings', async () => {
   const bridge = makeBridge({ items: rows(3) })
-  const shell = await bridge.buildMobileBoot({ tails: false, stageSummary: { messages: 7 } })
-  assert.equal(shell.stageSummary.messages, 3, '壳不照抄传入旧读数，只发本次唯一填法的数')
+  const boot = await bridge.buildMobileBoot()
+  assert.equal(boot.stageSummary.messages, 3, '只发本次算出的数，不沿用传入或缓存的旧读数')
+  assert.equal('tails' in boot, true, '没有尾巴开关关掉的档')
 })
 
 // ---------------------------------------------------------------------------
@@ -241,14 +243,12 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
   }
   // 无摘要趟的同步收卡在 firstFrameScript（changeRoot/tests/ 专项）；本 harness 只跑
   // 主脚本卡段，按同一道显示门收敛「主脚本开跑那一刻」的出生态（同 boot-overlay-counts）。
-  // 2026-11-24 壳重进回归修复：显示门放宽为五格（messages 允许 null），bootState='shell'
-  // 时镜像壳形状，否则保持原六键。
+  // 统一形状后显示门恒为六格 number，messages 不豁免（与 pages.js:787 同源）；
+  // bootState 的壳镜像与收卡门尾巴腿均已退役。
   const summary = bootPayload && bootPayload.stageSummary
-  const fiveKeys = ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms'].every((k) => typeof summary?.[k] === 'number')
-  const gateOpen = !!summary && summary.ready === true && fiveKeys &&
-    (bootState === 'shell'
-      ? summary.messages === null || typeof summary.messages === 'number'
-      : typeof summary.messages === 'number')
+  const sixKeys = ['workspaces', 'sessions', 'messages', 'bots', 'botSessions', 'rooms']
+    .every((k) => typeof summary?.[k] === 'number')
+  const gateOpen = !!summary && summary.ready === true && sixKeys
   if (!gateOpen) overlay.hidden = true
   const store = new Map()
   const sessionStorage = {
@@ -263,14 +263,14 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? 4 : sel === '.task-row' ? 4 : 0)
   }
   const $ = (id) => documentStub.getElementById(id)
-  const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark,setLegs:(p)=>{reentryLegs=p}}`
+  const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
     'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll', body
   )
   const api = make(
     $, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub,
-    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), bootState ? { __POCKET_BOOT_STATE__: bootState } : {},
+    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), {},
     () => bootPayload, null, () => new Promise(() => {}),
     (id, error) => {
       const box = documentStub.getElementById(id)
@@ -286,22 +286,17 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
 const STEP_MS = 200
 const advance = (h, beats = 4) => { for (let k = 0; k < beats; k += 1) h.tick(STEP_MS) }
 
-test('T6.2b 壳形态 messages 为 null 照样出卡：显示门五格，第四格留空等尾巴腿', () => {
-  // 2026-11-24 壳重进回归修复，与 boot-overlay-counts R2 同口径：壳摘要五格真值即露卡，
-  // messages 允许 null；E1（2026-11-25）起第四格右侧留空（不写「准备中」），真数由尾巴腿回填。
+test('T6.2b messages=null hides the card: six-key gate, fourth cell never fakes a number', () => {
+  // 与 boot-overlay-counts R2 / first-frame-verdict AC-P8 同口径：统一形状后没有
+  // 「shell 五格露卡」豁免，第四格数字不出来就不露卡，也不留「准备中」占位。
   const h = harness({
-    bootState: 'shell',
     bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: null, bots: 2, botSessions: 3, rooms: 1 } }
   })
   try {
-    assert.equal(h.overlay.hidden, false, '壳摘要五格真值 ⇒ 卡照样露')
-    assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
+    assert.equal(h.overlay.hidden, true, '六格里 messages 为 null ⇒ 卡不露')
     assert.equal(h.ovState[3], -1, '摘要里没有消息数，第 3 槽不成值')
-    assert.equal(h.rows[3].cell.textContent, '', 'E1：第四格右侧留空，不出「准备中」占位')
+    assert.equal(h.rows[3].cell.textContent, '', '第四格右侧留空，不出「准备中」占位')
     assert.equal(h.rows[3].cell._final, false, '留白是占位，不许定稿')
-    h.ovState[3] = 5
-    advance(h)
-    assert.equal(h.rows[3].cell.textContent, '5 条消息', '尾巴腿真数到手覆写占位')
   } finally {
     h.stop()
   }

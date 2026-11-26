@@ -138,7 +138,7 @@ function lineAt(html, marker, stopAtNewline = true) {
 
 test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 key 与形状，首屏可画且不自动拉 earlier', () => {
   const html = renderMobilePage({ locale: 'zh', boot: null })
-  assert.ok(html.includes('if(value&&value.tails)applyBootTails(value.tails)'), 'reentryTails 在 gate 前把尾巴写进 tailCache')
+  assert.ok(html.includes('if(b.tails)applyBootTails(b.tails)'), 'embedded 文档到达时 applyBootData 把尾巴写进 tailCache（统一形状，不再靠尾巴腿）')
   assert.ok(html.includes('const jd=tailCache.get(activeSession)'), 'paintInstantSession 读同一个 tailCache')
   assert.ok(html.includes('const poolHit=!!(tv&&tv.filled&&Array.isArray(tv.pack)&&tv.pack.length);'),
     'a filled one-screen pack is the pool hit — no fillTail, no earlier pull')

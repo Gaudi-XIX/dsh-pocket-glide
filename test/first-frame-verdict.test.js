@@ -227,21 +227,34 @@ test('AC-P7 the verdict stays silent while the boot card holds the page', async 
   assert.match(run.beacons[0].body, /verdict=card/)
 })
 
-// 2026-11-24 壳重进回归修复：壳文档的摘要 messages 恒 null（壳没有尾巴包），显示门
-// 放宽为五格后过渡卡在首帧照样露出来——裁决条保持 verdict=card，不落失败面。
-test('AC-P8 a shell reentry with a null-messages summary still shows the boot card (shell card)', async () => {
-  const payload = {
-    ws: { items: [] }, sess: { items: [] },
-    stageSummary: { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1, messages: null }
-  }
+// 判据 1（统一形状，无豁免格）：首帧门恒六格 typeof number，messages=null 也必须拒绝露卡。
+// 变异守卫：把 lib/pages.js:787 的 `ok=ok&&typeof sm.messages==='number'` 换成恒真，
+// 下面 messages=null 那一半会变成 verdict=card，本用例即红。
+test('AC-P8 six keys show the card; a null-messages summary hides it (no shell exemption)', async () => {
   const html = renderMobilePage({
-    locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'shell',
+    locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'embedded',
     assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
   })
-  const run = runVerdict(html, { shape: 'shell', rows: 0, payload, card: true })
-  run.limitTimer.fn()
-  assert.equal(run.box.hidden, true, '过渡卡在场上，裁决不落失败面')
-  const body = run.beacons[0].body
-  assert.match(body, /mode=shell/)
-  assert.match(body, /verdict=card/)
+  const sixKeys = { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1 }
+
+  // 六格齐全 ⇒ 过渡卡在场上，裁决不落失败面。
+  const good = runVerdict(html, {
+    shape: 'embedded', rows: 0, card: true,
+    payload: { ws: { items: [] }, sess: { items: [] }, stageSummary: { ...sixKeys, messages: 1 } }
+  })
+  good.limitTimer.fn()
+  assert.equal(good.box.hidden, true, '六格齐全 ⇒ 过渡卡在场，裁决不落失败面')
+  assert.match(good.beacons[0].body, /mode=embedded/)
+  assert.match(good.beacons[0].body, /verdict=card/)
+
+  // messages=null（第四格数不出来）⇒ 首帧门拒绝整份摘要，卡藏起，裁决落 failed。
+  const blank = runVerdict(html, {
+    shape: 'embedded', rows: 0, card: true,
+    payload: { ws: { items: [] }, sess: { items: [] }, stageSummary: { ...sixKeys, messages: null } }
+  })
+  blank.limitTimer.fn()
+  assert.equal(blank.box.hidden, false, 'messages=null ⇒ 不留卡，失败面出现')
+  assert.match(blank.beacons[0].body, /mode=embedded/)
+  assert.match(blank.beacons[0].body, /verdict=failed/)
 })
+

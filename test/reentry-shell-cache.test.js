@@ -68,29 +68,29 @@ async function readyBridge() {
   return { t, cookie }
 }
 
-test('J3 the revalidated shell ships the rows the landing paints, and no tails', async () => {
+test('J3 the revalidated document ships the rows the landing paints, with tails', async () => {
   const { t, cookie } = await readyBridge()
   try {
     const shellRes = await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })
     assert.equal(shellRes.status, 200)
-    assert.equal(shellRes.headers.get('x-pocket-cache'), 'app', '壳仍是 app-shell 候选')
+    assert.equal(shellRes.headers.get('x-pocket-cache'), 'app', '文档仍是 app-shell 缓存候选')
     const shell = await shellRes.text()
     const boot = embeddedBoot(shell)
     assert.ok(boot, '七数门全绿 ⇒ 文档里必须有 boot')
     // 这两格就是「首帧能不能画出列表」的全部条件（pages.js:3654 handoff 判据）。
-    assert.equal(typeof boot.ws, 'object', '工作区行集随壳下发')
-    assert.equal(typeof boot.sess, 'object', '会话行集随壳下发')
+    assert.equal(typeof boot.ws, 'object', '工作区行集随文档下发')
+    assert.equal(typeof boot.sess, 'object', '会话行集随文档下发')
     assert.ok(Array.isArray(boot.sess.items), 'sess.items 是页面直接铺的行数组')
     assert.ok(boot.sess.items.length > 0, '行集非空——空数组等于没修')
-    assert.equal('tails' in boot, false, '尾巴包仍不随壳下发（体积与卡顿的那道门）')
+    assert.equal('tails' in boot, true, '统一形状后尾巴包随任何文档下发（SW 缓存命中即有数据）')
     assert.equal(typeof boot.stageSummary, 'object', '七键摘要仍在，加载卡不改形状')
     assert.equal(boot.stageSummary.ready, true)
 
-    // 体积：壳必须远小于 embedded 全量（288 KB 那趟），否则 J2「重进不该更慢」失守。
+    // 体积：文档必须落在 cap + 骨架的新 400 KB 档内，否则 J2「重进不该更慢」失守。
     const embedded = await (await httpFetch(t.base + '/', { headers: { cookie } })).text()
-    assert.ok(embedded.length > shell.length, '全量文档比壳大')
-    assert.ok(shell.length <= 65_536, `壳 ${shell.length} B 必须落在 64 KB 档（K2），远小于 ${embedded.length} B`)
-    // K5：行集的三个数只有一个来源（`paintRows`），壳自己就得自证这一点。
+    assert.ok(shell.length <= 400_000, `文档 ${shell.length} B 必须落在 400 KB 档（K2），受 cap 300 KB 约束`)
+    assert.ok(embedded.length <= 400_000, `导航文档 ${embedded.length} B 也必须落在 400 KB 档`)
+    // K5：行集的三个数只有一个来源（`paintRows`），文档自己就得自证这一点。
     // 2026-11-25 裁定：第三格只数工作区会话行，BOT 卡行不算——sess.items 里多出的
     // BOT stub 行（如 r1）不进格上的数，故不再要求 sessions === 行集总数。
     const shellWsIds = boot.ws.items.flatMap((item) => item.sessionIds || [])
@@ -269,7 +269,7 @@ test('K4 an empty shell already in the cache is not a document: refetch, then th
   assert.doesNotMatch(body, /"stageSummary"/, '画不出列表的空壳不会被当成答案交出去')
 })
 
-test('K2 a heavy row set is cut to the shell budget and the three numbers still agree', async () => {
+test('K2 a heavy row set stays under the document cap and the three numbers still agree', async () => {
   const bigRows = []
   for (let i = 0; i < 60; i += 1) {
     bigRows.push({
@@ -278,7 +278,8 @@ test('K2 a heavy row set is cut to the shell budget and the three numbers still 
       projections: {
         values: {
           title: `重行 ${i}`,
-          // 每条 ~1.6 KB：60 条远超 45 000，逼出 fitShellBudget 的裁行分支。
+          // 每条 ~1.6 KB：60 条远超旧壳 45 KB 裁行线，本卡后由
+          // capBootPayload 的 tails 预算兜住（判据 5：上限 300 KB，不复活 1.1 MB 老账）。
           todos: Array.from({ length: 8 }, () => ({ text: 'x'.repeat(200), status: 'open' })),
         },
       },
@@ -305,29 +306,25 @@ test('K2 a heavy row set is cut to the shell budget and the three numbers still 
     const boot = embeddedBoot(shell)
     assert.ok(boot, `重行集文档里没有 boot：${shell.slice(0, 300)}`)
     const bootBytes = Buffer.byteLength(JSON.stringify(boot))
-    assert.ok(shell.length <= 65_536, `壳 ${shell.length} B 必须 ≤ 65 536`)
-    assert.ok(bootBytes <= 45_000, `boot ${bootBytes} B 必须 ≤ 45 000（壳自己的那半预算）`)
+    assert.ok(shell.length <= 400_000, `文档 ${shell.length} B 必须 ≤ 400 000（骨架 + cap，K2 新档）`)
+    assert.ok(bootBytes <= 300_000 + 32_768, `boot ${bootBytes} B 必须落在 cap 300 KB + 尾包余量内`)
     assert.equal(boot.stageSummary.sessions, boot.ws.items.flatMap((item) => item.sessionIds || []).length,
-      '裁行之后 sessions 与工作区卡上的行数仍同数（2026-11-25：BOT 行不算会话）')
-    assert.ok(boot.sess.items.length < bigRows.length, '重行集确实被护栏裁过（否则这条用例没测到护栏）')
-    assert.ok(boot.ws.items.every((item) => item.sessionIds.length <= boot.sess.items.length), '卡上的 id 随被裁的行一起缩')
+      'sessions 与工作区卡上的行数仍同数（2026-11-25：BOT 行不算会话）')
+    assert.ok(boot.sess.items.length >= bigRows.length,
+      '统一形状后没有第二套裁行逻辑，重行集全保留（+BOT stub），体积交给 cap 300 KB')
+    assert.ok(boot.ws.items.every((item) => item.sessionIds.length <= boot.sess.items.length), '卡上的 id 都在行集里')
   } finally {
     await t.stop()
   }
 })
 
-// --- 壳的 45,000 B 花在行上，不花在两份陈旧 id 清单上（change
-//     2026-11-06-fix-pocket-shell-rows-in-budget，M1/M2/M3）------------------
+// --- 完整文档的 stale id 清单仍随文发行（M1/M2/M3；统一形状后壳与导航同档）----
 //
-// 真机（2026-11-06 00:50，HEAD 9d9c858）：`/?revalidate=1` 的 boot 44,540 B 里
+// 真机（2026-11-06 00:50，HEAD 9d9c858）：旧壳的 boot 44,540 B 里
 // `ws.archivedSessionIds` 401 条占 18,848 B、`ws.hiddenSessionIds` 364 条占 17,109 B，
-// 合计 35,957 B —— 占掉整份壳预算的近八成，而这两份清单在壳里一行都不参与绘制
-// （`landingSummary` 早就按 hidden 与「未归属且已归档」逐行剔过）。剩下 8.5 KB 只装得下
-// 6 条 BOT 行：`stageSummary.sessions` 写着 29、四个工作区卡 `sessionIds` 全空，三次重进
-// 首帧都是 6 行 7 卡，其中 4 张是空卡。
-//
-// 改前的形状本条测不出来（钉 sha 无意义，故不引 pre-fix-baseline）：那两份清单恒随壳发行，
-// 任何「卡上有行」的断言在改前都只能拿到空数组。
+// 合计 35,957 B —— 旧壳裁行逻辑把两份清单当"不画行的开销"裁掉，逼出空卡。
+// 本卡统一形状后这两份清单恒随完整文档下发（页面靠它分「隐藏工作区」与「真无归属」），
+// 体积由 capBootPayload 300 KB 统一兜住，不再靠裁字段省空间。
 
 /** 真机比例的夹具：~1.4 KB 的行 × 24 + 6,000 条无行陈旧 id + 4 张卡。 */
 function heavyListFixture() {
@@ -383,34 +380,33 @@ async function heavyListBridge() {
 const shellBootOf = async (t, cookie) =>
   embeddedBoot(await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text())
 
-test('M1 the shell ships neither stale id list, and the embedded document keeps both', async () => {
+test('M1 every document ships the stale id lists, and no build mutates the shared snapshot', async () => {
   const { t, cookie, fixture } = await heavyListBridge()
   try {
     const boot = await shellBootOf(t, cookie)
-    assert.ok(boot, '七数门全绿 ⇒ 壳文档必须带 boot')
-    assert.equal('archivedSessionIds' in boot.ws, false, '壳不发行 archivedSessionIds')
-    assert.equal('hiddenSessionIds' in boot.ws, false, '壳不发行 hiddenSessionIds')
-    assert.ok(Array.isArray(boot.ws.pinnedSessionIds), '置顶清单照旧随壳发行（卡序要用）')
-    // 裁的是副本：桥内存里那份共享快照被别人读。
+    assert.ok(boot, '七数门全绿 ⇒ 文档必须带 boot')
+    assert.deepEqual(boot.ws.archivedSessionIds, fixture.stale, 'revalidate 文档带全量 archivedSessionIds')
+    assert.ok(Array.isArray(boot.ws.pinnedSessionIds), '置顶清单照旧随文档发行（卡序要用）')
+    // 造文档不得回写桥内存里那份共享快照（capBootPayload 只裁 tails，不裁 ws）。
     assert.equal(t.bridge.workspaceSnapshot.archivedSessionIds.length, fixture.stale.length,
-      '裁剪不回写共享快照')
-    // embedded 形状没这半预算的限制，页面要靠这两个字段分「隐藏工作区」与「真无归属」。
+      '造文档不回写共享快照')
+    // 导航文档与 revalidate 同档同清单，页面靠这两个字段分「隐藏工作区」与「真无归属」。
     const embedded = embeddedBoot(await (await httpFetch(t.base + '/', { headers: { cookie } })).text())
-    assert.deepEqual(embedded.ws.archivedSessionIds, fixture.stale, 'embedded 仍带全量 archivedSessionIds')
+    assert.deepEqual(embedded.ws.archivedSessionIds, fixture.stale, '导航文档也带全量 archivedSessionIds')
   } finally {
     await t.stop()
   }
 })
 
-test('M2/M3 the shell spends the budget on rows: every card paints, three numbers stay one', async () => {
+test('M2/M3 every document keeps every card row: cards paint, three numbers stay one', async () => {
   const { t, cookie, fixture } = await heavyListBridge()
   try {
     const boot = await shellBootOf(t, cookie)
     const shellBytes = await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text()
       .then((text) => text.length)
-    assert.ok(shellBytes <= 65_536, `壳 ${shellBytes} B 必须 ≤ 65,536`)
+    assert.ok(shellBytes <= 400_000, `文档 ${shellBytes} B 必须 ≤ 400,000（骨架 + cap）`)
     const bootBytes = Buffer.byteLength(JSON.stringify(boot), 'utf8')
-    assert.ok(bootBytes <= 45_000, `boot ${bootBytes} B 必须 ≤ 45,000`)
+    assert.ok(bootBytes <= 300_000 + 32_768, `boot ${bootBytes} B 必须落在 cap 300 KB + 尾包余量内`)
 
     // 测试意图取代：M2 原钉「壳一条都没被裁、24 行全在」；本轮 m00110 判据④ 让
     // 未被任何工作区卡认领的行（这里是 roster 合成的 3 条 BOT 会话）不落地首帧，
@@ -439,20 +435,18 @@ test('M2/M3 the shell spends the budget on rows: every card paints, three number
     const ungrouped = ids.filter((id) => !wsIds.includes(id) && !botIds.includes(id))
     assert.equal(wsIds.length + botIds.length + ungrouped.length, ids.length,
       '每张卡画的行数 + 未分组 = 行集总数')
-    assert.ok(!('archivedSessionIds' in boot.ws) && !('hiddenSessionIds' in boot.ws),
-      '这条断言的另一半：清单不发行才谈得上「钱花在行上」')
+    assert.ok('archivedSessionIds' in boot.ws,
+      '清单照旧随完整文档发行：卡上有行不靠裁掉这两份清单换空间')
   } finally {
     await t.stop()
   }
 })
 
 test('M3 the shell summary counts this document and shares the single messages source', async () => {
-  // `pageWarmSummary('landing')` 缓存的是上一次全量文档的读数。壳若整份沿用它，
-  // `fitShellBudget` 的 tracks 判据就是 false，裁完行也不重算 —— 真机正是这样
-  // 留下 items=6 / sessions=29。这条把「壳的 sessions 只可能等于本次行集」钉住。
+  // `pageWarmSummary('landing')` 缓存的是上一次文档的读数。若整份沿用旧读数，
+  // 真机曾留下 items=6 / sessions=29 的错配。这条把「sessions 只可能等于本次行集」钉住。
   // fix-pocket-landing-card4-single-source 后 messages 只有一条填法：桥侧
-  // buildMobileBoot 尾部一次算好，embedded 与壳同源同数；壳只是不下发 tails 包。
-  // 不接受调用方传进来的旧读数。
+  // buildMobileBoot 尾部一次算好，所有文档同源同数。
   const { t, cookie } = await readyBridge()
   try {
     const boot = await shellBootOf(t, cookie)
@@ -462,14 +456,14 @@ test('M3 the shell summary counts this document and shares the single messages s
     const embedded = await t.bridge.buildMobileBoot()
     assert.equal(boot.stageSummary.messages, embedded.stageSummary.messages,
       '壳与 embedded 的第四格同源同数（单一填法，判据①②）')
-    // 二次渲染：同一个唯一口径，读数不因再渲染一次而变化。
-    const again = await shellBootOf(t, cookie)
-    assert.ok(again, '二次壳渲染照常发货')
-    assert.equal(again.stageSummary.messages, boot.stageSummary.messages, '第二次壳渲染仍是同一来源读数')
-    // 壳形状直接调用：即便调用方带来旧读数，也只输出本次计算的唯一数。
-    const shellShape = await t.bridge.buildMobileBoot({ tails: false, stageSummary: { messages: 7 } })
-    assert.equal(shellShape.stageSummary.messages, embedded.stageSummary.messages,
-      '壳分支不沿用传入的旧读数，只发本次算出的数')
+    // 再渲染一次：同一唯一口径，读数不因再渲染一次而变化。
+    const again = await t.bridge.buildMobileBoot()
+    assert.ok(again, '二次渲染照常发货')
+    assert.equal(again.stageSummary.messages, boot.stageSummary.messages, '第二次渲染仍是同一来源读数')
+    // 形状已统一：调用方无需也不能再传尾巴开关 / 旧读数，裸调用即完整文档。
+    const fresh = await t.bridge.buildMobileBoot()
+    assert.equal(fresh.stageSummary.messages, embedded.stageSummary.messages,
+      '裸调用只发本次算出的数，没有第二套装配逻辑')
   } finally {
     await t.stop()
   }

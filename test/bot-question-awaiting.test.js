@@ -49,7 +49,7 @@ test('buildMobileBoot stamps a Bot-question row awaiting', async () => {
       view: { questions: { items: [{ botId: 'bot-a', sessionId: 'bot-sess-1', questionId: 'q1' }] } },
     },
   })
-  const boot = await bridge.buildMobileBoot({ tails: false })
+  const boot = await bridge.buildMobileBoot()
   const row = rowOf(bridge, 'bot-sess-1') ?? boot?.sess?.items?.[0]
   assert.equal(row?.awaitingQuestion, true)
 })
@@ -61,7 +61,7 @@ test('buildMobileBoot still stamps a Host-question row (no regression)', async (
     workspaceItems: WORKSPACE_ITEMS,
     pending: [['evt-1', { rpcId: 'r1', sessionId: 'w1a', questions: [{}] }]],
   })
-  const boot = await bridge.buildMobileBoot({ tails: false })
+  const boot = await bridge.buildMobileBoot()
   const stamped = boot?.sess?.items?.find((item) => item.sessionId === 'w1a')
   assert.equal(stamped?.awaitingQuestion, true)
 })
@@ -119,7 +119,7 @@ test('no questions anywhere ⇒ every row awaits false (not undefined)', async (
     items: [{ sessionId: 'w1a', updatedAt: now - 1000, blank: false }],
     workspaceItems: WORKSPACE_ITEMS,
   })
-  const boot = await bridge.buildMobileBoot({ tails: false })
+  const boot = await bridge.buildMobileBoot()
   const rows = boot?.sess?.items ?? []
   assert.ok(rows.length > 0)
   for (const item of rows) assert.equal(item.awaitingQuestion, false)

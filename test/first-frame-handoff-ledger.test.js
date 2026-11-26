@@ -117,20 +117,20 @@ test('AC-H3 each document shape carries its own __POCKET_BOOT_STATE__', async ()
     locale: 'zh', boot: bootPayload, icon: null, initialChat: false, bootState
   })
   assert.equal(shapeOf(make('handoff', null)), 'handoff')
-  assert.equal(shapeOf(make('shell', boot)), 'shell')
   assert.equal(shapeOf(make('embedded', boot)), 'embedded')
   assert.equal(shapeOf(make(null, boot)), null, 'no marker when the bridge has no shape to report')
 
-  // The real bridge reports `shell` for a service-worker revalidation: a payload-less
-  // document the worker is allowed to cache, so it must not look like a cold start.
+  // 统一形状后不再有 shell 档：service-worker 后台 `/?revalidate=1` 与用户导航走同一条
+  // embedded 分支，拿到的是带整包的可缓存文档——不再是「无载荷只给 worker 缓存的裸壳」。
   const t = await startBridge({ harness: 'fake', harnessOptions: { respond } })
   try {
     seedWorkspaces(t.bridge)
     const cookie = await t.pairMobile()
     const res = await httpFetch(`${t.base}/?revalidate=1`, { headers: { cookie } })
     const html = await res.text()
-    assert.equal(hasPayload(html), false)
-    assert.equal(shapeOf(html), 'shell')
+    assert.equal(hasPayload(html), true)
+    assert.equal(shapeOf(html), 'embedded')
+    assert.equal(res.headers.get('x-pocket-cache'), 'app', '后台文档与用户导航同一形状，同样可缓存')
   } finally {
     await t.stop()
   }

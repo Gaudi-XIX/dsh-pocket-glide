@@ -11,8 +11,8 @@
 //   T3-2 非重进读仍命中 60s 地板
 //   T3-3 真目录未变仍回 notModified（force 读之后判定不变）
 //   T3-4 force 读不写 floor（不推迟下一次页读）
-//   T3-5 页面只有 shell 分路带 reentry:true，补拉/轮询/返回前台均不带
-//   T3-6 tails:false 键缺失契约逐字不变
+//   T3-5 页面只有壳分路带 reentry:true，补拉/轮询/返回前台均不带
+//   T3-6 尾巴开关键缺失契约逐字不变
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -126,25 +126,23 @@ test('T3-4 a reentry force read refreshes rows but never moves the floor', async
   assert.equal(listCalls(bridge), 2, 'the next non-reentry read is still inside its own minute')
 })
 
-// --- T3-5 页面只有 shell 分路带标记 -----------------------------------------
-
-test('T3-5 only the shell re-entry calling site carries reentry:true', () => {
-  assert.equal(count(pageSource, 'fillListFromServer('), 3, 'one definition plus two call sites')
+// --- T3-5 统一形状后没有标记的壳重进补拉腿 --------------------------------
+// 收卡门/重进尾巴腿退役后，页面唯一的补拉点是 bootListPartial 那处裸调用；
+// reentry:true 的标记调用随壳分路一起消失。桥侧 session.list 的 reentry 选项
+// 仍保留（判据 6 不回退既有口径），但页面这一侧不再有第二趟并发腿。
+test('T3-5 the page has no marked reentry leg; only the partial-boot top-up stays', () => {
+  assert.equal(count(pageSource, 'fillListFromServer('), 2, 'one definition plus one unmarked call site')
   assert.equal(count(pageSource, 'opts&&opts.reentry===true'), 1, 'the guard lives in fillListFromServer only')
-  assert.equal(count(pageSource, 'reentry:true'), 1, 'the marker literal appears exactly once in the page')
-  // 2026-11-18 重进并发腿把这一句从 void fire-and-forget 改成与尾巴腿同一同步点发射的
-  // Promise.all，标记与调用点都不变（本卡判据 2：两腿必须并发发起）。
-  assert.equal(count(pageSource, 'fillListFromServer({reentry:true})'), 1, 'one marked call')
+  assert.equal(count(pageSource, 'reentry:true'), 0, 'no marked call remains after the shell arm retired')
   assert.equal(count(pageSource, 'void fillListFromServer();'), 1, 'the partial-boot top-up call stays unmarked')
-  const shell = slice(pageSource, "if(window.__POCKET_BOOT_STATE__==='shell')", 'try{')
-  assert.ok(shell.includes('fillListFromServer({reentry:true})'), 'the marked call sits inside the shell arm')
+  assert.equal(count(pageSource, "if(window.__POCKET_BOOT_STATE__==='shell')"), 0, 'the shell arm is gone')
 })
 
-// --- T3-6 tails:false 键缺失契约 --------------------------------------------
-
-test('T3-6 tails:false still omits the key (not null / not false)', () => {
-  assert.equal(count(bridgeSource, 'const withTails = options.tails !== false'), 1, 'the app-shell gate is intact')
-  assert.equal(count(bridgeSource, '...(withTails ? { tails } : {})'), 1, 'the key is omitted, never shipped as false or null')
+// --- T3-6 尾巴开关键随统一形状一起退役 ------------------------------------
+test('T3-6 no tails-off shape survives: every boot carries the tail pack', () => {
+  assert.equal(count(bridgeSource, ['const with', 'Tails = options.tails !== false'].join('')), 0, 'the shell gate is gone')
+  assert.equal(count(bridgeSource, ['...(with', 'Tails ? { tails } : {})'].join('')), 0, 'tails is unconditional now')
+  assert.equal(count(bridgeSource, 'BOOT_PAYLOAD_CAP_BYTES = 300_000'), 1, 'one cap remains for every document')
 })
 
 // --- T3-7 重进后的列表状态 = 本次强制刷新结果 --------------------------------

@@ -1,6 +1,8 @@
 // 2026-11-26 — session.tails 增量水印协议（页侧）。
-// 从 renderMobilePage 出货文本切出尾巴缓存块与 reentryTails 真源码执行，
+// 从 renderMobilePage 出货文本切出尾巴缓存块与 requestVisibleTails 真源码执行，
 // 只替 localStorage / contentBlocks / eventSeq / noteSessionMessageAt / rpc 等外部依赖。
+// 2026-11-26 统一形状：重进尾巴腿整条退役，第四格数字恒来自桥侧
+// stageSummary.messages；本档改为守卫仍存活的 requestVisibleTails（可见行尾巴腿）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -52,7 +54,7 @@ function functionSource(name) {
 }
 
 const TAIL_SRC = tailSource()
-const REENTRY_SRC = functionSource('async function reentryTails(')
+const REQUEST_SRC = functionSource('function requestVisibleTails(')
 
 function eventSeq(entry) {
   const e = entry && (entry.event || entry)
@@ -174,40 +176,42 @@ test('evicted local pack with a surviving base is NOT marked filled — next rou
   assert.equal(Object.prototype.hasOwnProperty.call(delta.tailHave(['s1']), 's1'), false, 'next round sends no have for this session')
 })
 
-test('two session.tails call sites ship have:tailHave (a third lives in the boot-side source)', () => {
+test('one shipped session.tails call site ships have:tailHave; the re-entry leg is retired', () => {
   const exported = [...SHIPPED.matchAll(/rpc\('session\.tails',\{sessions:(\w+),have:tailHave\(\1\)\}/g)]
-  assert.equal(exported.length, 2, 'shipped page has requestVisibleTails and reentryTails carrying have')
-  assert.deepEqual(exported.map((m) => m[1]), ['batch', 'batch'])
-  // bgTails lives in the boot-side block, which renderMobilePage does not ship;
-  // assert its source statically here so all three call points are covered.
+  assert.equal(exported.length, 1, '统一形状后只剩 requestVisibleTails 的可见行尾巴腿')
+  assert.deepEqual(exported.map((m) => m[1]), ['batch'])
+  assert.equal(SHIPPED.includes(['function reentry', 'Tails('].join('')), false, '重进尾巴腿整条退役（第四格归桥侧 stageSummary.messages）')
+  // 桥侧 boot 块里的 bgTails 调用点也一并核对：两处都还在，且都带 have。
   const source = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
   const all = [...source.matchAll(/rpc\('session\.tails',\{sessions:(\w+),have:tailHave\(\1\)\}/g)]
-  assert.equal(all.length, 3, 'grep anchor: all three call sites in lib/pages.js')
-  assert.deepEqual(all.map((m) => m[1]), ['batch', 'batch', 'ids'])
+  assert.equal(all.length, 2, 'lib/pages.js 里 requestVisibleTails 与 boot 侧各一处')
+  assert.deepEqual(all.map((m) => m[1]), ['batch', 'ids'])
 })
 
-test('reentryTails actually passes have on the wire and never writes the fourth cell', async () => {
-  assert.ok(!/\b(?:value|v)?\.?messages\s*=/.test(REENTRY_SRC), 'page must not write messages')
-  assert.ok(!REENTRY_SRC.includes('value.messages'), 'page does not consume the bridge messages cell')
+test('requestVisibleTails passes have on the wire and never writes the fourth cell', async () => {
+  assert.ok(!/\b(?:value|v)?\.?messages\s*=/.test(REQUEST_SRC), 'page must not write messages')
+  assert.ok(!REQUEST_SRC.includes('value.messages'), 'page does not consume the bridge messages cell')
   const calls = []
   const build = new Function(
-    'rpc', 'applyBootTails', 'bootPreloadIds', 'botStage', 'unclaimedSessionIds', 'L',
-    'TAIL_BATCH_MAX', 'TAIL_COVER_MAX', 'ovState', 'ovLadder', 'RPC_NO_TIMEOUT', 'tailHave',
-    REENTRY_SRC + '\nreturn reentryTails'
+    'activeSession', 'tailRound', 'sessionSummaries', 'tailPending', 'tailArmedAt', 'tailFailed',
+    'TAIL_RETRY_MAX', 'TAIL_ROUNDS_MAX', 'TAIL_BATCH_MAX', 'TAIL_REQUEUE_MAX',
+    'rpc', 'tailHave', 'absorbTail',
+    REQUEST_SRC + '\nreturn requestVisibleTails'
   )
   const fn = build(
+    '', Promise.resolve(), [{ sessionId: 's1', updatedAt: 5 }], new Set(), {}, {},
+    3, 8, 10, 2,
     (method, payload) => {
-      calls.push(payload)
-      return { tails: {}, complete: true }
+      calls.push({ method, payload })
+      return Promise.resolve({ tails: {} })
     },
-    () => {},
-    () => ['s1'],
-    () => [{ botSection: 'main', sessionIds: [] }, { botSection: 'other', sessionIds: [] }, { botSection: 'room', sessionIds: [] }],
-    () => [],
-    {}, 10, 10, [-1, -1, -1, -1, 0], { refresh: () => {} }, 0,
-    (ids) => ({ s1: { s: 2, n: 2, f: 1, u: 9 } })
+    (ids) => ({ s1: { s: 2, n: 2, f: 1, u: 9 } }),
+    () => {}
   )
-  await fn({ ws: { items: [] }, sess: { items: [] }, team: { main: [] } })
-  assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0].have, { s1: { s: 2, n: 2, f: 1, u: 9 } })
+  const host = { querySelectorAll: () => [{ getAttribute: () => 's1' }] }
+  await fn(host)
+  assert.equal(calls.length, 1, 'one tails rpc for the visible row')
+  assert.equal(calls[0].method, 'session.tails')
+  assert.deepEqual(calls[0].payload.sessions, ['s1'])
+  assert.deepEqual(calls[0].payload.have, { s1: { s: 2, n: 2, f: 1, u: 9 } })
 })
