@@ -486,3 +486,42 @@ test('the tail cache is bounded and drops the oldest entry first', async () => {
   assert.equal(bridge.tailsMemoryCache.has('old299'), true, 'the newest insertions survive')
   assert.equal(bridge.tailsMemoryCache.has('s1'), true, 'and the answer that just came back is kept')
 })
+
+// The preview page is the longer, newer answer (20 events vs the tail leg's 2);
+// it replaces the events, so seq stays the row's asOfSeq and lastMessageAt is recomputed.
+test('boot tail keeps the row seq and the newest message time of the preview page', async () => {
+  const records = Array.from({ length: 20 }, (_, index) => ({
+    seq: 1010 + index,
+    type: index % 2 === 0 ? 'user/message' : 'assistant/message',
+    time: 1010 + index
+  }))
+  const bridge = makeBridge({
+    items: [{ sessionId: 's1', updatedAt: Date.now() - 5000, running: false, projections: { asOfSeq: 5000 } }],
+    invokeHarness: async (endpoint, args) => {
+      if (endpoint !== 'session/page') return { ok: false }
+      const max = Number(args?.request?.maxMessages ?? 0)
+      return { ok: true, value: { records: max <= 24 ? records.slice(-2) : records, hasMore: false } }
+    }
+  })
+  const list = bridge.cachedSessionList
+  let reads = 0
+  bridge.cachedSessionList = async (...args) => {
+    reads += 1
+    const answer = await list(...args)
+    const asOfSeq = reads === 1 ? 5000 : 6000
+    return { ok: true, value: { ...answer.value, items: answer.value.items.map((row) => ({ ...row, projections: { ...row.projections, asOfSeq } })) } }
+  }
+  const payload = await bridge.buildMobileBoot()
+  const tail = payload.tails.s1
+  assert.ok(tail, 'the visible row keeps its tail')
+  assert.equal(tail.events.length, 20, 'the longer preview page replaces the tail leg page')
+  assert.equal(tail.seq, 5000)
+  const newest = tail.events.reduce((at, entry) => {
+    const type = String(entry?.type ?? '')
+    if (type !== 'user/message' && type !== 'assistant/message') return at
+    return typeof entry.time === 'number' && entry.time > at ? entry.time : at
+  }, 0)
+  assert.equal(Number.isSafeInteger(tail.lastMessageAt), true)
+  assert.ok(tail.lastMessageAt > 0, 'lastMessageAt is a positive safe integer')
+  assert.equal(tail.lastMessageAt, newest)
+})
