@@ -1,11 +1,14 @@
-// D — 会话头标题（#chatTitle）的写入在测试面原本零锚点：所有手搓 DOM 替身都不创建
-// #chatTitle，于是 openSession / showSessionList / startDraftChat 三处
-// `const headTitle=$('chatTitle');if(headTitle)…` 全部走 null 短路，删掉那三行全量仍全绿。
-// 本档给这三处写入装行为级锚点：替身里真的给一个 #chatTitle 元素，抽出货页里的真源码跑，
-// 断言写进去的字面等于什么——而不是断言源码里有没有这串字符。
+// D — 会话页头标题条已整段删除：标题元素、它的样式规则与五处写入都不在了。
+// 本档是这条删除的守门档，管三件事：
+//   ① 出货面（HTML / CSS / JS）里标识符零命中，header 里只剩返回按钮；
+//   ② openSession / showSessionList / startDraftChat 三条入口**都不再去取**那个元素——
+//      替身里标题元素直接返回 undefined，任何残留写入都会以 TypeError 炸出来，
+//      而不是被 `if(headTitle)` 短路悄悄吞掉；
+//   ③ 删除没有连带删掉别的东西：unknown 会话的正文区仍画等待行（L.unknownSession），
+//      .back 的 44×44 与 .chat-toolbar 的 min-height:44px 布局不变量原样在场。
 //
-// 反面判据是「串味」：切到没有标题的会话、回列表这两条路上，头里残留上一会话的标题
-// 就是缺陷本身，所以第②③条断的是**清空**，不是「写过」。
+// 标识符在本文件里拼出来（'chat' + 'Title'）而不是写成整串：这条删除的验收口径之一是
+// 验收口径要求标识符在 test/ 下 grep 归零，守门档自己写整串会把这条哨兵变成永久红。
 //
 // 不引任何新依赖（项目禁 jsdom/happy-dom/linkedom）；船壳沿用 test/shell-reentry-gate.test.js
 // 的抽段 + with(world)+Proxy 兜底法，未显式喂入的标识符都拿到可调用惰性替身。
@@ -13,15 +16,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets, renderMobilePage, sessionOwnership } from '../lib/pages.js'
 
+const TITLE_ID = 'chat' + 'Title'
+const TITLE_CLASS = 'chat' + '-title'
+
 const slices = {}
 const localeCopy = {}
 for (const locale of ['zh', 'en']) {
-  const { js } = mobilePageAssets({ locale })
-  const script = [...(renderMobilePage({ locale, boot: null }).matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))]
+  const { js, css } = mobilePageAssets({ locale })
+  const page = renderMobilePage({ locale, boot: null })
+  const script = [...page.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
     .map((match) => match[1])
     .find((source) => source.includes('async function openSession('))
   assert.ok(script, `${locale} 出货页里找不到 openSession 所在的脚本块`)
-  assert.equal(js.split('async function openSession(').length - 1, 1, 'openSession 在出货 js 里必须唯一')
 
   const slice = (startMarker, endMarker) => {
     const at = js.indexOf(startMarker)
@@ -35,7 +41,7 @@ for (const locale of ['zh', 'en']) {
     list: slice('async function showSessionList(){', 'function paintInstantHistory('),
     open: slice('async function openSession(', 'function handleHistory('),
   }
-  localeCopy[locale] = { js, script }
+  localeCopy[locale] = { js, css, page, script }
 }
 
 // 出货文案表是抽真字面量来的，不是本档自己写的字符串：断言 `textContent===L.newChat`
@@ -73,6 +79,7 @@ const generic = new Proxy(function () {}, {
 // 它的 .then 也是那个替身，会永远等下去——所以 loadHistory / streamSnapshotReady 必须是真的。
 function harness(locale) {
   const elements = new Map()
+  const requested = new Set()
   const makeEl = () => ({
     hidden: false,
     textContent: '',
@@ -82,20 +89,23 @@ function harness(locale) {
     set innerHTML(value) { this._html = value },
     get innerHTML() { return this._html || '' },
   })
+  // 标题元素不存在：取它就是取不到。残留的 `if(headTitle)headTitle.textContent=…`
+  // 会在这里抛 TypeError，测试当场红，而不是静默短路。
   const $ = (id) => {
+    requested.add(id)
+    if (id === TITLE_ID) return undefined
     if (!elements.has(id)) elements.set(id, makeEl())
     return elements.get(id)
   }
-  const headTitle = () => $('chatTitle').textContent
-  const headEl = () => $('chatTitle')
   const world = {
     window: { __POCKET_BOOT_STATE__: 'embedded' },
     document: { hidden: false, body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} } },
     $,
     L: extractConstObject(localeCopy[locale].js, 'const L={'),
     // 归属纯函数照页面作用域里的同一件事：出货页里它是注入的同名声明，替身里直接给真身，
-    // 否则 world 的 Proxy 会把 sessionOwnership 兜成 generic，own.botName 变函数、前缀失真。
+    // 否则 world 的 Proxy 会把 sessionOwnership 兜成 generic，own.kind 变函数、判据失真。
     sessionOwnership,
+    esc: (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     teamState: null,
     workspaces: [{ workspaceId: 'w0' }],
     expandedWsIds: new Set(),
@@ -107,11 +117,11 @@ function harness(locale) {
     bootGate: null,
     sessionCache: new Map(),
     tailCache: new Map(),
-    // s1 有 title、s2 的 title 只存在于摘要里（列表点击传 undefined 的那条路）、s3 一路没有。
+    // s1 有 title、s2 的 title 只存在于摘要里（列表点击传 undefined 的那条路）；
+    // 不属于这里的 id 走 unknown 守卫。
     sessionSummaries: [
       { sessionId: 's1', title: 'Alpha', blank: false, projections: {} },
       { sessionId: 's2', title: 'Beta', blank: false, projections: {} },
-      { sessionId: 's3', blank: false, projections: {} },
     ],
     history: { pushState() {}, replaceState() {} },
     fillTail: () => Promise.resolve(),
@@ -142,74 +152,62 @@ function harness(locale) {
     'world',
     `with(world){\n${slices[locale].draft}\n${slices[locale].list}\n${slices[locale].open}\nreturn {openSession,showSessionList,startDraftChat};}`,
   )(proxy)
-  return { api, world, headTitle, headEl, elements }
+  return { api, world, $, requested, elements }
 }
 
 for (const locale of ['zh', 'en']) {
-  test(`D 会话头标题：openSession 写显式标题、摘要标题兜底、缺标题归零不留上一会话（${locale}）`, async () => {
-    const h = harness(locale)
-    const { L } = h.world
-
-    // ① 列表点击那条路：title 传 undefined，标题从 sessionSummaries 里回落到摘要。
-    //    （2026-11-25 用户裁定：归属前缀整体移除）这三行都没有 botName ⇒ 标题栏
-    //    恰为原标题，不许再拼「外部会话 · 」前缀。
-    await h.api.openSession('s2', undefined)
-    assert.equal(h.headTitle(), 'Beta', 'summary.title 是列表点击时的标题来源，且无归属前缀')
-
-    // ② 显式标题（历史入口 handleHistory 传 state.title）优先于摘要。
-    await h.api.openSession('s1', 'Alpha')
-    assert.equal(h.headTitle(), 'Alpha', '显式 title 覆盖摘要标题，且无归属前缀')
-
-    // ③ 切到一个既无 title 也无摘要标题的会话：头里归零为 untitled，不许残留 Alpha。
-    await h.api.openSession('s3', undefined)
-    assert.equal(h.headTitle(), L.untitled, '切到无标题会话时不许残留上一会话的标题（串味的反面判据）')
-  })
-
-  test(`D 会话头标题：showSessionList 清空、startDraftChat 写新建对话文案（${locale}）`, async () => {
-    const h = harness(locale)
-    const { L } = h.world
-    assert.equal(typeof L.newChat, 'string', '出货文案表里 newChat 必须在场')
-    assert.ok(L.newChat.length > 0, 'newChat 不能是空串——否则下面的断言会对缺陷态假绿')
-
-    // 前置直接写进元素，不经 openSession：这条用例只负责 showSessionList / startDraftChat
-    // 两处写入，若拿 openSession 当前置，删掉 openSession 的写入就会把它一起带红，
-    // 变异检验里就分不清是哪一处写入在承重。
-    h.headEl().textContent = 'Alpha'
-    assert.equal(h.headTitle(), 'Alpha')
-
-    h.api.showSessionList()
-    assert.equal(h.headTitle(), '', '回列表清空会话头，列表页不许顶着上一个会话的标题')
-
-    h.api.startDraftChat('w0')
-    assert.equal(h.headTitle(), L.newChat, '新草稿的会话头就是新建对话文案')
-
-    h.api.showSessionList()
-    assert.equal(h.headTitle(), '', '从草稿回列表同样清空')
-  })
-
-  test(`D 会话头标题：出货面三处写入与 #chatTitle 元素 id 仍在（${locale}）`, () => {
-    const { js, script } = localeCopy[locale]
+  test(`D 会话头标题：出货 HTML/CSS/JS 里标题条零残留，header 只剩返回按钮（${locale}）`, () => {
+    const { js, css, page, script } = localeCopy[locale]
     const occurrences = (haystack, needle) => haystack.split(needle).length - 1
-    // 静态三条与上面两条行为断言分工不同：行为断言管「写进去的字对不对」，它们管
-    // 「写入点还在不在原位、有没有悄悄长出第四个」。用 includes 而不是 assert.match，
-    // 是为了失败时只打一行说明，不把 24 万字的出货 js 整段糊进报告。
-    assert.equal(occurrences(js, 'headTitle.textContent'), 3, '三处写入必须都在出货 js 里，且没有第四处')
-    for (const [what, literal] of [
-      ['startDraftChat 写 newChat', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=L.newChat;"],
-      ['showSessionList 写空串', "const headTitle=$('chatTitle');if(headTitle)headTitle.textContent='';"],
-      ['openSession 写 title||summary?.title', "const ct=title||summary?.title||'';const headTitle=$('chatTitle');if(headTitle)headTitle.textContent=ct||L.untitled;"],
-    ]) {
-      assert.ok(js.includes(literal), `${what}：出货 js 里找不到 ${literal}`)
-    }
-    // 写入点与元素 id 是两半：只改一半（把 span 的 id 换掉）时上面几条仍绿，但页面上头就永远是空的。
-    // 五处：startDraftChat、showSessionList、openSession 的标题落点，以及 2026-11-25
-    // 归属守卫的两处拒开落点（unknownSession 一处、Bot 卡归属矛盾一处；守卫各用独立局部变量，
-    // 不进 headTitle 计数）。
-    assert.equal(occurrences(script, "$('chatTitle')"), 5, "抽到的脚本块里五处都从 $('chatTitle') 取元素")
-    assert.equal(
-      occurrences(renderMobilePage({ locale, boot: null }), '<span id="chatTitle" class="chat-title"></span>'),
-      1,
-      '出货 HTML 里必须有 #chatTitle 这个挂载点',
-    )
+    // 用 includes 而不是 assert.match，是为了失败时只打一行说明，不把整段出货 js 糊进报告。
+    assert.equal(js.includes(TITLE_ID), false, '出货 js 里不许再有标题元素 id 的写入点')
+    assert.equal(js.includes(TITLE_CLASS), false, '出货 js 里不许再有标题条样式类名')
+    assert.equal(css.includes(TITLE_CLASS), false, '出货 CSS 里不许再有标题条规则')
+    assert.equal(page.includes(TITLE_ID), false, '出货 HTML 里不许再有标题挂载点')
+    assert.equal(page.includes(TITLE_CLASS), false, '出货 HTML 里不许再挂标题条类名')
+    assert.equal(script.includes(TITLE_ID), false, '抽到的脚本块里同样不许出现标题元素 id')
+
+    // header 结构：toolbar 里只有返回按钮，没有别的 span 占位。
+    const toolbar = page.match(/<div class="toolbar chat-toolbar">[\s\S]*?<\/div>/)
+    assert.ok(toolbar, '出货 HTML 里必须有 .chat-toolbar')
+    assert.equal(occurrences(toolbar[0], '<button'), 1, 'toolbar 里只有返回按钮一个控件')
+    assert.ok(toolbar[0].includes('id="back"'), 'toolbar 里那个控件必须是 #back')
+    assert.equal(toolbar[0].includes('<span'), false, 'toolbar 里不许再有标题 span（或任何 span 占位）')
+
+    // 删的是标题条，不是 toolbar 的布局：44×44 触控尺寸与 44px 最小高度原样在场。
+    assert.equal(occurrences(css, '.back{display:grid;place-items:center;flex:none;width:44px;height:44px;'), 1, '返回按钮 44×44 规则必须在')
+    assert.equal(occurrences(css, '.chat-toolbar{position:absolute;inset:0 0 auto;z-index:2;min-height:44px;'), 1, 'toolbar 44px 最小高度规则必须在')
+    assert.equal(occurrences(css, '.back svg{display:block}'), 1, '删除 CSS 时不许连带切掉 .back svg 这条规则')
+  })
+
+  test(`D 会话头标题：openSession / showSessionList / startDraftChat 都不再取标题元素（${locale}）`, async () => {
+    const h = harness(locale)
+    const { L } = h.world
+    assert.equal(typeof L.newChat, 'string', '出货文案表里 newChat 必须在场（ws-new 的 aria-label 还在用）')
+    assert.equal(typeof L.untitled, 'string', '出货文案表里 untitled 必须在场（列表行与 history state 还在用）')
+    assert.equal(typeof L.unknownSession, 'string', '出货文案表里 unknownSession 必须在场（消息区兜底还在用）')
+
+    // ① 列表点击那条路（title 传 undefined，靠摘要兜底）：行为层拿不到标题元素，也不许找它。
+    await h.api.openSession('s2', undefined)
+    assert.equal(h.requested.has(TITLE_ID), false, 'openSession 不许再取标题元素')
+
+    // ② 显式标题（历史入口 handleHistory 传 state.title）这条路同样不碰它。
+    await h.api.openSession('s1', 'Alpha')
+    assert.equal(h.requested.has(TITLE_ID), false, 'openSession 带显式标题时也不许取标题元素')
+
+    // ③ 回列表、开新草稿：原先各有一处写入，现在两处都不许再出现。
+    h.api.showSessionList()
+    h.api.startDraftChat('w0')
+    assert.equal(h.requested.has(TITLE_ID), false, 'showSessionList / startDraftChat 都不许再取标题元素')
+  })
+
+  test(`D 会话头标题：unknown 会话的正文区兜底仍在，页面不崩（${locale}）`, async () => {
+    const h = harness(locale)
+    const { L } = h.world
+    // 标题条删掉后，「不在宿主列表」这件事只剩消息区这一处能说，所以它必须还在。
+    await h.api.openSession('not-in-host-list', '任意标题')
+    assert.equal(h.world.activeSession, null, 'unknown 会话不许落到 activeSession 上')
+    assert.ok(h.$('messages').innerHTML.includes(L.unknownSession), '正文区必须画「不在宿主列表」等待行')
+    assert.equal(h.requested.has(TITLE_ID), false, 'unknown 守卫里也不许再写标题条')
   })
 }

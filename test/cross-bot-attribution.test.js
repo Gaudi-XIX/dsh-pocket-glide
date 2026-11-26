@@ -10,7 +10,7 @@
 //   ④ 两条同名「设计」但归属不同的行渲染后可区分（Bot 名前缀 vs 外部会话前缀）；
 //   ⑤ fetchEarlierPage 的 provenance 守卫四态（无 provenance／请求号不在名单／项越界／全合规）。
 //
-// 房规（同 test/pages-chat-title.test.js / test/landing-bot-cards.test.js）：被测对象是
+// 房规（同本仓其他抽段档，如 test/landing-bot-cards.test.js）：被测对象是
 // `mobilePageAssets()` 出货壳里的真函数，按大括号配平抽出来塞进 `new Function` 沙箱跑；
 // 不引任何新依赖（项目禁 jsdom/happy-dom/linkedom），替身只补 DOM 与网络器官。
 import test from 'node:test'
@@ -88,7 +88,7 @@ test('sessionOwnership 四态：team 命中→bot，summaries 带 botName→part
 
 // ---------------------------------------------------------------- ② openSession 的 unknown 守卫
 
-// 复用 pages-chat-title 的抽段 + with(world)+Proxy 兜底法，只多给一个计数 rpc 与真实的 esc。
+// 复用本仓页面档的抽段 + with(world)+Proxy 兜底法，只多给一个计数 rpc 与真实的 esc。
 function extractConstObject(source, marker) {
   const at = source.indexOf(marker)
   assert.ok(at >= 0, `出货 js 找不到 ${marker}`)
@@ -137,7 +137,9 @@ function openHarness() {
     set innerHTML(value) { this._html = value },
     get innerHTML() { return this._html || '' },
   })
+  const requestedIds = new Set()
   const $ = (id) => {
+    requestedIds.add(id)
     if (!elements.has(id)) elements.set(id, makeEl())
     return elements.get(id)
   }
@@ -193,16 +195,16 @@ function openHarness() {
     'world',
     `with(world){\n${sliceSource('async function openSession(', 'function handleHistory(')}\nreturn {openSession};}`,
   )(proxy)
-  return { api, world, $, rpcCalls }
+  return { api, world, $, rpcCalls, requestedIds }
 }
 
-test('openSession 对未归属会话（unknown）不发任何 rpc、标题写 unknownSession 文案、activeSession 归 null', async () => {
+test('openSession 对未归属会话（unknown）不发任何 rpc、正文区画等待行、activeSession 归 null', async () => {
   const h = openHarness()
   const { L: labels } = h.world
   await h.api.openSession('session-unknown-x', '任意标题')
 
   assert.equal(h.rpcCalls.length, 0, 'unknown 会话一条 rpc（含 session.history / loadHistory / fillTail）都不许发')
-  assert.equal(h.$('chatTitle').textContent, labels.unknownSession, '标题栏写「不在宿主列表」文案')
+  assert.equal(h.requestedIds.has('chat' + 'Title'), false, '标题条已整段删除：页面不再取标题元素')
   assert.equal(h.world.activeSession, null, 'activeSession 不落到未知会话上')
   assert.ok(h.$('messages').innerHTML.includes(labels.unknownSession), '正文区画等待行文案，不画任何未知会话内容')
 })
@@ -216,7 +218,7 @@ test('从 Bot 卡点开时，若该 sessionId 归属的是另一个 Bot，整条
 
   assert.equal(h.rpcCalls.length, 0, '归属矛盾时一条 rpc 都不许发，更不能去读这条会话的正文')
   assert.equal(h.world.activeSession, null, 'activeSession 不落到别人的会话上')
-  assert.equal(h.$('chatTitle').textContent, labels.unknownSession, '标题报「无法打开」而不是画别人的内容')
+  assert.ok(h.$('messages').innerHTML.includes(labels.unknownSession), '拒开时正文区画「无法打开」等待行，而不是画别人的内容')
 })
 
 test('从 Bot 卡点开且归属一致时正常放行（expectBot 守卫不误伤）', async () => {
