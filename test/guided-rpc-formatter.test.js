@@ -101,7 +101,8 @@ function buildHarness({
     String,
     Boolean,
     Promise,
-    Error
+    Error,
+    tailHave: () => ({}),
   }
   const names = Object.keys(scope)
   const factory = new Function(...names, `${script}\nreturn { rpc, bgTails }`)

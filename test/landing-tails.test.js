@@ -172,10 +172,12 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     extractFunction(js, 'eventSeq'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
+    extractFunction(js, 'tailHave'),
+    extractFunction(js, 'absorbTail'),
     extractFunction(js, 'requestVisibleTails'),
   ].join('\n')
 
-  return new Function('rpc, taskState, noteSessionMessageAt, renderWorkspaces, fakeHost, state', `
+  return new Function('rpc, taskState, noteSessionMessageAt, renderWorkspaces, fakeHost, state, saveTailBase', `
     const TAIL_TEXT_LIMIT=${limitOf()}
     const TAIL_PACK_MAX=${packMaxOf()}
     const TAIL_CACHE_MAX=${cacheMaxOf()}
@@ -194,7 +196,7 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     }
   `)(rpcImpl, (s) => s.state || '', (...a) => { state.stamps = state.stamps || []; state.stamps.push(a) }, () => { state.paints = (state.paints || 0) + 1 }, () => ({
     querySelectorAll: (sel) => sel === '.task-row[data-id]' ? (state.visible || []).map((id) => ({ getAttribute: () => id })) : []
-  }))
+  }), undefined, () => {})
 }
 
 test('rows whose stamp did not move are never pulled, and a running row is pulled too', async () => {
@@ -433,9 +435,9 @@ test('the pack cache is bounded — full records must not pile up unbounded', as
 test('the batch is prefetch only: no tail line in the row, no re-render after it', () => {
   const js = assets.zh.js
   assert.doesNotMatch(js, /task-copy[^]*msg-tail[^]*tailTextOf/, 'the landing row paints no message text — prefetch only (m02164①)')
-  assert.match(js, /rpc\('session\.tails',\{sessions:batch\},60000\)/, '每批尾包按 60s 自己的预算算，不吃 12s 默认档（桥 4 路并发翻 Host 页，一页 465–719ms）')
+  assert.match(js, /rpc\('session\.tails',\{sessions:batch,have:tailHave\(batch\)\},60000\)/, '每批尾包按 60s 自己的预算算，不吃 12s 默认档（桥 4 路并发翻 Host 页，一页 465–719ms）；同时上报本批已缓存的 have 供桥侧切增量（fix-pocket-tails-delta-watermark）')
   assert.match(js, /if\(host\.innerHTML!==html\)host\.innerHTML=html;requestTailBootRound\(host\);requestVisibleTails\(host\)/, '首屏那一轮立即补、之后的接续轮次也随着每次重画（m02267 用户：「进去主页以后再加载」）')
-  assert.match(js, /extracted\.pack=tailPack\(hit\.events\);extracted\.filled=true;tailCache\.set\(id,extracted\)/, 'the pack is cached whole, not clipped to one line (m01005①), and it is stamped filled in the same breath (判据 2(c) 的可见行证据就是这枚章)')
+  assert.match(js, /pack=tailPack\(hit\.events\);extracted=extractTail\(hit\.events\)\}extracted\.pack=pack;extracted\.filled=true;tailCache\.set\(id,extracted\)/, 'the pack is cached whole, not clipped to one line (m01005①), and it is stamped filled in the same breath (判据 2(c) 的可见行证据就是这枚章)；absorbTail 把全量与增量两条路径都收口到这一处写入')
   // A batch that lands must not rebuild the list: the reader is scrolling it.
   // Cut the real function out of the asset — a whole-file regex would happily
   // match renderWorkspaces() defined a thousand lines below the fetch.
@@ -499,12 +501,15 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
     extractFunction(js, 'contentBlocks'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
+    extractFunction(js, 'tailHave'),
+    extractFunction(js, 'absorbTail'),
     extractFunction(js, 'applyBootTails'),
   ].join('\n')
   const fn = new Function(
     'tails',
     `const tailCache = new Map(), tailArmedAt = {}, tailFailed = {}, TAIL_PACK_MAX = ${packMaxOf()}, TAIL_CACHE_MAX = ${cacheMaxOf()}, TAIL_TEXT_LIMIT = ${limitOf()};
      function noteSessionMessageAt(id, time) {}
+     function saveTailBase() {}
      ${body}
      applyBootTails(tails);
      return { tailCache, tailArmedAt, tailFailed };`

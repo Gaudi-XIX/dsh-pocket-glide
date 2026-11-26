@@ -697,7 +697,7 @@ test('R7 出货页两条腿都不设人为超时：走 RPC_NO_TIMEOUT，全局 1
   assert.equal(SHIPPED.includes('BOOT_OVERLAY_MAX_MS'), false, '人为上界常量已删除')
   assert.ok(/const RPC_NO_TIMEOUT=0;/.test(SHIPPED), '「不限时」是一个具名档位，不是随手一个 0')
   assert.ok(
-    /rpc\('session\.tails',\{sessions:batch\},RPC_NO_TIMEOUT\)/.test(SHIPPED),
+    /rpc\('session\.tails',\{sessions:batch,have:tailHave\(batch\)\},RPC_NO_TIMEOUT\)/.test(SHIPPED),
     '尾巴腿不掐表：桥什么时候答就什么时候算'
   )
   assert.ok(

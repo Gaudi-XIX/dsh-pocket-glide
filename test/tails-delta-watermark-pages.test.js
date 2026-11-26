@@ -1,0 +1,186 @@
+// 2026-11-26 — session.tails 增量水印协议（页侧）。
+// 从 renderMobilePage 出货文本切出尾巴缓存块与 reentryTails 真源码执行，
+// 只替 localStorage / contentBlocks / eventSeq / noteSessionMessageAt / rpc 等外部依赖。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { renderMobilePage } from '../lib/pages.js'
+
+const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
+const KEY = 'dsh_pocket_tail_base'
+const AT = 1_760_000_000_000
+
+function script() {
+  const blocks = [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+  const block = blocks.find((source) => source.includes('function absorbTail('))
+  assert.ok(block, '出货页里找不到 absorbTail 定义')
+  return block
+}
+
+function tailSource() {
+  const source = script()
+  const start = source.indexOf('const TAIL_TEXT_LIMIT=')
+  assert.ok(start >= 0, '找不到尾巴缓存块起点')
+  const marker = 'function tailHave(ids){'
+  const at = source.indexOf(marker)
+  assert.ok(at >= 0, '找不到 tailHave')
+  const end = source.indexOf('\n', at)
+  return source.slice(start, end < 0 ? source.length : end)
+}
+
+function functionSource(name) {
+  const source = script()
+  const start = source.indexOf(name)
+  assert.ok(start >= 0, '找不到 ' + name)
+  let depth = 0
+  let quote = null
+  for (let i = source.indexOf('{', start); i < source.length; i += 1) {
+    const ch = source[i]
+    if (quote) {
+      if (ch === '\\') { i += 1; continue }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+    if (ch === '{') depth += 1
+    else if (ch === '}') {
+      depth -= 1
+      if (depth === 0) return source.slice(start, i + 1)
+    }
+  }
+  throw new Error(name + ' 的括号没配平')
+}
+
+const TAIL_SRC = tailSource()
+const REENTRY_SRC = functionSource('async function reentryTails(')
+
+function eventSeq(entry) {
+  const e = entry && (entry.event || entry)
+  const s = e && e.seq
+  return typeof s === 'number' ? s : -1
+}
+
+function rec(seq, text) {
+  return {
+    event: {
+      seq,
+      type: 'user/message',
+      time: AT + seq,
+      data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text }] } }
+    }
+  }
+}
+
+function tailEnv(seed = {}) {
+  const store = new Map(Object.entries(seed))
+  const localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  }
+  const notes = []
+  const build = new Function(
+    'localStorage', 'contentBlocks', 'eventSeq', 'noteSessionMessageAt',
+    TAIL_SRC + '\nreturn {tailCache,tailArmedAt,tailHave,absorbTail,loadTailBase,saveTailBase,tailPack,extractTail,TAIL_BASE_MAX,TAIL_BASE_KEY}'
+  )
+  const api = build(
+    localStorage,
+    (blocks) => (Array.isArray(blocks) ? blocks : []).map((b) => ({ kind: b.type, text: b.text })),
+    eventSeq,
+    (id, time) => notes.push([id, time])
+  )
+  return { ...api, store, notes, base: () => JSON.parse(store.get(KEY) || '{}') }
+}
+
+const baseEntry = (pack, u = AT) => ({ text: 'saved', time: AT, pack, filled: true, u })
+
+test('localStorage base restores into tailCache and tailArmedAt on startup', () => {
+  const events = [rec(1, 'one'), rec(2, 'two')]
+  const env = tailEnv({ [KEY]: JSON.stringify({ s1: baseEntry(events, 777) }) })
+  assert.equal(env.tailCache.get('s1').filled, true)
+  assert.deepEqual(env.tailCache.get('s1').pack, events)
+  assert.equal(env.tailArmedAt.s1, 777)
+  assert.deepEqual(env.tailHave(['s1']), { s1: { s: 2, n: 2, f: 1, u: 777 } })
+})
+
+test('saveTailBase evicts in insertion order at TAIL_BASE_MAX=12', () => {
+  const env = tailEnv()
+  assert.equal(env.TAIL_BASE_MAX, 12)
+  for (let i = 0; i < 15; i += 1) env.saveTailBase('s' + i, baseEntry([rec(1, 'x')], i + 1))
+  const keys = Object.keys(env.base())
+  assert.equal(keys.length, 12)
+  assert.equal(keys[0], 's3', 'the oldest three bases are gone')
+  assert.equal(keys[11], 's14')
+  assert.deepEqual(env.base().s14.u, 15)
+})
+
+test('full and delta land on the same key with the same shape', () => {
+  const events = [rec(1, 'a'), rec(2, 'b'), rec(3, 'c'), rec(4, 'd')]
+  const full = tailEnv()
+  full.absorbTail('s1', { updatedAt: AT, events, hasMore: false }, 0)
+  const delta = tailEnv()
+  delta.absorbTail('s1', { updatedAt: AT, events: events.slice(0, 2), hasMore: false }, 0)
+  delta.absorbTail('s1', { updatedAt: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
+  const a = full.tailCache.get('s1')
+  const b = delta.tailCache.get('s1')
+  assert.deepEqual(Object.keys(a).sort(), ['filled', 'pack', 'text', 'time'])
+  assert.deepEqual(Object.keys(b).sort(), Object.keys(a).sort())
+  assert.equal(a.filled, true)
+  assert.equal(b.filled, true)
+  assert.equal(a.text, b.text)
+  assert.equal(a.time, b.time)
+  assert.equal(full.tailArmedAt.s1, AT)
+  assert.equal(delta.tailArmedAt.s1, AT)
+  assert.deepEqual(delta.notes.at(-1), ['s1', a.time])
+  assert.deepEqual(Object.keys(delta.base().s1).sort(), ['filled', 'pack', 'text', 'time', 'u'])
+  assert.equal(delta.base().s1.u, AT)
+})
+
+test('equal: merged delta pack deep-equals the full path pack', () => {
+  const events = [rec(1, 'a'), rec(2, 'b'), rec(3, 'c'), rec(4, 'd')]
+  const full = tailEnv()
+  full.absorbTail('s1', { updatedAt: AT, events, hasMore: false }, 0)
+  const delta = tailEnv()
+  delta.absorbTail('s1', { updatedAt: AT, events: events.slice(0, 2), hasMore: false }, 0)
+  delta.absorbTail('s1', { updatedAt: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
+  assert.deepEqual(delta.tailCache.get('s1').pack, full.tailCache.get('s1').pack)
+  assert.deepEqual(delta.base().s1.pack, full.base().s1.pack)
+})
+
+test('all three session.tails call sites ship have:tailHave', () => {
+  const exported = [...SHIPPED.matchAll(/rpc\('session\.tails',\{sessions:(\w+),have:tailHave\(\1\)\}/g)]
+  assert.equal(exported.length, 2, 'shipped page has requestVisibleTails and reentryTails carrying have')
+  assert.deepEqual(exported.map((m) => m[1]), ['batch', 'batch'])
+  // bgTails lives in the boot-side block, which renderMobilePage does not ship;
+  // assert its source statically here so all three call points are covered.
+  const source = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
+  const all = [...source.matchAll(/rpc\('session\.tails',\{sessions:(\w+),have:tailHave\(\1\)\}/g)]
+  assert.equal(all.length, 3)
+  assert.deepEqual(all.map((m) => m[1]), ['batch', 'batch', 'ids'])
+})
+
+test('reentryTails actually passes have on the wire and never writes the fourth cell', async () => {
+  assert.ok(!/\b(?:value|v)?\.?messages\s*=/.test(REENTRY_SRC), 'page must not write messages')
+  assert.ok(!REENTRY_SRC.includes('value.messages'), 'page does not consume the bridge messages cell')
+  const calls = []
+  const build = new Function(
+    'rpc', 'applyBootTails', 'bootPreloadIds', 'botStage', 'unclaimedSessionIds', 'L',
+    'TAIL_BATCH_MAX', 'TAIL_COVER_MAX', 'ovState', 'ovLadder', 'RPC_NO_TIMEOUT', 'tailHave',
+    REENTRY_SRC + '\nreturn reentryTails'
+  )
+  const fn = build(
+    (method, payload) => {
+      calls.push(payload)
+      return { tails: {}, complete: true }
+    },
+    () => {},
+    () => ['s1'],
+    () => [{ botSection: 'main', sessionIds: [] }, { botSection: 'other', sessionIds: [] }, { botSection: 'room', sessionIds: [] }],
+    () => [],
+    {}, 10, 10, [-1, -1, -1, -1, 0], { refresh: () => {} }, 0,
+    (ids) => ({ s1: { s: 2, n: 2, f: 1, u: 9 } })
+  )
+  await fn({ ws: { items: [] }, sess: { items: [] }, team: { main: [] } })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].have, { s1: { s: 2, n: 2, f: 1, u: 9 } })
+})

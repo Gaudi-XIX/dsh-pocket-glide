@@ -145,6 +145,7 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
   const extractTailSource = lineAt(html, 'function extractTail(events)')
   const tailPackSource = lineAt(html, 'function tailPack(events)')
   const applyBootTailsSource = lineAt(html, 'function applyBootTails(tails)')
+  const absorbTailSource = lineAt(html, 'function absorbTail(id,hit,stamp)')
   const paintStart = html.indexOf('function paintInstantSession(){')
   assert.ok(paintStart >= 0, 'generated page script missing paintInstantSession')
   const paintEnd = html.indexOf('return false}', paintStart)
@@ -167,6 +168,7 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
     const tailFailed = {}
     const sessionCache = new Map()
     const noteSessionMessageAt = () => {}
+    const saveTailBase = () => {}
     const evictSessionCache = () => {}
     let activeSession = id
     let streamEvents = []
@@ -189,6 +191,7 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
     function paintInstantHistory(rows) { painted = rows }
     ${extractTailSource}
     ${tailPackSource}
+    ${absorbTailSource}
     ${applyBootTailsSource}
     ${paintSource}
     applyBootTails({ [id]: { updatedAt: now, events, hasMore: true } })

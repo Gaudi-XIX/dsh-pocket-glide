@@ -460,6 +460,7 @@ function makeBgTails({ rpc, stageDone, stageItems, stageWorkspaces = [], stagePi
     'stageZones',
     'stageHiddenIds',
     'stageArchivedIds',
+    'tailHave',
     `${barrierSource()}; return bgTails;`,
   )
   return make(
@@ -475,6 +476,7 @@ function makeBgTails({ rpc, stageDone, stageItems, stageWorkspaces = [], stagePi
     stageZones,
     stageHiddenIds,
     stageArchivedIds,
+    () => ({}),
   )
 }
 

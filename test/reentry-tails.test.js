@@ -94,6 +94,7 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
     'ovState',
     'ovLadder',
     'RPC_NO_TIMEOUT',
+    'tailHave',
     SRC + '\nreturn reentryTails',
   )
   const fn = api(
@@ -120,6 +121,7 @@ function legsFor({ ids = [], tailsByBatch = null, rpcImpl = null } = {}) {
     ovState,
     { refresh: () => {} },
     0,
+    (ids) => Object.fromEntries((ids || []).map((id) => [id, { s: 1, n: 1, f: 1, u: 0 }])),
   )
   return { fn, calls, applied, preloadInputs, state: ovState, maxInFlight: () => maxInFlight }
 }
@@ -236,6 +238,7 @@ test('B7 本腿不写第四格、不越权推阶梯：成功与失败都一样',
       'ovState',
       'ovLadder',
       'RPC_NO_TIMEOUT',
+      'tailHave',
       SRC + '\nreturn reentryTails',
     )(
       rpcImpl,
@@ -249,6 +252,7 @@ test('B7 本腿不写第四格、不越权推阶梯：成功与失败都一样',
       okState,
       { refresh: noLadderCall, settleLast: noLadderCall, halt: noLadderCall },
       0,
+      () => ({}),
     )
   await make(() => Promise.resolve({ complete: true, messages: 5, tails: {} }))(boot())
   assert.equal(okState[3], -1, '成功也不写第四格：求和写入已删，数字只来自文档')

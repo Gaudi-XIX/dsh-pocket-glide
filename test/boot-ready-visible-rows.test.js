@@ -61,11 +61,13 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
     extractFunction(js, 'eventSeq'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
+    extractFunction(js, 'tailHave'),
+    extractFunction(js, 'absorbTail'),
     extractFunction(js, 'applyBootTails'),
     extractFunction(js, 'requestVisibleTails'),
   ].join('\n')
 
-  return new Function('rpc, taskState, noteSessionMessageAt, renderWorkspaces, fakeHost, state', `
+  return new Function('rpc, taskState, noteSessionMessageAt, renderWorkspaces, fakeHost, state, saveTailBase', `
     const TAIL_TEXT_LIMIT=${limitOf()}
     const TAIL_PACK_MAX=${packMaxOf()}
     const TAIL_CACHE_MAX=${cacheMaxOf()}
@@ -89,7 +91,7 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
     }
   `)(rpcImpl, (s) => s.state || '', () => {}, () => {}, () => ({
     querySelectorAll: (sel) => sel === '.task-row[data-id]' ? (state.visible || []).map((id) => ({ getAttribute: () => id })) : []
-  }), state)
+  }), state, () => {})
 }
 
 test('可见行的 tail 答案到手才算 filled（含空页答案）', async () => {
