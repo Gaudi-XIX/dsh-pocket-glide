@@ -81,6 +81,7 @@ function harness() {
     streamConnected: false,
     poll: null,
     sessionCache: new Map(),
+    tailArmedAt: { s1: 0 },
     tailCache: new Map([['s1', { pack: [{ role: 'assistant', content: 'tail' }], filled: true }]]),
     sessionSummaries: [{ sessionId: 's1', blank: false, projections: {} }],
     // 归属纯函数与它读的 team 全局（2026-11-25 跨 bot 归属）：Proxy 兜底会把
@@ -143,10 +144,10 @@ test('S1 shell 重进：尾巴腿落地前点击不进 openSession，落地后�
   await tick()
   assert.equal(h.state.bodyEntered, false, '尾巴腿未落地：点击没有进入 openSession 主体')
   assert.equal(h.state.paintHits, 0, '门未开时不画')
-  assert.equal(h.state.escCalls.length, 0, '门未开时不画 syncingMessages')
-  assert.deepEqual(h.state.htmlWrites, [], '门未开时不写 syncingMessages 占位')
-  assert.equal(h.state.toasts.length, 1, '点击即时应答：toast 立刻发出')
-  assert.equal(h.state.toasts[0], 'syncing', 'toast 文案是 L.syncingMessages')
+  assert.equal(h.state.escCalls.length, 1, '门未开时全屏遮罩填入 syncingMessages 文案')
+  assert.ok(h.state.htmlWrites.some((s) => s.includes('boot-step')), '门未开时写居中 boot-step 遮罩而不是容器占位')
+  assert.equal(h.world.$('syncOverlay').hidden, false, '门未开时全屏同步遮罩可见')
+  assert.equal(h.state.toasts.length, 0, '等待提示不是 toast')
   assert.equal(h.world.document.body.dataset.reentryPending, '1', '点击写 data-reentryPending 标记')
 
   land()
@@ -155,8 +156,9 @@ test('S1 shell 重进：尾巴腿落地前点击不进 openSession，落地后�
   assert.equal(h.world.document.body.dataset.reentryPending, undefined, '门开了就清掉 pending 标记')
   assert.equal(h.state.bodyEntered, true, '落地后点击进入主体')
   assert.ok(h.state.paintHits >= 1, 'paintInstantSession() 命中 tailCache.pack')
-  assert.equal(h.state.escCalls.length, 0, 'waitRowHtml() 未被调用')
-  assert.deepEqual(h.state.htmlWrites, [], '没有写入 syncingMessages 占位')
+  assert.equal(h.state.escCalls.length, 1, '落地后不再写 syncingMessages 文案')
+  assert.equal(h.world.$('syncOverlay').hidden, true, '落地后全屏遮罩收起')
+  assert.equal(h.state.htmlWrites.length, 1, '落地后不再写遮罩占位')
 })
 
 test('S2 非壳文档不创建 bootGate；壳门 reject 不放行（no force open）', async () => {
@@ -199,7 +201,8 @@ test('S2c no timeout：门挂起不靠任何计时器开锁，挂多久都等数
   assert.equal(h.state.bodyEntered, false, '挂起中')
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(h.state.bodyEntered, false, '真实时间走过仍不放行：没有任何计时器能开这道门')
-  assert.equal(h.state.toasts.length, 1, '挂起期间点击照样有即时应答，不是无响应卡死')
+  assert.equal(h.state.toasts.length, 0, '挂起期间点击照样有全屏遮罩应答，不是 toast 也不是无响应卡死')
+  assert.equal(h.world.$('syncOverlay').hidden, false, '挂起期间全屏同步遮罩可见')
   // 两腿都走 RPC_NO_TIMEOUT 档：桥什么时候答就什么时候算，页侧不掐表。
   assert.ok(SCRIPT.includes('RPC_NO_TIMEOUT'), '列表/尾巴两腿走不限时档')
 })
@@ -245,7 +248,7 @@ test('S4 挂起期间返回列表：showSessionList 推进令牌使 A 作废', a
   const seqBefore = h.world.openSeq
   await h.api.showSessionList()
   assert.equal(h.world.openSeq, seqBefore + 1, '返回列表推进模块级令牌')
-  assert.equal(h.world.sessionCache.__s, h.world.openSeq, '__s 镜像与模块令牌同步')
+  assert.equal(h.world.sessionCache.__s, undefined, '__s 镜像已取消：令牌真相只在模块级')
 
   land()
   await h.world.bootGate

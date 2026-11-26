@@ -20,8 +20,8 @@ import { mobilePageAssets } from '../lib/pages.js'
 // [anchor string, source test file:line]
 const ANCHORS = [
   // test/mobile-assets.test.js — slice() start/end anchors
-  ['function evictSessionCache()', 'test/mobile-assets.test.js:188'],
-  ['function renderBlock(', 'test/mobile-assets.test.js:188'],
+  ['function absorbTail(', 'test/mobile-assets.test.js:203'],
+  ['function applyBootTails(', 'test/mobile-assets.test.js:203'],
   ['async function showSessionList()', 'test/mobile-assets.test.js:198'],
   ['function scheduleViewportFill()', 'test/mobile-assets.test.js:221'],
   ["document.addEventListener('visibilitychange'", 'test/mobile-assets.test.js:221'],

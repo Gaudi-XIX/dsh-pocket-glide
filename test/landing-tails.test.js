@@ -478,12 +478,13 @@ test('requestVisibleTails is blocked inside a chat and prefetches visible rows o
 test('the landing poll and instant paint are judged on the wiring, not on memory', () => {
   const js = assets.zh.js
   const tailPaint = extractFunction(js, 'paintInstantSession')
-  // 预载包画出后必须盖 at 戳（判据②「有最终答案就显示最后一条」的落地）：旧写法不盖章，
-  // instantFresh 恒 false，点进去还是要付一次全量——用户报的「进去还要加载消息」。
-  assert.match(tailPaint, /olderHasMore=true;paintInstantHistory\(windowEvents\(\),streamProjections\);sessionCache\.set\(activeSession,\{streamEvents,olderEvents,olderHasMore:true,olderExhausted,streamProjections,at:Date\.now\(\)\}\)/, 'a painted pack stamps freshness AND declares older records exist, so ensureTranscriptFilled can fill the screen (m02296①)')
-  // 返回主页的交接 stash 也补了 at（判据：返回列表再进来同样免全量）。
+  // 预载包画出后声明 olderHasMore，ensureTranscriptFilled 才会补满一屏；
+  // freshness 已由门判定的 tailArmedAt===updatedAt 承接（旧 sessionCache.at 戳随整包缓存取消）。
+  assert.match(tailPaint, /olderHasMore=true;paintInstantHistory\(windowEvents\(\),streamProjections\);return true/, 'a painted pack declares older records exist, so ensureTranscriptFilled can fill the screen (m02296①)')
+  // 返回主页不再整包 stash：一屏池是唯一缓存，切走即弃活数组。
   const leaving = js.slice(js.indexOf('async function showSessionList(){'), js.indexOf('function paintInstantHistory'))
-  assert.match(leaving, /streamEvents,olderEvents,olderHasMore,olderExhausted,streamProjections,at:Date\.now\(\)\}\)/, 'the back-to-list handover stamps its snapshot')
+  assert.match(leaving, /hideSyncOverlay\(\);closePlus\(\);/, 'the list view hides any in-flight sync overlay on the way back')
+  assert.equal(leaving.includes('sessionCache.set('), false, 'the whole-transcript stash is retired')
   assert.match(leaving, /void resumeOnReturn\(true\);startListPoll\(\)\}/, 'back to the list refreshes quietly and arms the clock as its last statement')
   // 方案B：会话页不跑后台轮询（防宿主30s超时与断联），返回主页由 showSessionList 按需对齐
   const poll = extractFunction(js, 'startListPoll')

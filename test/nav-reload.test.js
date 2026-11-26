@@ -37,7 +37,7 @@ const sliceTo = (start, end) => {
 // ---------------------------------------------------------------------------
 
 test('A the navigation caps live together as named constants', () => {
-  assert.match(js, /const SESSION_CACHE_MAX=\d+,LIST_ROWS_MAX=\d+,LIST_POLL_MS=\d+;/, 'the navigation caps live together as named constants')
+  assert.match(js, /const LIST_ROWS_MAX=\d+,LIST_POLL_MS=\d+;/, 'the navigation caps live together as named constants')
 })
 
 test('A going back re-fetches unconditionally — the 0.4.17 window is retired', () => {
@@ -159,7 +159,7 @@ test('E the poll lives exactly on the landing: armed on entry, disarmed into a c
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   // (2026-10-14 m02164②) entering a chat also hands the outgoing transcript to the
   // cache first — same statement sequence, one more step in the middle.
-  assert.match(open, /clearTimeout\(poll\);stopListPoll\(\);[\s\S]*?evictSessionCache\(\)\}if\(activeSession&&activeSession!==id\)resetEarlierParts\(\);closeSessionStream\(activeSession===id\);/, 'entering a session disarms it beside the session poll')
+  assert.match(open, /clearTimeout\(poll\);stopListPoll\(\);[\s\S]*?if\(activeSession&&activeSession!==id\)resetEarlierParts\(\);closeSessionStream\(activeSession===id\);/, 'entering a session disarms it beside the session poll')
   const draft = sliceTo('function startDraftChat(workspaceId){', 'async function ensureSession()')
   assert.match(draft, /stopListPoll\(\);draftWorkspaceId=workspaceId;/, 'a new-chat draft counts as a chat too')
 })
@@ -286,7 +286,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // 这里钉新的逐字表达式；「空容器」与「无骨架」由下面两条继续钉。
   assert.match(
     open,
-    /const painted=paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
+    /const painted=poolFresh&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
     'painted is the real question: did pixels land, not did a branch run (R14-4.6)',
   )
   // R14-4.3：会话打开路径（命中/未命中/补拉/失败）一律不许出现骨架或占位文案，
@@ -295,7 +295,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // `if(!painted)$('messages').innerHTML=''`；本卡把两处空串改写为
   // `waitRowHtml()`（sessionBlank 时返回空串，blank 会话仍是空容器），
   // 断言随之钉新形态；「无骨架」与「无 loadingShell」两条继续钉。
-  assert.match(open, /if\(!painted\)\$\('messages'\)\.innerHTML=waitRowHtml\(\)/, 'an unpainted open shows the syncing wait row, not a skeleton')
+  assert.match(open, /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else showSyncOverlay\(\)/, 'an unpainted entry shows the centred sync overlay, not a skeleton')
   assert.ok(!open.includes('loadingShell()'), 'and no skeleton is written on any path through openSession (R14-4.3)')
 })
 
@@ -304,32 +304,39 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
 // (2026-10-14 m02164②: 「返回的时候为什么又要把这个会话加载了？这不是已经加载好了的吗」)
 // ---------------------------------------------------------------------------
 
-test('F leaving one chat for another stashes the outgoing transcript before the teardown', () => {
+test('F leaving one chat for another drops the outgoing transcript — the one-screen pool is the only cache', () => {
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
-    /if\(activeSession&&activeSession!==id&&streamEvents\.length\)\{sessionCache\.set\(activeSession,\{streamEvents,olderEvents,olderHasMore,olderExhausted,streamProjections,at:Date\.now\(\)\}\);evictSessionCache\(\)\}if\(activeSession&&activeSession!==id\)resetEarlierParts\(\);closeSessionStream\(activeSession===id\)/,
-    'the jump caches by the OUTGOING id and only then closes the stream — closing first would empty the arrays it is reading',
+    /if\(activeSession&&activeSession!==id\)resetEarlierParts\(\);closeSessionStream\(activeSession===id\);/,
+    'a real switch closes the stream, so streamEvents/olderEvents are dropped and returning starts from the last pool screen',
   )
-  assert.ok(
-    open.indexOf('sessionCache.set(activeSession') < open.indexOf('evictSessionCache()}if(activeSession&&activeSession!==id)resetEarlierParts();closeSessionStream(activeSession===id)'),
-    'the stash strictly precedes the teardown (compared against the call, not the comment that names it)',
+  assert.equal(
+    open.includes('sessionCache.set(activeSession'), false,
+    'no whole-transcript stash: the only persisted shape is the tailCache one-screen pack',
   )
+  assert.equal(open.indexOf('resetEarlierParts();closeSessionStream(activeSession===id)') > open.indexOf('const seq=++openSeq'), true,
+    'the teardown strictly follows the token bump that invalidates the outgoing open')
 })
 
-test('F a fresh handover paint skips the history refetch, a stale one does not', () => {
+test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale one does not', () => {
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
-    /const instantFresh=painted&&Date\.now\(\)-\(\(sessionCache\.get\(id\)\|\|\{\}\)\.at\|\|0\)<SESSION_CACHE_FRESH_MS;/,
-    'freshness is measured against the stamp the same entry wrote — an unstamped or missing cache is never fresh',
+    /const poolHit=!!\(tv&&tv\.filled&&Array\.isArray\(tv\.pack\)&&tv\.pack\.length\);/,
+    'the fresh verdict is the pool hit itself — no wall-clock sessionCache stamp',
   )
   assert.match(
     open,
-    /if\(activeSession===id&&firstFrame!==true&&!instantFresh\)await loadHistory\(true\);/,
+    /const poolFresh=poolHit&&tailArmedAt\[id\]===\(\(summary&&summary\.updatedAt\)\|\|0\);/,
+    'freshness is measured against the same updatedAt that arms the pool, so a changed one is never fresh',
+  )
+  assert.match(
+    open,
+    /if\(activeSession===id&&firstFrame!==true&&!painted\)await loadHistory\(true\);/,
     'the refetch still happens for a slow first frame or a cold paint — only the redundant one is dropped',
   )
-  assert.match(js, /const SESSION_CACHE_FRESH_MS=\d+;/, 'the window is a named constant, not a literal')
+  assert.equal(open.includes('instantFresh'), false, 'the wall-clock freshness constant is retired')
 })
 
 test('B the transcript reset still happens before the instant paint', () => {
@@ -349,21 +356,21 @@ test('B the transcript reset still happens before the instant paint', () => {
 // manual refresh button, and the returning-list repaint order
 // ---------------------------------------------------------------------------
 
-test('W the sync wait row is written on the two entry paths, after the paint verdict', () => {
+test('W the sync overlay verdict is written on the entry path, after the paint', () => {
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
-    /if\(!sessionCache\.has\(id\)&&\(!tv\|\|!tv\.filled\)&&!sessionBlank\)fillTail\(id\);/,
-    'the cold-fetch branch fires fillTail in the background, after the paint verdict and without awaiting it',
+    /if\(!poolFresh&&!sessionBlank\)fillTail\(id,poolHit\);/,
+    'the pool miss paints the one-screen pack in the background, after the verdict and without awaiting it',
   )
   assert.match(
     open,
-    /if\(!painted\)\$\('messages'\)\.innerHTML=waitRowHtml\(\)/,
-    'an unpainted entry shows the wait row instead of an empty box',
+    /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else showSyncOverlay\(\)/,
+    'an unpainted entry shows the centred sync overlay instead of an empty box',
   )
   assert.ok(
-    open.indexOf('const painted=paintInstantSession(') < open.indexOf("if(!painted)$('messages').innerHTML=waitRowHtml()"),
-    'the wait row only follows a failed paint verdict — a session whose pixels landed never sees it',
+    open.indexOf('const painted=poolFresh&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
+    'the overlay verdict only follows a failed paint — a session whose pixels landed never sees it',
   )
 })
 

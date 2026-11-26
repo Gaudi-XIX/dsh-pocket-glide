@@ -517,8 +517,8 @@ test('B-8 a same-session rebuild keeps the drawn windows so the re-paint cannot 
   assert.ok(reopen.includes('closeSessionStream(true);openSessionStream(activeSession)'), 'so does the reopen path')
   const open = extractFunction(js, 'openSession')
   assert.ok(
-    open.includes('evictSessionCache()}if(activeSession&&activeSession!==id)resetEarlierParts();closeSessionStream(activeSession===id)'),
-    'a re-entry for the session already open must not wipe what is on screen; a real switch still does',
+    open.includes('if(activeSession&&activeSession!==id)resetEarlierParts();closeSessionStream(activeSession===id)'),
+    'a re-entry for the session already open must not wipe what is on screen; a real switch still drops the live arrays',
   )
 })
 
@@ -539,29 +539,28 @@ test('B-8 the two fill locks release themselves instead of being cleared from ou
   )
 })
 
-test('B-8 the warm session cache stays bounded and drops the least recently used entry', () => {
-  const body = extractFunction(js, 'evictSessionCache')
-  assertSpliceable(body, 'evictSessionCache')
-  const make = new Function(`
-    const SESSION_CACHE_MAX=4
-    const sessionCache=new Map()
-    ${body}
-    return { cache:sessionCache, evict:evictSessionCache }
+test('B-8 the one-screen pool stays bounded and drops the least recently used entry', () => {
+  const body = extractFunction(js, 'absorbTail')
+  assert.ok(body.includes('if(tailCache.size>TAIL_CACHE_MAX)'), 'the pool eviction is wired')
+  const evictSrc = between(body, 'if(tailCache.size>TAIL_CACHE_MAX){', 'tailCache.delete(oldest)}}') + 'tailCache.delete(oldest)}}'
+  const make = new Function('tailCache', 'TAIL_CACHE_MAX', `
+    ${evictSrc}
+    return tailCache
   `)
-  const sandbox = make()
-  for (const id of ['a', 'b', 'c', 'd', 'e']) sandbox.cache.set(id, { streamEvents: [] })
-  assert.equal(sandbox.cache.size, 5)
-  sandbox.evict()
-  assert.equal(sandbox.cache.size, 4, 'the cache may not grow past SESSION_CACHE_MAX')
-  assert.deepEqual([...sandbox.cache.keys()], ['b', 'c', 'd', 'e'], 'and it drops the oldest entry, not the newest')
+  const cache = new Map()
+  for (const id of ['a', 'b', 'c', 'd', 'e']) cache.set(id, { pack: [] })
+  make(cache, 4)
+  assert.equal(cache.size, 4, 'the pool may not grow past TAIL_CACHE_MAX')
+  assert.deepEqual([...cache.keys()], ['b', 'c', 'd', 'e'], 'and it drops the oldest entry, not the newest')
 })
 
-test('B-8 the cache is touched on a warm open and trimmed when the list comes back', () => {
+test('B-8 the one-screen pack is the only persisted shape', () => {
   assert.ok(
-    js.includes('sessionCache.delete(activeSession);sessionCache.set(activeSession,cached)'),
-    're-opening a cached session must make it the most recent, or the bound evicts what is on screen',
+    js.includes('tailCache.set(id,extracted)'),
+    're-opening a pooled session re-inserts the fresh one-screen pack',
   )
-  assert.ok(js.includes('evictSessionCache()'), 'and the list view is where the bound is applied')
+  assert.equal(js.includes('evictSessionCache()'), false, 'the whole-transcript LRU is retired')
+  assert.equal(js.includes('sessionCache'), false, 'no whole-transcript cache remains')
 })
 
 // ------------------------------------------------------------------------ PB-poll

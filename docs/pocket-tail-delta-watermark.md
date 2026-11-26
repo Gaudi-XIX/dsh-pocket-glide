@@ -74,7 +74,17 @@ function eventSeq(entry){const e=entry&&(entry.event||entry);const s=e&&e.seq;re
 
 - localStorage key：`dsh_pocket_tail_base`，形状 `Record<id,{text,time,pack,filled:true,u:number}>`，容量 `TAIL_BASE_MAX=12`，按插入顺序驱逐。
 - `loadTailBase()` 启动恢复进 `tailCache` + `tailArmedAt`；`saveTailBase(id,entry)` 写回并按上限驱逐。
-- `absorbTail(id,hit,stamp)` 统一吸收：整包走 `extractTail(hit.events)` / `tailPack(hit.events)`；增量走 `tailPack(local.pack.concat(hit.delta))` 重算再 `extractTail`。两条路径写同一个 key、同一种形状 `{text,time,pack,filled:true}`。
+- `absorbTail(id,hit)` 统一吸收：整包走 `extractTail(hit.events)` / `tailPack(hit.events)`；增量走 `tailPack(local.pack.concat(hit.delta))` 重算再 `extractTail`。两条路径写同一个 key、同一种形状 `{text,time,pack,filled:true}`。
+
+### 6.1 内存包被驱逐、持久化基底仍在时的缝隙（M-2）
+
+`tailCache` 是进程内 Map，上限 `TAIL_CACHE_MAX=64`，按插入顺序驱逐；localStorage 的 `dsh_pocket_tail_base` 独立按 `TAIL_BASE_MAX=12` 驱逐。两者上限不同、驱逐各走各的，于是存在一种中间态：**内存包已被 64 上限挤掉，但持久化基底还在**。
+
+桥无状态（第 4 节），只信手机上报的 `have`。此时若照常把 `delta` 当增量写回，会因为拼不回本地包而写出一个残破的 `filled` 条目，并把它当成合法 `have` 上报——桥从此按这个虚高水位过滤，真正缺的那批消息就永久丢了。
+
+处理：`absorbTail` 的增量分支在 `tailCache.get(id)` 无 pack 时先查 `tailBaseHas(id)`（直接查 localStorage，不经 `loadTailBase` 的恢复视图）。基底在就 `delete tailArmedAt[id]` 后直接返回——**不写 `filled`、不写 `have`**，下一轮 `tailHave` 自然不带这一格，桥回退整包重拉，完整重建 pack。基底也不在则同样返回，等整包路径重建。
+
+这守住了第 4 节的回退安全性：本地基底丢失或不可用一律回退整包，绝不带着不完整的水位向桥要增量。`test/tails-delta-watermark-pages.test.js` 的「evicted local pack with a surviving base」专例钉住这条缝隙。
 - `tailHave(ids)` 从 `tailCache` 的 pack 现算 `s/n/f/u`；没有合法 seq 的会话不写 have。
 
 同 fixture 下，整包路径与增量路径合并后的 pack 深相等，由 `test/tails-delta-watermark-pages.test.js` 钉住。

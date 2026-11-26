@@ -147,7 +147,34 @@ test('equal: merged delta pack deep-equals the full path pack', () => {
   assert.deepEqual(delta.base().s1.pack, full.base().s1.pack)
 })
 
-test('all three session.tails call sites ship have:tailHave', () => {
+test('evicted local pack with a surviving base is NOT marked filled — next round re-pulls without have', () => {
+  const events = [rec(1, 'a'), rec(2, 'b'), rec(3, 'c')]
+  const seed = tailEnv()
+  seed.absorbTail('s1', { updatedAt: AT, events, hasMore: false })
+  const baseBefore = seed.base().s1
+
+  // Simulate TAIL_CACHE_MAX eviction: pack is gone from the Map, localStorage base stays.
+  // tailEnv(seed) seeds the localStorage store keyed by TAIL_BASE_KEY and loadTailBase()
+  // restores it on construction — so seed only the base, then evict the in-memory pack.
+  const delta = tailEnv({ [KEY]: JSON.stringify({ s1: baseBefore }) })
+  assert.ok(delta.tailCache.get('s1'), 'base restored into the Map on construction')
+  delta.tailCache.delete('s1')
+  delete delta.tailArmedAt['s1']
+  assert.equal(delta.tailCache.get('s1'), undefined, 'local pack was evicted')
+  assert.ok(delta.base().s1, 'but the persisted base is still there')
+  delta.absorbTail('s1', {
+    updatedAt: AT,
+    delta: [rec(4, 'd')],
+    base: { s: 3, n: 3, f: 1 },
+    hasMore: false,
+  })
+  assert.equal(delta.tailCache.get('s1'), undefined, 'no filled pack is written from a delta without a local pack')
+  assert.equal(delta.tailArmedAt['s1'], undefined, 'and the armed stamp is cleared so the next round does not skip')
+  assert.deepEqual(delta.base().s1, baseBefore, 'the persisted base is left untouched for the full re-pull')
+  assert.equal(Object.prototype.hasOwnProperty.call(delta.tailHave(['s1']), 's1'), false, 'next round sends no have for this session')
+})
+
+test('two session.tails call sites ship have:tailHave (a third lives in the boot-side source)', () => {
   const exported = [...SHIPPED.matchAll(/rpc\('session\.tails',\{sessions:(\w+),have:tailHave\(\1\)\}/g)]
   assert.equal(exported.length, 2, 'shipped page has requestVisibleTails and reentryTails carrying have')
   assert.deepEqual(exported.map((m) => m[1]), ['batch', 'batch'])
@@ -155,7 +182,7 @@ test('all three session.tails call sites ship have:tailHave', () => {
   // assert its source statically here so all three call points are covered.
   const source = readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8')
   const all = [...source.matchAll(/rpc\('session\.tails',\{sessions:(\w+),have:tailHave\(\1\)\}/g)]
-  assert.equal(all.length, 3)
+  assert.equal(all.length, 3, 'grep anchor: all three call sites in lib/pages.js')
   assert.deepEqual(all.map((m) => m[1]), ['batch', 'batch', 'ids'])
 })
 

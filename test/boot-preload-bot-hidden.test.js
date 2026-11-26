@@ -140,12 +140,13 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
   const html = renderMobilePage({ locale: 'zh', boot: null })
   assert.ok(html.includes('if(value&&value.tails)applyBootTails(value.tails)'), 'reentryTails 在 gate 前把尾巴写进 tailCache')
   assert.ok(html.includes('const jd=tailCache.get(activeSession)'), 'paintInstantSession 读同一个 tailCache')
-  assert.ok(html.includes('(!tv||!tv.filled)'), 'filled 的预载条目不触发 fillTail，不自动拉 earlier')
+  assert.ok(html.includes('const poolHit=!!(tv&&tv.filled&&Array.isArray(tv.pack)&&tv.pack.length);'),
+    'a filled one-screen pack is the pool hit — no fillTail, no earlier pull')
 
   const extractTailSource = lineAt(html, 'function extractTail(events)')
   const tailPackSource = lineAt(html, 'function tailPack(events)')
   const applyBootTailsSource = lineAt(html, 'function applyBootTails(tails)')
-  const absorbTailSource = lineAt(html, 'function absorbTail(id,hit,stamp)')
+  const absorbTailSource = lineAt(html, 'function absorbTail(id,hit)')
   const paintStart = html.indexOf('function paintInstantSession(){')
   assert.ok(paintStart >= 0, 'generated page script missing paintInstantSession')
   const paintEnd = html.indexOf('return false}', paintStart)
@@ -211,5 +212,5 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
   assert.equal(filled, true, '预载条目带 filled=true，openSession 不再 fillTail')
   assert.equal(packLength, 2, 'tailCache 的 pack 形状是真实 event 数组')
   assert.equal(paintedRows, packLength, '首屏把 tailCache.pack 的事件整批画入，不自动补拉更早')
-  assert.equal(sessionCached, true, '首屏画完写回 sessionCache，同一会话再进不重拉')
+  assert.equal(sessionCached, false, '首屏只从 tailCache 一屏包画，整包 sessionCache 已退场不写回')
 })

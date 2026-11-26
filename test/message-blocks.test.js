@@ -562,8 +562,8 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     messages.innerHTML = ''
     messages.querySelector = () => null
     const els = { chatView: chats, sessionsView: lists, messages, subagentNote: note }
-    const document = { body: classes([]) }
-    const $ = (id) => els[id] || null
+    const document = { body: { ...classes([]), dataset: {} } }
+    const $ = (id) => (id === 'syncOverlay' ? syncOverlayEl : els[id]) || null
     const noop = () => {}
     let activeSession = null, streamConnected = false, poll = null, streamEvents = [], olderEvents = []
     let olderHasMore = false, olderExhausted = false, streamProjections = { values: {} }
@@ -571,6 +571,8 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     let subagentCatalog = null, subagentExpanded = false, agentRunning = false, turnRunningOpen = false
     let composerDrafts = [], kr = 0
     const sessionCache = new Map(), tailCache = new Map(), subagentRowsByParent = new Map()
+    const tailArmedAt = {}
+    let openSeq = 0, bootGate = null
     const history = { pushState: noop, replaceState: noop }
     const L = { untitled: '未命名', subagentReadonly: '' }
     const sessionSummaries = init.summaries
@@ -582,6 +584,9 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const closeSessionSettings = noop, resetOptimisticMessages = noop, resumeSend = noop
     const syncPendingQuestion = noop, aj = noop, stopSubagentTicker = noop, renderSubagentBar = noop
     const fillTail = () => Promise.resolve(), paintInstantSession = () => false
+    const syncOverlayEl = { innerHTML: '', hidden: true, querySelector: () => null }
+    const showSyncOverlay = () => { syncOverlayEl.hidden = false }, hideSyncOverlay = () => { syncOverlayEl.hidden = true }
+    const syncOverlayHtml = () => '', syncOverlayLabel = () => null
     // waitRowHtml 是等待行的真实现依赖（esc/L/sessionBlank）；本测试只钉视图切换，
     // 不钉等待行内容（那归 test/nav-reload.test.js W1 / stream-watermark W 区），给空串桩。
     const waitRowHtml = () => ''

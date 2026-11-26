@@ -41,7 +41,7 @@ function extractFunction(hay, name) {
 // 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
 const bootBranch = slice(js, 'if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')
-const firstFrameToCatchup = slice(js, 'const painted=paintInstantSession()', 'painted||paintInstantHistory(windowEvents(),streamProjections)}')
+const firstFrameToCatchup = slice(js, 'const painted=poolFresh&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id&&$('messages').querySelector('.message:not(.earlier-msg)'))hideSyncOverlay()}")
 const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}){', 'syncScrollAnchors()')
 
 // --- R1 / Task 1 -----------------------------------------------------------
@@ -123,7 +123,7 @@ test('R1 AC3 a new session is unread and drives the red-dot flag', () => {
 })
 
 test('R1 AC4 LIST_POLL_MS stays 60000 and the re-entry does not wait for it', () => {
-  assert.equal(count(js, 'const SESSION_CACHE_MAX=4,LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the 60s beat is intact (no high-frequency downgrade)')
+  assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the 60s beat is intact (no high-frequency downgrade)')
   assert.equal(has(extractFunction(js, 'startListPoll'), 'LIST_POLL_MS'), true, 'startListPoll still schedules on LIST_POLL_MS')
   const guard = slice(bootBranch, "if(window.__POCKET_BOOT_STATE__==='shell')", 'fillListFromServer({reentry:true})')
   assert.equal(count(guard, 'setTimeout'), 0, 'the reconciliation is not deferred to a timer')
@@ -196,7 +196,7 @@ test('R2 AC1 the painted guard skips the whole repaint on catch-up', () => {
   assert.equal(count(firstFrameToCatchup, 'kr=0;paintInstantHistory('), 0, 'the old unconditional repaint is gone (negative guard)')
   const calls = []
   const fn = new Function('painted','paintInstantHistory','windowEvents','streamProjections','entryToken','kr',
-    slice(firstFrameToCatchup, 'if(entryToken===kr){', 'paintInstantHistory(windowEvents(),streamProjections)}') + NL + 'return true')
+    slice(firstFrameToCatchup, 'if(entryToken===kr){', 'paintInstantHistory(windowEvents(),streamProjections)') + '}' + NL + 'return true')
   fn(true, () => calls.push(1), () => [], {}, 1, 1)
   assert.equal(calls.length, 0, 'painted=true: zero whole repaints on catch-up')
   fn(false, () => calls.push(1), () => [], {}, 1, 1)
@@ -255,20 +255,22 @@ test('R2 AC4 paintInstantSession before openRealtime; return cached intact', () 
   assert.equal(count(sw, 'if(cached){event.waitUntil(revalidateShell().catch(()=>{}));return cached}'), 1, 'return cached shape not inverted')
 })
 
-test('R2 AC5 cache snapshot machinery intact', () => {
-  assert.equal(count(js, 'const SESSION_CACHE_MAX=4,LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'LRU trio intact')
-  assert.equal(count(js, 'const SESSION_CACHE_FRESH_MS=60000;'), 1, 'freshness window intact')
+test('R2 AC5 one-screen pool snapshot intact, whole-transcript cache retired', () => {
+  assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the surviving display caps stay on one line')
+  assert.equal(count(js, 'const TAIL_CACHE_MAX=64;'), 1, 'pool cap is a named constant')
   const instant = extractFunction(js, 'paintInstantSession')
-  assert.equal(count(instant, 'sessionCache.get(activeSession)'), 1, 'sessionCache snapshot branch intact')
-  assert.equal(count(instant, 'tailCache.get(activeSession)'), 1, 'tailCache snapshot branch intact')
+  assert.equal(count(instant, 'tailCache.get(activeSession)'), 1, 'one-screen pool branch intact')
   assert.equal(count(instant, 'return false'), 1, 'the no-snapshot fallback is intact')
-  assert.equal(has(js, 'evictSessionCache()'), true, 'LRU eviction is still wired')
+  assert.equal(count(js, 'sessionCache'), 0, 'whole-transcript cache symbol retired')
+  assert.equal(count(js, 'evictSessionCache'), 0, 'whole-transcript LRU retired')
+  assert.equal(count(js, 'SESSION_CACHE_MAX'), 0, 'whole-transcript cap retired')
+  assert.equal(count(js, 'SESSION_CACHE_FRESH_MS'), 0, 'whole-transcript freshness window retired')
 })
 
 // --- R5 / 16 symbols, code vs comment split (scoped to lib/pages.js source) ---
 
 test('R5 the 16 symbols still have code hits; comment hits are reported separately', (t) => {
-  const SYMBOLS = ['loadListData','fillListFromServer','notModified','paintInstantSession','openRealtime','paintMessages','revalidateShell','storeShell','hasRows','startListPoll','resumeOnReturn','isSessionUnread','instantFresh','sessionSummaries','LIST_POLL_MS','EVENTS_POLL_BASE_MS']
+  const SYMBOLS = ['loadListData','fillListFromServer','notModified','paintInstantSession','openRealtime','paintMessages','revalidateShell','storeShell','hasRows','startListPoll','resumeOnReturn','isSessionUnread','tailArmedAt','sessionSummaries','LIST_POLL_MS','EVENTS_POLL_BASE_MS']
   const codeHits = {}
   const commentHits = {}
   for (const sym of SYMBOLS) { codeHits[sym] = 0; commentHits[sym] = 0 }

@@ -313,17 +313,11 @@ test('AC-A8-2 the instant-paint cache branch merges instead of overwriting', () 
   // The embedded branch of this pair retired with the handoff jump (0.4.36); the cache
   // branch is the one that still runs.
   assert.equal(js.split(staleAssign).length - 1, 0, 'the stale overwrite form is gone')
-  assert.equal(js.split(cacheAssign).length - 1, 0, 'the cache branch merged too')
-  assert.ok(js.includes('streamEvents=mergeEntries(streamEvents.concat(cached.streamEvents))'), 'the cached one merges by seq')
-  assert.ok(
-    js.includes('olderEvents=mergeEntries(olderEvents.concat(cached.olderEvents||[]))'),
-    'the cache restores the older window instead of dropping it',
-  )
-  assert.match(
-    between('function paintInstantSession(){', 'const cached=sessionCache.get(activeSession)'),
-    /two independent/,
-    'the reason is written next to the merge, not only in the change card',
-  )
+  assert.equal(js.split(cacheAssign).length - 1, 0, 'the whole-transcript cache branch is gone too')
+  const paint = between('function paintInstantSession(){', 'return false}')
+  assert.ok(paint.includes('streamEvents=mergeEntries(streamEvents.concat(jd.pack))'), 'the one-screen pack merges by seq')
+  assert.ok(paint.includes('olderHasMore=true'), 'the painted pack declares more above, so the fill loop can run')
+  assert.equal((paint.match(/mergeEntries\(/g) || []).length, 1, 'a single merge path — no parallel cache format survives')
 })
 
 function buildInstantPaintSandbox() {
@@ -333,21 +327,18 @@ function buildInstantPaintSandbox() {
   const make = new Function(`
     let activeSession=null,entryHold=false,olderHasMore=false,olderExhausted=false,streamProjections=null
     let streamEvents=[],olderEvents=[]
-    const sessionCache=new Map()
     const tailCache=new Map()
     const painted=[]
     function paintInstantHistory(events){painted.push(events.map(eventSeq))}
     function ensureTranscriptFilled(){}
-    function evictSessionCache(){}
     ${body}
     return {
       painted,
       setActive(value){activeSession=value},
       setStream(value){streamEvents=value},
       setOlder(value){olderEvents=value},
-      setCached(session,value){sessionCache.set(session,value)},
       setTail(session,value){tailCache.set(session,value)},
-      read(){return {streamEvents,olderEvents,olderHasMore,sessionCache}},
+      read(){return {streamEvents,olderEvents,olderHasMore}},
       paintInstantSession,
     }
   `)
@@ -357,28 +348,20 @@ function buildInstantPaintSandbox() {
 const seqs = (list) => list.map((entry) => entry.event.seq)
 
 
-test('AC-D1 a cached visit keeps both older windows as well', () => {
+test('AC-D1 a pooled one-screen pack merges by seq into the live window', () => {
   const sandbox = buildInstantPaintSandbox()
   sandbox.setActive('s2')
-  sandbox.setCached('s2', {
-    streamEvents: [{ event: { seq: 8 } }],
-    olderEvents: [{ event: { seq: 3 } }],
-    olderHasMore: false,
-    olderExhausted: true,
-    streamProjections: null,
-  })
+  sandbox.setTail('s2', { text: '', time: 0, pack: [{ event: { seq: 8 } }] })
   sandbox.setStream([{ event: { seq: 7 } }])
   sandbox.setOlder([{ event: { seq: 4 } }])
-  assert.equal(sandbox.paintInstantSession(), true, 'the cache branch is the one taken')
-  assert.deepEqual(sandbox.painted[0], [3, 4, 7, 8], 'cached and freshly pulled history both stay')
-  assert.deepEqual(seqs(sandbox.read().olderEvents), [3, 4], 'neither older window is dropped')
+  assert.equal(sandbox.paintInstantSession(), true, 'the one-screen pack branch is the one taken')
+  assert.deepEqual(sandbox.painted[0], [4, 7, 8], 'pooled and freshly pulled messages both stay, merged by seq with the older window')
+  assert.deepEqual(seqs(sandbox.read().olderEvents), [4], 'the older window is left untouched — the pack never rewrites it')
 })
 
-// 预载包分支（用户 2026-10-15 m01005②）：sessionCache 没有这个会话（冷开或已被
-// 驱逐）时，主页登录时拉回的尾包先画上，屏幕不该是骨架。2026-10-18 起它还盖 at 戳
-// 并声明 olderHasMore=true（m02296①②）：不盖戳 → instantFresh 恒 false，点进去照付
-// 一次全量（「进去还要加载消息」）；不声明还有更早 → closeSessionStream 清零过的
-// olderHasMore 让 ensureTranscriptFilled 直接返回，一屏都填不满。
+// 一屏包分支（用户 2026-10-15 m01005②）：sessionCache 没有这个会话（冷开或已被
+// 驱逐）时，主页登录时拉回的尾包先画上，屏幕不该是骨架。本卡把「还有更早」的声明
+// 留在一屏包画出这一步（m02296①），fresh 语义改由门判定 tailArmedAt===updatedAt 承接。
 test('AC-D1b a cold entry paints from the tail pack instead of a skeleton', () => {
   const sandbox = buildInstantPaintSandbox()
   sandbox.setActive('s9')
@@ -388,8 +371,6 @@ test('AC-D1b a cold entry paints from the tail pack instead of a skeleton', () =
   assert.deepEqual(sandbox.painted[0], [12, 13], 'and what it holds is on screen')
   assert.deepEqual(sandbox.read().olderEvents, [], 'the older window is not touched')
   assert.equal(sandbox.read().olderHasMore, true, 'the pack declares there is more above it — the fill loop may run (m02296①)')
-  const stamped = sandbox.read().sessionCache.get('s9')
-  assert.ok(stamped && typeof stamped.at === 'number', 'the painted pack stamps the snapshot — a re-entry inside the fresh window skips the full read (m02296②)')
   assert.equal(sandbox.paintInstantSession(), true, 'a re-entry merges by seq, no duplicates')
   assert.deepEqual(sandbox.painted[1], [12, 13], 'still the same two messages')
 })
@@ -540,13 +521,14 @@ test('W taskState never reports running for a blank session', () => {
   assert.notEqual(taskState({ blank: true, running: undefined, descendantRunning: undefined }), 'running', 'nor by omission of the flags')
 })
 
-test('W the sync wait row is empty for a blank session and names the sync step otherwise', () => {
-  const fn = extractFunction(js, 'waitRowHtml')
+test('W the sync wait is a centred full-screen overlay, not a wait row in the transcript', () => {
+  const fn = extractFunction(js, 'syncOverlayHtml')
   const esc = (s) => s
   const L = { syncingMessages: '正在同步最新的消息' }
-  const run = (sessionBlank) => new Function('sessionBlank', 'esc', 'L', `${fn}; return waitRowHtml()`)(sessionBlank, esc, L)
-  assert.equal(run(true), '', 'a blank session never gets the wait row — it stays a blank container (T5.4)')
-  const row = run(false)
+  const row = new Function('esc', 'L', `${fn}; return syncOverlayHtml()`)(esc, L)
   assert.match(row, /class="boot-step is-active"/, 'the pending sync renders as an active boot step')
   assert.ok(row.includes(L.syncingMessages), 'and its label is L.syncingMessages, escaped')
+  assert.match(row, /class="switch-overlay|class="card"/, 'inside a full-screen card, not an inline wait row in #messages')
+  const wait = extractFunction(js, 'waitRowHtml')
+  assert.equal(new Function(`${wait}; return waitRowHtml()`)(), '', 'the inline wait row itself is retired to the empty string')
 })

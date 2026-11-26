@@ -488,8 +488,11 @@ test('the feed exposes a real next-page reader and the transcript probes skip ea
   assert.ok(js.includes('void fetchEarlierPage();return'), 'the tap pulls the next page')
   // 2026-11-22 错误文案收敛：loadHistory 的 catch 里那块内联失败块按 C4 删掉，
   // 空转写失败只记 lastTranscriptErr，不再自己探「有没有消息」，故探针从三处降为两处。
-  assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 2,
-    'the two remaining transcript-emptiness probes ignore earlier rows')
+  // 2026-11-26 本卡（fix-pocket-open-sync-gate）在 openSession 的 finally 加回一处：
+  // 门未过时显示全屏同步页，异步帧到达后要用「正文是否已有非 earlier 消息」判据收遮罩，
+  // 这是判据 1/2「数据回＋上屏后才收卡」的落点，故现为三处。
+  assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 3,
+    'the three transcript-emptiness probes ignore earlier rows (the third closes the sync overlay)')
 })
 
 test('earlierItemHtml renders nothing for a fallback item with no text', () => {

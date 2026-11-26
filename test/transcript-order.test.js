@@ -273,19 +273,24 @@ test('reaching the start of the conversation is final for the row', () => {
   assert.ok(js.includes('olderHasMore=false;olderBusy=false;olderExhausted=false;'), 'leaving the session resets it')
 })
 
-// AC-PERF the exhausted latch must survive a re-entry without ever becoming a
-// wall: it is restored with the session it belongs to, cleared when a fresh
-// snapshot arrives, and every paging gate lets an empty transcript through it so
-// the bootstrap path can still pull the first page.
-test('AC-PERF the exhausted latch follows its session and never blocks an empty buffer', () => {
+// AC-PERF the exhausted latch is dropped on exit and never blocks an empty
+// buffer: the whole-transcript cache is retired, so a re-entry starts from a
+// clean latch instead of restoring one from a cached handoff. Every paging gate
+// still lets an empty transcript through it so the bootstrap path can pull the
+// first page.
+test('AC-PERF the exhausted latch is dropped on exit and never blocks an empty buffer', () => {
   const { js } = mobilePageAssets({ locale: 'zh' })
 
-  // Restored with the cache it was stored in, and dropped when the handoff
-  // snapshot supersedes it — a latch that outlived its session would disable the
-  // row in a conversation that was never exhausted.
+  // Dropped with the session it belonged to, not carried over in a whole-transcript
+  // cache — a latch that outlived its session would disable the row in a
+  // conversation that was never exhausted.
   assert.ok(
-    js.includes('olderHasMore=cached.olderHasMore;olderExhausted=cached.olderExhausted===true;'),
-    'the cached latch comes back with its own session',
+    js.includes('olderEvents=[];olderHasMore=false;olderBusy=false;olderExhausted=false;'),
+    'the latch is reset when the stream buffer is dropped on exit',
+  )
+  assert.equal(
+    js.includes('olderHasMore=cached.olderHasMore'), false,
+    'no whole-transcript cache restores a stale latch',
   )
 
   // The latch only ever closes the row for a session that has real content; an

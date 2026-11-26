@@ -38,6 +38,9 @@ function makeOpenSession(options = {}) {
     Promise, Date, Math, JSON, Number, String, Array, Object, Set, Map, Boolean,
     Error, RegExp, setTimeout, clearTimeout, parseInt, parseFloat, isNaN,
     activeSession: null,
+    openSeq: 0,
+    bootGate: null,
+    tailArmedAt: {},
     sessionSummaries: [{ sessionId: 's1', blank: false }],
     // 归属纯函数是页面作用域里的真身（2026-11-25 跨 bot 归属）：不喂进来，Proxy 会给
     // 一个 noop，openSession 的守卫读到 undefined.kind 直接抛。
@@ -52,9 +55,9 @@ function makeOpenSession(options = {}) {
     turnRunningOpen: false,
     subagentView: null,
     subagentRowsByParent: new Map(),
-    L: { untitled: 'Untitled', subagentReadonly: '' },
+    L: { untitled: 'Untitled', subagentReadonly: '', syncingMessages: 'syncing' },
     history: { pushState: noop, replaceState: noop },
-    document: { body: { classList: { add: noop, remove: noop, toggle: noop } } },
+    document: { body: { classList: { add: noop, remove: noop, toggle: noop }, dataset: {} } },
     $: element,
     fillTail: (id) => {
       calls.fillTail.push(id)
@@ -113,7 +116,7 @@ test('G3 a resolved pointerdown prefetch settles the snapshot wait and is consum
 
 test('G2/G3 shipped shape guard: background fill and the race are both spelled out', () => {
   const { js } = mobilePageAssets({ locale: 'zh' })
-  assert.equal(js.includes('fillTail(id);'), true, 'no await in front of fillTail')
+  assert.equal(js.includes('fillTail(id,poolHit);'), true, 'no await in front of fillTail')
   assert.equal(js.includes('Promise.race([streamSnapshotReady,openPrefetch?.promise])'), true, 'prefetch races the snapshot')
 })
 

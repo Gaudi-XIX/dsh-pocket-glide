@@ -192,29 +192,29 @@ const slice = (js, start, end) => {
 // transcript, and a keyboard that resizes the viewport must still top the
 // transcript up — on every device, without turning the fallback into a per-frame
 // driver of --app-height.
-test('AC-PERF the session cache is bounded and the resize path refills the transcript', () => {
+test('AC-PERF the one-screen pool is bounded and the resize path refills the transcript', () => {
   const js = assets.js
 
-  // The cap is a named constant, not a literal buried in the eviction loop.
-  assert.match(js, /const SESSION_CACHE_MAX=\d+/, 'the cache cap is a named constant')
+  // The pool cap is a named constant, not a literal buried in the eviction loop.
+  assert.match(js, /const TAIL_CACHE_MAX=\d+/, 'the pool cap is a named constant')
 
-  // The warm cache is a Map, so its own insertion order is the recency order:
-  // eviction must drop the front, and a hit must move the entry to the back.
-  const evict = slice(js, 'function evictSessionCache()', 'function renderBlock(')
-  assert.ok(evict.includes('while(sessionCache.size>max)'), 'eviction loops until the cache fits')
-  assert.ok(evict.includes('sessionCache.keys().next().value'), 'eviction drops the oldest entry')
-  assert.ok(evict.includes('sessionCache.delete('), 'eviction removes it')
+  // The one-screen pool is a Map, so its own insertion order is the recency order:
+  // eviction must drop the front, and a fresh pack is reinserted at the back.
+  const absorb = slice(js, 'function absorbTail(', 'function applyBootTails(')
+  assert.ok(absorb.includes('if(tailCache.size>TAIL_CACHE_MAX)'), 'eviction loops until the pool fits')
+  assert.ok(absorb.includes('tailCache.keys()'), 'eviction drops the oldest entry')
+  assert.ok(absorb.includes('tailCache.delete('), 'eviction removes it')
   assert.ok(
-    js.includes('sessionCache.delete(activeSession);sessionCache.set(activeSession,cached)'),
-    'a cache hit re-inserts, which is the only recency signal a Map gives',
+    absorb.includes('tailCache.set(id,extracted)'),
+    'a fresh pack re-inserts, which is the only recency signal a Map gives',
   )
 
-  // Leaving a session is what trims the cache, after the outgoing entry is stored.
+  // Leaving a session now drops the live arrays: the one-screen pool is the only cache.
   const leaving = slice(js, 'async function showSessionList()', 'closeSessionSettings()')
-  assert.ok(leaving.includes('evictSessionCache();'), 'leaving a session trims the cache')
-  assert.ok(
-    leaving.indexOf('evictSessionCache()') > leaving.indexOf('sessionCache.set('),
-    'the outgoing transcript is stored before the cache is trimmed',
+  assert.ok(leaving.includes('closeSessionStream();'), 'leaving a session drops the live transcript')
+  assert.equal(
+    leaving.includes('sessionCache.set('), false,
+    'no whole-transcript stash: the pool is the single persisted shape',
   )
 
   // The resize handler must reach the transcript fill on both branches: the Apple
