@@ -586,7 +586,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const fillTail = () => Promise.resolve(), paintInstantSession = () => false
     const syncOverlayEl = { innerHTML: '', hidden: true, querySelector: () => null }
     const showSyncOverlay = () => { syncOverlayEl.hidden = false }, hideSyncOverlay = () => { syncOverlayEl.hidden = true }
-    const syncOverlayHtml = () => '', syncOverlayLabel = () => null
+    const syncOverlayHtml = () => ''
     // waitRowHtml 是等待行的真实现依赖（esc/L/sessionBlank）；本测试只钉视图切换，
     // 不钉等待行内容（那归 test/nav-reload.test.js W1 / stream-watermark W 区），给空串桩。
     const waitRowHtml = () => ''

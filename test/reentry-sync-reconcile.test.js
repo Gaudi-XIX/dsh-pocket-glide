@@ -41,7 +41,7 @@ function extractFunction(hay, name) {
 // 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
 const bootBranch = slice(js, 'if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')
-const firstFrameToCatchup = slice(js, 'const painted=poolFresh&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id&&$('messages').querySelector('.message:not(.earlier-msg)'))hideSyncOverlay()}")
+const firstFrameToCatchup = slice(js, 'const painted=poolFresh&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id)hideSyncOverlay()}")
 const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}){', 'syncScrollAnchors()')
 
 // --- R1 / Task 1 -----------------------------------------------------------
