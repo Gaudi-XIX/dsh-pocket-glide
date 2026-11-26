@@ -7,8 +7,8 @@
 //   ③ 删除没有连带删掉别的东西：unknown 会话的正文区仍画等待行（L.unknownSession），
 //      .back 的 44×44 与 .chat-toolbar 的 min-height:44px 布局不变量原样在场。
 //
-// 标识符在本文件里拼出来（'chat' + 'Title'）而不是写成整串：这条删除的验收口径之一是
-// 验收口径要求标识符在 test/ 下 grep 归零，守门档自己写整串会把这条哨兵变成永久红。
+// 标识符在本文件里拼出来（'chat' + 'Title'）而不是写成整串：验收口径要求标识符在
+// test/ 下 grep 归零，守门档自己写整串会把这条哨兵变成永久红。
 //
 // 不引任何新依赖（项目禁 jsdom/happy-dom/linkedom）；船壳沿用 test/shell-reentry-gate.test.js
 // 的抽段 + with(world)+Proxy 兜底法，未显式喂入的标识符都拿到可调用惰性替身。
@@ -18,6 +18,11 @@ import { mobilePageAssets, renderMobilePage, sessionOwnership } from '../lib/pag
 
 const TITLE_ID = 'chat' + 'Title'
 const TITLE_CLASS = 'chat' + '-title'
+
+// 守门不认死名字：页面此后不管取什么 id（chatTitle / sessionTitle / pageTitle…），
+// 只要还在找「标题」类元素就转红，防止写入点换个 id 复活。
+const noTitleElement = (h, msg) =>
+  assert.equal([...h.requested].some((id) => /title/i.test(id)), false, msg)
 
 const slices = {}
 const localeCopy = {}
@@ -44,8 +49,7 @@ for (const locale of ['zh', 'en']) {
   localeCopy[locale] = { js, css, page, script }
 }
 
-// 出货文案表是抽真字面量来的，不是本档自己写的字符串：断言 `textContent===L.newChat`
-// 因此钉的是「写入发生」这一步，而不是同一份替身内部自洽。
+// 出货文案表是抽真字面量来的，不是本档自己写的字符串：断言只查 typeof 在场，
 function extractConstObject(source, marker) {
   const at = source.indexOf(marker)
   assert.ok(at >= 0, `出货 js 找不到 ${marker}`)
@@ -166,13 +170,18 @@ for (const locale of ['zh', 'en']) {
     assert.equal(page.includes(TITLE_ID), false, '出货 HTML 里不许再有标题挂载点')
     assert.equal(page.includes(TITLE_CLASS), false, '出货 HTML 里不许再挂标题条类名')
     assert.equal(script.includes(TITLE_ID), false, '抽到的脚本块里同样不许出现标题元素 id')
+    assert.equal(js.split('async function openSession(').length - 1, 1, 'openSession 在出货 js 里必须唯一')
 
-    // header 结构：toolbar 里只有返回按钮，没有别的 span 占位。
-    const toolbar = page.match(/<div class="toolbar chat-toolbar">[\s\S]*?<\/div>/)
-    assert.ok(toolbar, '出货 HTML 里必须有 .chat-toolbar')
-    assert.equal(occurrences(toolbar[0], '<button'), 1, 'toolbar 里只有返回按钮一个控件')
-    assert.ok(toolbar[0].includes('id="back"'), 'toolbar 里那个控件必须是 #back')
-    assert.equal(toolbar[0].includes('<span'), false, 'toolbar 里不许再有标题 span（或任何 span 占位）')
+    // header 结构：toolbar 除返回按钮外必须别无他物——剥掉壳与返回按钮整段后应为空串。
+    // 不数 <span>/<button>：换成别的标签、别的 id 的标题回归同样在这里转红。
+    const toolbarMatch = page.match(/<div class="toolbar chat-toolbar">[\s\S]*?<\/div>/)
+    assert.ok(toolbarMatch, '出货 HTML 里必须有 .chat-toolbar')
+    assert.ok(toolbarMatch[0].includes('id="back"'), 'toolbar 里必须有 #back 返回按钮')
+    const inner = toolbarMatch[0]
+      .replace('<div class="toolbar chat-toolbar">', '')
+      .replace(/<\/div>$/, '')
+      .replace(/<button id="back"[\s\S]*?<\/button>/, '')
+    assert.equal(inner.trim(), '', 'toolbar 里除返回按钮外不得有任何节点或文本')
 
     // 删的是标题条，不是 toolbar 的布局：44×44 触控尺寸与 44px 最小高度原样在场。
     assert.equal(occurrences(css, '.back{display:grid;place-items:center;flex:none;width:44px;height:44px;'), 1, '返回按钮 44×44 规则必须在')
@@ -189,16 +198,16 @@ for (const locale of ['zh', 'en']) {
 
     // ① 列表点击那条路（title 传 undefined，靠摘要兜底）：行为层拿不到标题元素，也不许找它。
     await h.api.openSession('s2', undefined)
-    assert.equal(h.requested.has(TITLE_ID), false, 'openSession 不许再取标题元素')
+    noTitleElement(h, 'openSession 不许再取标题元素')
 
     // ② 显式标题（历史入口 handleHistory 传 state.title）这条路同样不碰它。
     await h.api.openSession('s1', 'Alpha')
-    assert.equal(h.requested.has(TITLE_ID), false, 'openSession 带显式标题时也不许取标题元素')
+    noTitleElement(h, 'openSession 带显式标题时也不许取标题元素')
 
     // ③ 回列表、开新草稿：原先各有一处写入，现在两处都不许再出现。
     h.api.showSessionList()
     h.api.startDraftChat('w0')
-    assert.equal(h.requested.has(TITLE_ID), false, 'showSessionList / startDraftChat 都不许再取标题元素')
+    noTitleElement(h, 'showSessionList / startDraftChat 都不许再取标题元素')
   })
 
   test(`D 会话头标题：unknown 会话的正文区兜底仍在，页面不崩（${locale}）`, async () => {
@@ -208,6 +217,6 @@ for (const locale of ['zh', 'en']) {
     await h.api.openSession('not-in-host-list', '任意标题')
     assert.equal(h.world.activeSession, null, 'unknown 会话不许落到 activeSession 上')
     assert.ok(h.$('messages').innerHTML.includes(L.unknownSession), '正文区必须画「不在宿主列表」等待行')
-    assert.equal(h.requested.has(TITLE_ID), false, 'unknown 守卫里也不许再写标题条')
+    noTitleElement(h, 'unknown 守卫里也不许再写标题条')
   })
 }
