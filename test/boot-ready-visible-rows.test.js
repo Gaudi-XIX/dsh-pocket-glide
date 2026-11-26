@@ -59,6 +59,7 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
   const body = [
     extractFunction(js, 'contentBlocks'),
     extractFunction(js, 'eventSeq'),
+    extractFunction(js, 'rowStampOf'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
     extractFunction(js, 'tailHave'),
@@ -95,13 +96,13 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
 }
 
 test('可见行的 tail 答案到手才算 filled（含空页答案）', async () => {
-  const state = { rows: [{ sessionId: 'a', updatedAt: 10 }, { sessionId: 'b', updatedAt: 20 }], visible: ['a', 'b'] }
+  const state = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 10 } }, { sessionId: 'b', updatedAt: 20, projections: { asOfSeq: 20 } }], visible: ['a', 'b'] }
   const asked = []
   const box = tailSandbox({
     state,
     rpcImpl: async (method, payload) => {
       asked.push(method)
-      return { tails: Object.fromEntries(payload.sessions.map((id) => [id, { updatedAt: id === 'a' ? 10 : 20, events: id === 'a' ? [userMsg('第一条', 100, 1)] : [] }])) }
+      return { tails: Object.fromEntries(payload.sessions.map((id) => [id, { updatedAt: id === 'a' ? 10 : 20, seq: id === 'a' ? 10 : 20, events: id === 'a' ? [userMsg('第一条', 100, 1)] : [] }])) }
     }
   })
   assert.equal(box.visibleTailsFilled(), false, '答案还没到手：不许先认成已就绪')
@@ -131,18 +132,45 @@ test('桥回 timeout 且已回队到上限的行不算到手', async () => {
 })
 
 test('冷启动文档自带 tails 落地即算到手，页内不再重拉', async () => {
-  const state = { rows: [{ sessionId: 'a', updatedAt: 10 }, { sessionId: 'b', updatedAt: 20 }], visible: ['a', 'b'] }
+  const state = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 10 } }, { sessionId: 'b', updatedAt: 20, projections: { asOfSeq: 20 } }], visible: ['a', 'b'] }
   const asked = []
   const box = tailSandbox({ state, rpcImpl: async (...a) => { asked.push(a); throw new Error('自带 tails 的行不该再拉一趟') } })
   box.applyBootTails({
-    a: { updatedAt: 10, events: [userMsg('自带第一条', 100, 1)] },
-    b: { updatedAt: 20, events: [] }
+    a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] },
+    b: { updatedAt: 20, seq: 20, events: [] }
   })
   assert.equal(box.tailCache.get('a').filled, true, '自带 tails 同样算「这一行 tail 答案已到手」')
   assert.equal(box.visibleTailsFilled(), true, '自带 tails 的行也是「可点开直接看」的行')
   await box.requestVisibleTails()
   assert.equal(asked.length, 0, 'updatedAt 与原戳一致 ⇒ 不再重拉（就绪前不新增往返）')
   assert.equal(box.visibleTailsFilled(), true)
+})
+
+test('Bot 回复推进 asOfSeq、updatedAt 不动仍要补拉', async () => {
+  const state = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 11 } }], visible: ['a'] }
+  const asked = []
+  const box = tailSandbox({
+    state,
+    rpcImpl: async (method, payload) => {
+      asked.push(method)
+      return { tails: { a: { updatedAt: 10, seq: 11, events: [userMsg('新消息', 200, 11)] } } }
+    }
+  })
+  box.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
+  await box.requestVisibleTails()
+  assert.equal(asked.length, 1, '水印被 Bot 回复推进而 updatedAt 不动 ⇒ 仍要补拉')
+  assert.equal(box.tailCache.get('a').text, '新消息', '补拉拿到的是新包')
+  assert.equal(box.tailArmedAt.a, 11, '盖的是水印戳')
+})
+
+test('行上无 projections.asOfSeq 时退回 updatedAt，同值不重拉', async () => {
+  const state = { rows: [{ sessionId: 'a', updatedAt: 10 }], visible: ['a'] }
+  const asked = []
+  const box = tailSandbox({ state, rpcImpl: async (...a) => { asked.push(a); throw new Error('同值不该再拉一趟') } })
+  box.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
+  await box.requestVisibleTails()
+  assert.equal(asked.length, 0, '无水印行退回 updatedAt，同值即不重拉')
+  assert.equal(box.tailArmedAt.a, 10, '退回路径同样盖到同值戳')
 })
 
 test('就绪那一趟与重画末尾那趟共享同一个在飞 Promise，且空集也返回它', async () => {

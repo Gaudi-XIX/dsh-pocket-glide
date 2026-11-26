@@ -483,6 +483,9 @@ const unreadSandbox = (storage = {}) => {
   const js = assets.zh.js
   const body = [
     'readOpenedMap', 'pruneOpenedMap', 'noteSessionOpened', 'isSessionUnread', 'isNoticeUnread',
+    // lastMessageAtOf: isNoticeUnread 现在先看真实最后消息时间（2026-11-26 新鲜度卡）——
+    // 它只经 `typeof lastMessageAt` 守卫读内存表，沙箱不必再声明 lastMessageAt。
+    'lastMessageAtOf',
     // 0.4.33: noteSessionOpened schedules the ledger upload, so the sync organs
     // ride along and `fetch` gets a stub — the sandbox must never touch a network.
     'syncOpenedMapNow', 'scheduleOpenedMapSync', 'flushOpenedMapSync',

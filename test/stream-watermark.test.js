@@ -361,7 +361,7 @@ test('AC-D1 a pooled one-screen pack merges by seq into the live window', () => 
 
 // 一屏包分支（用户 2026-10-15 m01005②）：sessionCache 没有这个会话（冷开或已被
 // 驱逐）时，主页登录时拉回的尾包先画上，屏幕不该是骨架。本卡把「还有更早」的声明
-// 留在一屏包画出这一步（m02296①），fresh 语义改由门判定 tailArmedAt===updatedAt 承接。
+// 留在一屏包画出这一步（m02296①），fresh 语义改由门判定 tailArmedAt===rowStampOf(行水印戳) 承接。
 test('AC-D1b a cold entry paints from the tail pack instead of a skeleton', () => {
   const sandbox = buildInstantPaintSandbox()
   sandbox.setActive('s9')

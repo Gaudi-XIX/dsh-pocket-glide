@@ -55,6 +55,7 @@ function functionSource(name) {
 
 const TAIL_SRC = tailSource()
 const REQUEST_SRC = functionSource('function requestVisibleTails(')
+const ROWSTAMP_SRC = functionSource('function rowStampOf(')
 
 function eventSeq(entry) {
   const e = entry && (entry.event || entry)
@@ -119,10 +120,10 @@ test('saveTailBase evicts in insertion order at TAIL_BASE_MAX=12', () => {
 test('full and delta land on the same key with the same shape', () => {
   const events = [rec(1, 'a'), rec(2, 'b'), rec(3, 'c'), rec(4, 'd')]
   const full = tailEnv()
-  full.absorbTail('s1', { updatedAt: AT, events, hasMore: false }, 0)
+  full.absorbTail('s1', { updatedAt: AT, seq: AT, events, hasMore: false }, 0)
   const delta = tailEnv()
-  delta.absorbTail('s1', { updatedAt: AT, events: events.slice(0, 2), hasMore: false }, 0)
-  delta.absorbTail('s1', { updatedAt: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
+  delta.absorbTail('s1', { updatedAt: AT, seq: AT, events: events.slice(0, 2), hasMore: false }, 0)
+  delta.absorbTail('s1', { updatedAt: AT, seq: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
   const a = full.tailCache.get('s1')
   const b = delta.tailCache.get('s1')
   assert.deepEqual(Object.keys(a).sort(), ['filled', 'pack', 'text', 'time'])
@@ -141,10 +142,10 @@ test('full and delta land on the same key with the same shape', () => {
 test('equal: merged delta pack deep-equals the full path pack', () => {
   const events = [rec(1, 'a'), rec(2, 'b'), rec(3, 'c'), rec(4, 'd')]
   const full = tailEnv()
-  full.absorbTail('s1', { updatedAt: AT, events, hasMore: false }, 0)
+  full.absorbTail('s1', { updatedAt: AT, seq: AT, events, hasMore: false }, 0)
   const delta = tailEnv()
-  delta.absorbTail('s1', { updatedAt: AT, events: events.slice(0, 2), hasMore: false }, 0)
-  delta.absorbTail('s1', { updatedAt: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
+  delta.absorbTail('s1', { updatedAt: AT, seq: AT, events: events.slice(0, 2), hasMore: false }, 0)
+  delta.absorbTail('s1', { updatedAt: AT, seq: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
   assert.deepEqual(delta.tailCache.get('s1').pack, full.tailCache.get('s1').pack)
   assert.deepEqual(delta.base().s1.pack, full.base().s1.pack)
 })
@@ -196,10 +197,10 @@ test('requestVisibleTails passes have on the wire and never writes the fourth ce
     'activeSession', 'tailRound', 'sessionSummaries', 'tailPending', 'tailArmedAt', 'tailFailed',
     'TAIL_RETRY_MAX', 'TAIL_ROUNDS_MAX', 'TAIL_BATCH_MAX', 'TAIL_REQUEUE_MAX',
     'rpc', 'tailHave', 'absorbTail',
-    REQUEST_SRC + '\nreturn requestVisibleTails'
+    ROWSTAMP_SRC + '\n' + REQUEST_SRC + '\nreturn requestVisibleTails'
   )
   const fn = build(
-    '', Promise.resolve(), [{ sessionId: 's1', updatedAt: 5 }], new Set(), {}, {},
+    '', Promise.resolve(), [{ sessionId: 's1', updatedAt: 5, projections: { asOfSeq: 5 } }], new Set(), {}, {},
     3, 8, 10, 2,
     (method, payload) => {
       calls.push({ method, payload })

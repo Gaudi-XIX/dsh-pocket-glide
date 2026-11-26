@@ -7,7 +7,7 @@
 //   3. over-long lines are clipped with an ellipsis, whitespace flattened;
 //   4. the time handed to the row clock is the last text record's own stamp,
 //      0 when absent — sortAtOf must not invent a timestamp;
-//   5. the fetch is judged on updatedAt: unchanged rows are never pulled, a RUNNING
+//   5. the fetch is judged on the row watermark stamp (rowStampOf): unchanged rows are never pulled, a RUNNING
 //      row is pulled too (the pack is there for the tap that opens it — 2026-10-19),
 //      and one batch is in flight per id at most.
 //   6. 2026-10-14 (m02164①): this is a PREFETCH ONLY — the landing row paints
@@ -163,13 +163,14 @@ test('tailTextOf only speaks for a cached row with actual text', () => {
   assert.doesNotMatch(js, /task-copy[^]*msg-tail[^]*tailTextOf/, 'the landing row paints no message text — prefetch only (m02164①)')
 })
 
-// ------------------------------------- the pull is judged on updatedAt
+// ------------------------------------- the pull is judged on the row watermark stamp
 
 const listSandbox = ({ state = {}, rpcImpl }) => {
   const js = assets.zh.js
   const body = [
     extractFunction(js, 'contentBlocks'),
     extractFunction(js, 'eventSeq'),
+    extractFunction(js, 'rowStampOf'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
     extractFunction(js, 'tailHave'),
@@ -201,7 +202,7 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
 
 test('rows whose stamp did not move are never pulled, and a running row is pulled too', async () => {
   const asked = []
-  const state = { rows: [{ sessionId: 'a', updatedAt: 10 }, { sessionId: 'b', updatedAt: 20, state: 'running' }, { sessionId: 'c', updatedAt: 30 }], visible: ['a', 'b', 'c', 'ghost'] }
+  const state = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 10 } }, { sessionId: 'b', updatedAt: 20, state: 'running' }, { sessionId: 'c', updatedAt: 30 }], visible: ['a', 'b', 'c', 'ghost'] }
   const box = listSandbox({ state, rpcImpl: async (method, payload) => { asked.push(payload.sessions.slice()); return { tails: {} } } })
   box.tailArmedAt.a = 10 // already fetched at this exact stamp
   await box.requestVisibleTails()
@@ -215,10 +216,10 @@ test('an active transcript stops the prefetch, and a batch is in flight once per
   await box.requestVisibleTails()
   assert.equal(asked.length, 0, 'inside a session the landing is not on screen')
 
-  const state2 = { rows: [{ sessionId: 'a', updatedAt: 5 }], visible: ['a'] }
+  const state2 = { rows: [{ sessionId: 'a', updatedAt: 5, projections: { asOfSeq: 5 } }], visible: ['a'] }
   let release
   const gate = new Promise((r) => { release = r })
-  const box2 = listSandbox({ state: state2, rpcImpl: async () => { await gate; return { tails: { a: { updatedAt: 5, events: [userRec('late', 9)] } } } } })
+  const box2 = listSandbox({ state: state2, rpcImpl: async () => { await gate; return { tails: { a: { updatedAt: 5, seq: 5, events: [userRec('late', 9)] } } } } })
   const first = box2.requestVisibleTails()
   assert.ok(box2.tailPending.has('a'), 'the id is claimed before the response')
   const second = box2.requestVisibleTails()
@@ -312,9 +313,9 @@ test('the补拉 keeps asking in batches until the visible rows are done（进主
   const tails = {}
   for (let i = 0; i < total; i++) {
     const id = 's' + i
-    rows.push({ sessionId: id, updatedAt: i + 1 })
+    rows.push({ sessionId: id, updatedAt: i + 1, projections: { asOfSeq: i + 1 } })
     visible.push(id)
-    tails[id] = { updatedAt: i + 1, events: [rec(i + 1)] }
+    tails[id] = { updatedAt: i + 1, seq: i + 1, events: [rec(i + 1)] }
   }
   const asked = []
   const box = listSandbox({ state: { rows, visible }, rpcImpl: async (method, payload) => { asked.push(payload.sessions.slice()); return { tails } } })
@@ -421,9 +422,9 @@ test('the pack cache is bounded — full records must not pile up unbounded', as
   const tails = {}
   for (let i = 0; i <= max; i++) {
     const id = 's' + i
-    rows.push({ sessionId: id, updatedAt: i + 1 })
+    rows.push({ sessionId: id, updatedAt: i + 1, projections: { asOfSeq: i + 1 } })
     visible.push(id)
-    tails[id] = { updatedAt: i + 1, events: [rec(i + 1)] }
+    tails[id] = { updatedAt: i + 1, seq: i + 1, events: [rec(i + 1)] }
   }
   const box = listSandbox({ state: { rows, visible }, rpcImpl: async () => ({ tails }) })
   await box.requestVisibleTails()
@@ -520,7 +521,7 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
     { seq: 2, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'World' }] } } }
   ]
   const res = fn({
-    s1: { updatedAt: 123456, events: mockEvents },
+    s1: { updatedAt: 123456, seq: 123456, events: mockEvents },
     s2: { error: 'no-cursor' }
   })
   assert.equal(res.tailCache.has('s1'), true)

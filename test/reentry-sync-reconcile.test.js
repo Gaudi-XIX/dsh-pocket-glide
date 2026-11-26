@@ -41,7 +41,7 @@ function extractFunction(hay, name) {
 // 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
 const bootBranch = slice(js, 'startListPoll();if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')
-const firstFrameToCatchup = slice(js, 'const painted=poolFresh&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id)hideSyncOverlay()}")
+const firstFrameToCatchup = slice(js, 'const painted=poolHit&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id)hideSyncOverlay()}")
 const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}){', 'syncScrollAnchors()')
 
 // --- R1 / Task 1 -----------------------------------------------------------
@@ -102,7 +102,7 @@ test('R1 AC2 full items rebuild sessionSummaries, notModified does not', () => {
 })
 
 test('R1 AC3 a new session is unread and drives the red-dot flag', () => {
-  const parts = ['taskState','isNoticeUnread','isSessionUnread','wsFlagOf'].map((n) => extractFunction(js, n))
+  const parts = ['taskState','isNoticeUnread','isSessionUnread','wsFlagOf','lastMessageAtOf'].map((n) => extractFunction(js, n))
   for (const p of [parts[0], parts[1], parts[3]]) assert.ok(p.length > 100, 'function extracted in full (no degenerate mini-declaration)')
   // isSessionUnread is DELIBERATELY thin since 2026-11-20 (blank is its only extra gate,
   // the rest is delegated) — pin the delegation instead of loosening the length guard.

@@ -286,7 +286,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // 这里钉新的逐字表达式；「空容器」与「无骨架」由下面两条继续钉。
   assert.match(
     open,
-    /const painted=poolFresh&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
+    /const painted=poolHit&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
     'painted is the real question: did pixels land, not did a branch run (R14-4.6)',
   )
   // R14-4.3：会话打开路径（命中/未命中/补拉/失败）一律不许出现骨架或占位文案，
@@ -328,7 +328,7 @@ test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale 
   )
   assert.match(
     open,
-    /const poolFresh=poolHit&&tailArmedAt\[id\]===\(\(summary&&summary\.updatedAt\)\|\|0\);/,
+    /const poolFresh=poolHit&&rowStampOf\(summary\)>0&&Number\(tailArmedAt\[id\]\|\|0\)===rowStampOf\(summary\);/,
     'freshness is measured against the same updatedAt that arms the pool, so a changed one is never fresh',
   )
   assert.match(
@@ -369,7 +369,7 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
     'an unpainted entry shows the centred sync overlay instead of an empty box',
   )
   assert.ok(
-    open.indexOf('const painted=poolFresh&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
+    open.indexOf('const painted=poolHit&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
     'the overlay verdict only follows a failed paint — a session whose pixels landed never sees it',
   )
 })
