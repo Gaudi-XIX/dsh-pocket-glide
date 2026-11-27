@@ -12,7 +12,7 @@
 //      empty page that would blank what the stream already painted.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { LanMobileBridge } from '../lib/bridge.js'
 
 const bridgeSource = readFileSync(new URL('../lib/bridge.js', import.meta.url), 'utf8')
@@ -197,6 +197,132 @@ test('the unchanged gate is opt-in only', () => {
   assert.ok(!bridgeSource.includes('const unchanged = this.historyUnchangedWitness(sessionId, beforeSeq)'),
     'the old unconditional gate must be gone')
 })
+// A call/definition argument list is small enough to slice mechanically: walk the
+// source from the opening paren, skipping quoted spans, until the paren closes.
+function balancedSpan(text, openIndex) {
+  let depth = 0
+  let quote = ''
+  for (let i = openIndex; i < text.length; i += 1) {
+    const c = text[i]
+    if (quote) {
+      if (c === '\\') i += 1
+      else if (c === quote) quote = ''
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') { quote = c; continue }
+    if (c === '(') depth += 1
+    else if (c === ')') {
+      depth -= 1
+      if (depth === 0) return { start: openIndex + 1, end: i }
+    }
+  }
+  return null
+}
+
+function lineOf(text, index) {
+  return text.slice(0, index).split('\n').length
+}
+
+function productionSources() {
+  const sources = []
+  for (const dir of ['../lib/', '../client/']) {
+    for (const name of readdirSync(new URL(dir, import.meta.url)).sort()) {
+      if (!name.endsWith('.js')) continue
+      sources.push({
+        file: `${dir.slice(3)}${name}`,
+        text: readFileSync(new URL(name, new URL(dir, import.meta.url)), 'utf8'),
+      })
+    }
+  }
+  return sources
+}
+
+// Production must never opt in: only a caller that will paint the events may ask
+// for the unchanged answer, and the one such caller is the test helper above.
+// Grep alone cannot carry this (the gate's own `fields.allowUnchanged === true`
+// would match it), so the guard slices every real call site's argument list and
+// exempts the definition body by position, not by "the file mentions the word".
+test('no production call site opts into the unchanged answer', () => {
+  const sources = productionSources()
+
+  const definitions = []
+  const directCalls = []
+  const rpcCalls = []
+  for (const { file, text } of sources) {
+    for (const match of text.matchAll(/readSessionHistory\s*\(/g)) {
+      const open = match.index + match[0].length - 1
+      const span = balancedSpan(text, open)
+      assert.ok(span, `${file}:${lineOf(text, match.index)}: unclosed readSessionHistory( argument list`)
+      const prefix = text.slice(0, match.index)
+      if (/\basync\s*$/.test(prefix)) definitions.push({ file, text, span })
+      else if (/\.\s*$/.test(prefix)) directCalls.push({ file, text, line: lineOf(text, match.index), args: text.slice(span.start, span.end) })
+      else assert.fail(`${file}:${lineOf(text, match.index)}: readSessionHistory occurrence is neither the definition nor a method call`)
+    }
+    for (const match of text.matchAll(/rpc\(\s*'session\.history'/g)) {
+      const open = text.indexOf('(', match.index)
+      const span = balancedSpan(text, open)
+      assert.ok(span, `${file}:${lineOf(text, match.index)}: unclosed rpc('session.history') argument list`)
+      rpcCalls.push({ file, text, line: lineOf(text, match.index), args: text.slice(span.start, span.end) })
+    }
+  }
+
+  assert.equal(definitions.length, 1, 'expected exactly one readSessionHistory definition')
+  assert.ok(directCalls.length >= 1, `expected the bridge's own readSessionHistory call sites, found ${directCalls.length}`)
+  assert.ok(rpcCalls.length >= 1, `expected the page's session.history rpc call sites, found ${rpcCalls.length}`)
+
+  for (const site of [...directCalls, ...rpcCalls]) {
+    assert.ok(!site.args.includes('allowUnchanged'),
+      `${site.file}:${site.line}: a production call site passes allowUnchanged; only a caller that paints the events may opt in`)
+  }
+
+  // The gate lives inside readSessionHistory's body; comments may name the key.
+  // Anything else (a stored option, a passthrough, a helper default) fails here.
+  const definition = definitions[0]
+  const bodyOpen = definition.text.indexOf('{', definition.span.end)
+  const bodyClose = balancedBrace(definition.text, bodyOpen)
+  assert.ok(bodyOpen > 0 && bodyClose > bodyOpen, 'readSessionHistory body not found')
+  const gateExpr = 'fields.allowUnchanged === true'
+  const gateAt = definition.text.indexOf(gateExpr, bodyOpen)
+  assert.ok(gateAt > bodyOpen && gateAt < bodyClose,
+    'the opt-in gate must sit inside readSessionHistory, not at a call site or helper default')
+  const gateKeyAt = gateAt + 'fields.'.length
+
+  let gateCount = 0
+  for (const { file, text } of sources) {
+    for (const match of text.matchAll(/allowUnchanged/g)) {
+      const lineStart = text.lastIndexOf('\n', match.index) + 1
+      const lineEnd = text.indexOf('\n', match.index)
+      const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd).trim()
+      const inComment = line.startsWith('//') || line.startsWith('*') || line.startsWith('/*')
+      const isGate = file === definition.file && match.index === gateKeyAt
+      if (isGate) gateCount += 1
+      assert.ok(inComment || isGate,
+        `${file}:${lineOf(text, match.index)}: unexpected allowUnchanged reference outside the opt-in gate and its comments`)
+    }
+  }
+  assert.equal(gateCount, 1, 'the opt-in gate must be the only executable reference to the key')
+})
+
+function balancedBrace(text, openIndex) {
+  let depth = 0
+  let quote = ''
+  for (let i = openIndex; i < text.length; i += 1) {
+    const c = text[i]
+    if (quote) {
+      if (c === '\\') i += 1
+      else if (c === quote) quote = ''
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') { quote = c; continue }
+    if (c === '{') depth += 1
+    else if (c === '}') {
+      depth -= 1
+      if (depth === 0) return i
+    }
+  }
+  return -1
+}
+
 test('bridge builds the unchanged answer in-band and keeps both noteHistoryAnswer call sites', () => {
   assert.ok(bridgeSource.includes('this.noteHistoryAnswer([], true)'),
     'the unchanged branch must record an empty answer')
