@@ -135,8 +135,8 @@
 
 ### 1. shell 字节预算：余量极小，**先做减法再加代码**
 
-- 预算常量：`test/mobile-assets.test.js:1104` `const ASSET_BUDGET_BYTES = 391_500`。同文件 `:1103` 有注释 `不要改大 ASSET_BUDGET_BYTES`。
-- 01:0x 实算 zh 壳 391,299 B ⇒ **余量约 200 B 量级**（用前重读，工作树在动）。
+- 预算常量：`test/mobile-assets.test.js:1203` `const ASSET_BUDGET_BYTES = 318_000`。同文件 `:1141` 有注释 `不要改大 ASSET_BUDGET_BYTES`。
+- 本卡实跑 `node tools/shell-bytes.mjs`：zh 壳 303,908 B（css 50,502 + js 253,406）⇒ **余 14,092 B**；en 303,842 B（css 50,502 + js 253,340）⇒ 余 14,158 B。预算 318,000 B（`test/mobile-assets.test.js:1203`）；用前重读，工作树在动。
 - 纪律：**不得顺手抬升上限**；确需增长必须先做等量减法（清理死代码／复用键），并留书面收据。方案 A 的 net 变化必须实测（`node --test test/mobile-assets.test.js`）。
 - 参考：`docs/调查报告-页面跳跃-20261019.md` 写的 358_000 是 10-19 时点值，**已过时**。
 
@@ -162,7 +162,7 @@
 
 - `test/transcript-order.test.js:248` —— `box.scrollTop=prevTop+(box.scrollHeight-prevHeight)` **被逐字钉住，别顺手删**；`:165-167` send 不得强制贴底。
 - `test/pick-toggle-anchor-restore.test.js:79/89/215` —— slice 签名与白名单（`new Function('$','probeMark','followStream','setTimeout', …)` **只允许四个外部标识符**）。
-- `test/nav-reload.test.js:247/254/264`；`test/landing-tails.test.js:371/421`；`test/pages-scroll-anchors.test.js:52-73/268/274/277-278/286/511/521/533/535/540/541/547/548/549/554/555/565`；`test/goal-queue-dock.test.js:430`；`test/mobile-assets.test.js:993`（注：993 是文档性注释，**真预算常量在 `:1104`**）。
+- `test/nav-reload.test.js:247/254/264`；`test/landing-tails.test.js:371/421`；`test/pages-scroll-anchors.test.js:52-73/268/274/277-278/286/511/521/533/535/540/541/547/548/549/554/555/565`；`test/goal-queue-dock.test.js:430`；`test/mobile-assets.test.js:993`（注：993 是文档性注释，**真预算常量在 `:1203`**）。
 
 ### 7. 行号可信度提醒
 
@@ -288,11 +288,13 @@ function olderKey(m){return m.turn?'t'+m.turn.key+m.turn.nodes.length:'s'+m._seq
 
 **已知不解决**：新插入的老消息若含**图片**，图片加载完高度仍会变（无占位高度）。本轮不做图片占位——它属乙方案的活。
 
-### 13.3 预算减法：从正文搬出的注释原文（逐字存档）
+### 13.3 从正文搬出的注释原文（逐字存档）
 
-壳预算是 **UTF-8 字节**、`ASSET_BUDGET_BYTES = 391_500`（`test/mobile-assets.test.js:1104`，**不许抬**）。本轮动手前实测（2026-10-24 19:5x，`Buffer.byteLength`）：zh `css 53,818 + js 337,297 = 391,115` ⇒ **余 385 B**；en 余 478 B。（`.length` 只有 372,278——**中文按 3 字节算，别看 `.length`**。）
+壳预算是 **UTF-8 字节**、`ASSET_BUDGET_BYTES = 318_000`（`test/mobile-assets.test.js:1203`，**不许抬**）。本卡实跑（`node tools/shell-bytes.mjs`，worktree＝HEAD `6f66fc4`）：zh `css 50,502 + js 253,406 = 303,908` ⇒ **余 14,092 B**；en `css 50,502 + js 253,340 = 303,842` ⇒ 余 14,158 B。（**中文按 3 字节算，别看 `.length`**。）
 
-为给增量插入腾地方，从 `lib/pages.js` 正文搬出下面两段注释，正文只留一行短指针。**内容是逐字存的，别删这一节。**
+下面两段注释是从 `lib/pages.js` 正文搬到此处留档的**历史原文**，正文只留一行短指针。**内容是逐字存的，别删这一节。**
+
+**注意：搬这两段注释并不省壳字节。** `stripAssetComments()`（`lib/pages.js:1108`，判据行 `lib/pages.js:1112`）出货前本就剥掉整行注释——首个非空白字符是 `//` 的行整行丢弃，其余行只 `trim()` 后保留——所以整行注释留在源码里本来就不出货，搬到 docs 对出货字节**零收益**。真要减壳字节，得把**行内（行尾）注释**改写成独立整行（才会被该判据剥掉）；本轮没有这类改动。
 
 **(1) `paintMessages` 入口的 R3 现场注释**（原在 `lib/pages.js:1741-1745`，六行）：
 ```
@@ -334,7 +336,7 @@ function olderKey(m){return m.turn?'t'+m.turn.key+m.turn.nodes.length:'s'+m._seq
 
 ### 13.4 从正文搬出的注释原文（逐字存档，2026-11-22 本卡 apply）
 
-本卡（`2026-11-22-fix-pocket-handoff-leak-and-question-refresh`）为给壳字节腾地方，从 `lib/pages.js` 正文搬出下面两段注释，正文各留一行指针。内容逐字照录，勿删本节。
+本卡（`2026-11-22-fix-pocket-handoff-leak-and-question-refresh`）把 `lib/pages.js` 正文里下面两段**整行注释**搬到此处留档，正文各留一行指针。**搬整行注释不省壳字节**：`stripAssetComments()`（`lib/pages.js:1108`，判据行 `lib/pages.js:1112`）出货前本就剥掉整行注释，搬与不搬对出货字节零收益（判据说明见 §13.3）。内容逐字照录，勿删本节。
 
 **(a) `paintMessages` 补页充分性判据**（原 `lib/pages.js` 连续 6 行）：
 
