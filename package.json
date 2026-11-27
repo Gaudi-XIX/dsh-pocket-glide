@@ -52,7 +52,6 @@
     "client/**/*.js",
     "test",
     "tools",
-    "!tools/clean-auth-cookies.mjs",
     "!tools/**/*.bak*",
     "!tools/install-to-profile.mjs",
     "!tools/sync-step-process.mjs",
