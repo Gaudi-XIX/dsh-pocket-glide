@@ -99,6 +99,9 @@ export async function startBridge(opts = {}) {
     locale: 'zh',
     port: 0,
     pairingPinStore: { load: () => ({}), save: () => true },
+    // 本机 DSH_HOME 是设着的：不隔离，每个 startBridge 的桥都会读写真机的
+    // bot-workspace-cache.json，套件就依赖上真机状态了（与 pairingPinStore 同式）。
+    botWorkspaceStore: null,
     tunnelLog: () => {},
     // Empty polls answer at once under test. Production holds them (EVENT_HOLD_MS)
     // so a tunnel phone hears about new work immediately; leaving that on here would
