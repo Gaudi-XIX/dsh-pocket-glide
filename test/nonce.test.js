@@ -15,6 +15,19 @@ import {
 const nonce = 'cDJzLW5vbmNlXzAxMjM0NTY3ODk'
 const boot = JSON.stringify({ ws: { items: [] }, sess: { items: [] } })
 
+// 「#id[hidden] 时真的 display:none」判定：只认顶层规则里的选择器成员，
+// 分组/顺序/空白/`display: none` 写法变化都不误红，后代选择器与 @media 内的规则不算数。
+const hidesWhenHidden = (css, id) => {
+  const member = new RegExp(`^(?:[a-z][\\w-]*)?#${id}\\[hidden\\]$`, 'i')
+  for (const rule of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+    const before = css.slice(0, rule.index)
+    const depth = (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length
+    if (depth !== 0 || !/display\s*:\s*none\b/.test(rule[2])) continue
+    if (rule[1].split(',').some((selector) => member.test(selector.trim()))) return true
+  }
+  return false
+}
+
 const openingScriptTags = (html) => [...html.matchAll(/<script(?:\s[^>]*)?>/g)].map((match) => match[0])
 
 test('mobile page with a nonce tags every inline script', () => {
@@ -89,7 +102,11 @@ test('interactive reconnect page renders the guided restore flow', () => {
   const html = renderMobileReconnectPage('en', 'lan', { nonce, assets })
 
   assert.match(html, /id="retryBtn"[^>]*data-action="retry"/, 'manual retry button exists')
-  assert.match(html, /#pinBox\[hidden\],#retryBtn\[hidden\],#guidance\[hidden\],#lanRisk\[hidden\]\{display:none\}/, 'a hidden retry button is really hidden')
+  // 逐选择器断言：CSS 的分组、顺序、逗号空格与 `display: none` 写法变化都不该让守卫误红（种子 reflux.md:18）。
+  const styleText = html.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  for (const hiddenEl of ['pinBox', 'retryBtn', 'guidance', 'lanRisk']) {
+    assert.ok(hidesWhenHidden(styleText, hiddenEl), `#${hiddenEl}[hidden] is really hidden`)
+  }
   assert.match(html, /if\(MODE==='auto'\)startRetry\(\);/, 'reconnection auto-starts on load')
   assert.match(html, /fetch\('\/pair\/retry'/, 'calls the restore endpoint')
   assert.match(html, /id="pinBox" hidden/, 'PIN branch host is hidden until requested')
