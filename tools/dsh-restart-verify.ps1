@@ -11,11 +11,29 @@
   判定标准（三条同时成立才算成功）：
     1. 日志里有「已发起桌面端」
     2. 当前 DSH 进程的 pid/启动时间与 dsh-before-restart.txt 记录的**全不一样**
-    3. DSH 进程在监听：Pocket 桥端口有其一，且另有一个 127.0.0.1 的 GUI 端口
+    3. DSH 进程在监听：认得出 Pocket 桥端口，且另有一个 127.0.0.1 的 GUI 端口
        （GUI 端口是动态分配的，**不写死** —— 2026-10-19 运行态实测为 5065，
         同日的 19387 是旧口径。写死会让每次成功重启都被判成「未成功」。）
+       桥端口同样不写死：按 /sw.js（200 且 Content-Type 含 javascript）现场认，
+       -BridgePort 只用来跳过这步探测。
 #>
+param(
+  # Pocket 桥端口：由 Pocket 桥/调用方传入；不给（0）则在 DSH 进程监听端口里按 /sw.js 现场认桥。
+  [int]$BridgePort = 0
+)
+
 Set-StrictMode -Version 2.0
+
+# 认桥判据与同仓 tools/dsh-revive.ps1 一致：桥对 /sw.js 返回 200 且 Content-Type 含
+# javascript，GUI 壳没有这条路由。桥端口不再写死（43127/43128 是旧口径，随装载变化），
+# 只按这个判据现场认。
+function Test-IsBridgePort {
+  param([int]$Port)
+  try {
+    $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/sw.js" -UseBasicParsing -TimeoutSec 2
+    return ($resp.StatusCode -eq 200 -and "$($resp.Headers['Content-Type'])" -match 'javascript')
+  } catch { return $false }
+}
 
 $logPath = Join-Path $env:TEMP 'dsh-restart.log'
 $beforePath = Join-Path $env:TEMP 'dsh-before-restart.txt'
@@ -46,17 +64,45 @@ $survivors = @($now | Where-Object { $before.ContainsKey([string]$_.Id) })
 
 Write-Host ''
 Write-Host '=== 3) 端口 ==='
-# 端口不从常量判：GUI 端口动态分配，只认「DSH 进程自己在监听什么」。
-# 桥端口在候选表里（43127/43128），其余 127.0.0.1 上的监听即 GUI。
-$bridgePorts = @(43127, 43128)
+# 端口不从常量判：GUI 端口动态分配，桥端口也随装载变化，只认「DSH 进程自己在监听什么」。
+# -BridgePort 优先；未给则在 127.0.0.1 监听端口里用 /sw.js 认桥，认不到就不猜。
+$bridgePorts = @()
+$bridgeSource = ''
+$bridgeHint = ''
+if ($BridgePort -gt 0) {
+  # 参数只是提示，照样拿 /sw.js 复核：确认了就用，没确认就照实标出来改走现场认桥，
+  # 不让一个过期端口把「桥在不在」这个问题带偏。
+  if (Test-IsBridgePort -Port $BridgePort) {
+    $bridgePorts = @($BridgePort)
+    $bridgeSource = "-BridgePort 参数（$BridgePort，/sw.js 已确认）"
+  } else {
+    $bridgeHint = "-BridgePort 参数（$BridgePort，/sw.js 未确认，已忽略）"
+  }
+}
 $dshPids = @($now | ForEach-Object { $_.Id })
 $listenConns = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
   Where-Object { $_.OwningProcess -in $dshPids })
+# 候选含通配绑定（0.0.0.0 / ::）：桥常绑全接口，127.0.0.1 一样打得通，只按 '127.0.0.1'
+# 过滤会漏掉它。认桥靠 /sw.js，所以放宽候选不会把别的服务认成桥。
+if ($bridgePorts.Count -eq 0) {
+  foreach ($conn in $listenConns) {
+    if ($conn.LocalAddress -in @('127.0.0.1', '0.0.0.0', '::') -and (Test-IsBridgePort -Port $conn.LocalPort)) {
+      $bridgePorts = @($conn.LocalPort)
+      $bridgeSource = "运行时按 /sw.js 认桥（$($conn.LocalPort)）"
+      break
+    }
+  }
+}
+if ($bridgePorts.Count -eq 0) {
+  $bridgeSource = '未能认出桥端口（GUI 可能是动态端口）'
+} elseif ($bridgeHint) {
+  $bridgeSource = "$bridgeHint；$bridgeSource"
+}
 $bridgeFound = @($listenConns | Where-Object { $_.LocalPort -in $bridgePorts } |
   Select-Object -ExpandProperty LocalPort -Unique)
 $guiFound = @($listenConns | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -notin $bridgePorts } |
   Select-Object -ExpandProperty LocalPort -Unique)
-Write-Host "  Pocket 桥监听: $(if ($bridgeFound.Count) { $bridgeFound -join ',' } else { 'none' })"
+Write-Host "  Pocket 桥监听: $(if ($bridgeFound.Count) { $bridgeFound -join ',' } else { 'none' })  [来源: $bridgeSource]"
 Write-Host "  GUI 监听(动态): $(if ($guiFound.Count) { $guiFound -join ',' } else { 'none' })"
 
 Write-Host ''
@@ -83,10 +129,14 @@ if (Test-Path (Join-Path $pocketDir 'lib\pages.js')) {
   Pop-Location
 }
 $running = $null
-try {
-  $sw = (Invoke-WebRequest -Uri 'http://127.0.0.1:43127/sw.js' -UseBasicParsing -TimeoutSec 5).Content
-  if ($sw -match "const V='([^']+)'") { $running = $Matches[1] }
-} catch { }
+if ($bridgePorts.Count -gt 0) {
+  try {
+    $sw = (Invoke-WebRequest -Uri "http://127.0.0.1:$($bridgePorts[0])/sw.js" -UseBasicParsing -TimeoutSec 5).Content
+    if ($sw -match "const V='([^']+)'") { $running = $Matches[1] }
+  } catch { }
+} else {
+  Write-Host '  (桥端口未知，跳过运行桥探测；不拿 GUI 动态端口冒充桥)'
+}
 Write-Host "  磁盘实算(zh): $disk"
 Write-Host "  运行桥 V=     : $running"
 if ($disk -and $running -and $disk -eq $running) {
@@ -127,7 +177,7 @@ Write-Host ''
 Write-Host '=== 判定 ==='
 Write-Host "  日志有「已发起桌面端」: $launched"
 Write-Host "  进程指纹全新(没一个活下来): $fresh  [$freshBasis]"
-Write-Host "  桥与 GUI 都在监听: $portsOk"
+Write-Host "  桥与 GUI 都在监听: $portsOk  [桥端口来源: $bridgeSource]"
 if ($portsOk -and $fresh) {
   if ($launched) { Write-Host '  >>> 重启成功' }
   else { Write-Host '  >>> 重启成功（「已发起」日志缺失，但进程与端口证据成立）' }
