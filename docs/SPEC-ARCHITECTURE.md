@@ -221,7 +221,8 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 
 | 内容 | 设了 `DSH_HOME`（隔离跑法） | 没设（真机默认） |
 |---|---|---|
-| 文件日志 `pocket.log` | `<DSH_HOME>/pocket/logs/pocket.log` | `~/.dsh/pocket/logs/pocket.log` |
+| 文件日志 `pocket.log` | 只读写 `<DSH_HOME>/pocket/logs/pocket.log` | `~/.dsh/pocket/logs/pocket.log` |
+| bot 工作区缓存 `bot-workspace-cache.json` | 只读写 `<DSH_HOME>/pocket/`（`botWorkspaceCachePath()`，见 `lib/bot-workspace-store.js`） | `F:\AgentData\dsh\data\pocket\` 一类统一根（同 `defaultDataDir()`） |
 | 长效配对密码 `mobile-pairing-pin.json` | 只读写 `<DSH_HOME>/pocket/` | **写** `%LOCALAPPDATA%\dsh-pocket\`（非 Windows `~/.dsh-pocket/`，见 `legacyDataDir()`）；**读**先机器位、再兜底 `<统一根>/pocket/`（见 `pairingPinReadPaths()`） |
 | cloudflared 懒下载缓存 | 只读写 `<DSH_HOME>/pocket/cloudflared/` | **写** `%LOCALAPPDATA%\dsh-pocket\cloudflared\`（非 Windows `$XDG_CACHE_HOME/dsh-pocket/cloudflared`，见 `preUnificationCacheDir()`）；**只读**沿用统一根与上一代的 `…\dsh-phone-native\cloudflared\`（见 `cloudflaredCacheCandidates()`） |
 
