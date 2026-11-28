@@ -28,6 +28,23 @@ const hidesWhenHidden = (css, id) => {
   return false
 }
 
+// 「顶层规则里给 #id 的某条声明」判定：只认顶层规则（不在 @media/@keyframes 内）里
+// 精确命中该选择器的规则，分组/顺序/空白/`margin-top: 12px` 写法变化都不误红。
+const topLevelDeclares = (css, id, property, value) => {
+  const member = new RegExp(`^(?:[a-z][\\w-]*)?#${id}$`, 'i')
+  for (const rule of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+    const before = css.slice(0, rule.index)
+    const depth = (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length
+    if (depth !== 0) continue
+    if (!rule[1].split(',').some((selector) => member.test(selector.trim()))) continue
+    for (const declaration of rule[2].split(';')) {
+      const [name, ...rest] = declaration.split(':')
+      if (name.trim().toLowerCase() === property && rest.join(':').trim().toLowerCase() === value) return true
+    }
+  }
+  return false
+}
+
 const openingScriptTags = (html) => [...html.matchAll(/<script(?:\s[^>]*)?>/g)].map((match) => match[0])
 
 test('mobile page with a nonce tags every inline script', () => {
@@ -107,6 +124,11 @@ test('interactive reconnect page renders the guided restore flow', () => {
   for (const hiddenEl of ['pinBox', 'retryBtn', 'guidance', 'lanRisk']) {
     assert.ok(hidesWhenHidden(styleText, hiddenEl), `#${hiddenEl}[hidden] is really hidden`)
   }
+  // 失败态按钮要贴住它回应的错误条：26px 是 .primary 的首屏间距，12px 是旧 #retryAgain 的内联值。
+  assert.ok(
+    topLevelDeclares(styleText, 'retryBtn', 'margin-top', '12px'),
+    'failure-state retry button keeps a 12px gap (deleted retryAgain value)'
+  )
   assert.match(html, /if\(MODE==='auto'\)startRetry\(\);/, 'reconnection auto-starts on load')
   assert.match(html, /fetch\('\/pair\/retry'/, 'calls the restore endpoint')
   assert.match(html, /id="pinBox" hidden/, 'PIN branch host is hidden until requested')
