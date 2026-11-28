@@ -43,7 +43,7 @@ function buildTranscriptSandbox() {
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
     `${body}
-     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;const jr=new Set();
+     let turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;const jr=new Set();
      const L={turnError:'error',turnAborted:'aborted',turnBlocked:'blocked',turnMaxTokens:'max',turnInterrupted:'interrupted',retryFailed:'retried {n}'};
      return { visibleMessages }`,
   )()
@@ -193,7 +193,7 @@ function buildClockSandbox(startNow) {
      let awaitingTurnSeq=null,awaitingTurnTimer=null,agentRunning=false,lastHistoryKey='',activeSession='s1'
      let turnRunningSeq=-1,turnRunningOpen=false,turnRunningSeenSeq=-1,turnRunningTimer=null,turnRunningConfirming=false,pendingQuestion=null
      let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
-     const turnElapsedByTurn=new Map(),turnRetryMax=new Map()
+     const turnRetryMax=new Map()
      const stopTurnStatusTimer=()=>{}
      const setTimeout=()=>1,clearTimeout=()=>{}
      function syncPromptUi(){} function syncTurnStatus(){} function schedulePoll(){}
@@ -203,7 +203,6 @@ function buildClockSandbox(startNow) {
        update(events){updateRunning(events)},
        advance(ms){now+=ms},
        elapsed(){return runningElapsedMs()},
-       spent(key){return turnElapsedByTurn.get(key)},
        clock(){return {turnElapsedHostStart,turnElapsedShown,turnElapsedTurn,turnRunningOpen}},
      }`,
   )()
@@ -261,15 +260,25 @@ test('CLOCK-4 a host whose clock is decades away still yields the right span', (
   assert.equal(sandbox.elapsed(), 600_000, 'a 1970 host stamp cannot pin or reset the phone clock')
 })
 
-test('CLOCK-5 turn/end stores the exact span the host recorded', () => {
+test('CLOCK-5 turn/end releases the live clock', () => {
+  // The per-turn total this test used to read back retired with the map: nothing
+  // read it, so turn/end no longer records one. The release itself stays.
   const hostStart = 1_700_000_000_000
   const sandbox = buildClockSandbox(9_000_000)
   sandbox.update(runningTurn(hostStart, hostStart + 600_000))
   sandbox.advance(5_000)
   sandbox.update([turnEnd(9, hostStart + 700_000, 1)])
-  assert.equal(sandbox.spent('1'), 700_000, 'the finished turn keeps the host-measured total, not the poll-skewed one')
-  assert.equal(sandbox.clock().turnElapsedShown, 0, 'and the live clock is released')
+  assert.equal(sandbox.clock().turnElapsedShown, 0, 'the live clock is released')
   assert.equal(sandbox.clock().turnElapsedHostStart, 0, 'with its anchor')
+})
+
+test('CLOCK-6 the retired per-turn elapsed map leaves no trace in the shipped page', () => {
+  // Write-only since the projections read path retired: the map, the page copy and
+  // the turn/end write go together, so a stray name anywhere means half a retirement.
+  for (const locale of ['zh', 'en']) {
+    const { js } = mobilePageAssets({ locale })
+    assert.equal(js.includes('turnElapsedByTurn'), false, `${locale}: no declaration, no write, no reader left`)
+  }
 })
 
 // G4 — a durable row that replaces an optimistic echo must not be relocated again.
@@ -280,7 +289,7 @@ function buildRetirementSandbox() {
   return new Function(
     `
       ${body}
-      let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+      let turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
       let lastDurableMessages=[],optimisticPrompts=[],activeSession=null,jr=new Set();
       const processBlocks=()=>[];const L={};
       return {visibleMessages,messagesWithOptimistic,setOptimistic(v){optimisticPrompts=v},jr};

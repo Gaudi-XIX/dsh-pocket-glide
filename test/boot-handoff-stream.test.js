@@ -224,7 +224,6 @@ function pageRender() {
     "const markdown = (s) => '<p>' + String(s == null ? '' : s) + '</p>'",
     'const noteSessionPaths = () => {}',
     'const turnRetryMax = new Map()',
-    'const turnElapsedByTurn = new Map()',
     'const turnOpenState = new Map()',
     'const knownPathsOf = () => null',
     'const IMAGE_FILE_EXTS = []',
