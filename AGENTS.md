@@ -46,9 +46,11 @@ git grep -nE 'HEAD[~^]' -- 'test/*' 'lib/*' 'tools/*'   # 须归零
 **规则（三条）**：
 
 1. **判「树脏不脏」只准 `git diff --name-only`，禁 `git status`**。
-   本仓 `core.autocrlf=true`，`git status` 会把纯换行翻转报成 `M`——实测一次报 125 条
-   M 而真 diff 只有 1 个文件（`lib/bridge.js` +11，他线在途）。按 status 判脏会得出
-   「仓里改了 125 个文件」的错误结论，并直接导致下一条事故。
+   本机实测 `git config --get core.autocrlf` = `false`（2026-11-27 ship/reflux 两期实测，
+   worktree 与主仓同值）。`core.autocrlf` 是本地 `.git/config` 项、不随仓共享，判脏口径
+   不依赖该值。`git status` 把纯换行翻转报成 `M` 的情形在 `core.autocrlf=true` 这类配置下出现——
+   旧记录里曾一次报 125 条 M 而真 diff 只有 1 个文件（`lib/bridge.js` +11，他线在途）；按 status
+   判脏会得出「仓里改了 125 个文件」的错误结论，并直接导致下一条事故。
 2. **逐文件显式 `git add`，禁 `git add -A` / `-a`**。
    上条的假 M 若被 `-A` 扫进暂存区，等于一次提交翻搅 123 个文件的行尾
    （并会把仓根 333KB 的 `tmp-shell-check.js` 这类 untracked 卷进来，`.gitignore`

@@ -1,0 +1,37 @@
+# AGENTS.md 改前备份凭证 — 2026-11-27-doc-pocket-agents-autocrlf-premise
+
+## 备份对象
+- 改前文件：`F:/defws/dsh-pocket-glide/_wt/autocrlf-premise/AGENTS.md`（worktree，基点 `63a9bd63bc2c288e6c82a8db5c5a31c7324d72f3`）
+- 主仓等价文件：`F:/defws/dsh-pocket-glide/AGENTS.md`（派单注「_wt-pocket-tailfield 是同仓 worktree、改主仓等价」，改前两处内容逐字节相同）
+- 备份副本：`docs/backup/2026-11-27-doc-pocket-agents-autocrlf-premise/AGENTS.md`
+- 改前 sha256：`2537709cdbb98c381fdb31fcf51b78a842d2562b49fcfe497ea9b6dc24aa92c8`
+- 改前字节数：6206
+- 备份副本 sha256：`2537709cdbb98c381fdb31fcf51b78a842d2562b49fcfe497ea9b6dc24aa92c8`（与改前一致）
+- 备份时间：2026-11-28 W5 12:01（Asia/Shanghai）
+
+## 还原命令（可与改前逐字节一致）
+
+在 worktree 中还原：
+
+```powershell
+Copy-Item -Force 'F:\defws\dsh-pocket-glide\_wt\autocrlf-premise\docs\backup\2026-11-27-doc-pocket-agents-autocrlf-premise\AGENTS.md' 'F:\defws\dsh-pocket-glide\_wt\autocrlf-premise\AGENTS.md'
+```
+
+在主仓中还原（若改动已同步到主仓）：
+
+```powershell
+Copy-Item -Force 'F:\defws\dsh-pocket-glide\_wt\autocrlf-premise\docs\backup\2026-11-27-doc-pocket-agents-autocrlf-premise\AGENTS.md' 'F:\defws\dsh-pocket-glide\AGENTS.md'
+```
+
+还原后校验：`sha256` 应为 `2537709cdbb98c381fdb31fcf51b78a842d2562b49fcfe497ea9b6dc24aa92c8`。
+
+## 改动范围（拟）
+
+仅「二、提交纪律」第 1 条的事实前提段（第 49–51 行）：把过期的 `core.autocrlf=true` 更正为本机实测 `false`，补「`core.autocrlf` 是本地 `.git/config` 项、不随仓共享，判脏口径不依赖该值」一句；两条纪律（只认 `git diff --name-only`、逐文件 `git add`）原样保留。历史「125 条 M」案例保留为旧配置 `true` 机器上的观测证据。
+
+## 改后 sha256
+
+- 改后 sha256：`659a71cfea6aa8af65bff47b59124983d3688141749e946c109f287fb2b5e443`（6466 B）
+- 落盘后重读逐字比对：`git diff` 仅 `@@ -46,9 +46,11 @@` 一处 hunk，替换第 49–51 行为 49–53 行；第 1 条标题、第 2 条逐文件 add、第 3 条真假 M 分开三条纪律原样未动。与过审定稿逐字一致（采纳两条建议：绝对化表述「只在…出现」弱化为「这类配置下出现」）。
+- 独立审查：attention-verifier 第一层通用基线（intent + truth），判定【通过】、必改 0；`.git/config:8` = `autocrlf = false` 独立查实。
+- worktree config 说明（审查建议 2 补记）：`core.autocrlf` 断言「worktree 与主仓同值」的盘上依据为——本仓 `.git/config`（第 1–8 行 `[core]` 段）无 `extensions.worktreeConfig` 扩展，故 worktree 与主仓共享同一份 config、同值成立；后人可按同一份 config 复核。
