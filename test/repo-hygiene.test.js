@@ -25,8 +25,8 @@
 //     「工具 ↔ 运行时」，红的时候两边都归仓库面读者管，且 tunnel 侧当前无人改写。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -91,10 +91,38 @@ test('③ install-to-profile 只可能装现役包，且不合格拒写', () => 
   assert.match(link ?? '', /^link:/, 'link 声明必须仍是 link: 形态（junction 桥接是本仓的装机方式）')
   // 钉「指向自己」而不是某个写死的名字：2026-10-26 改名到 dsh-pocket-glide 时这里曾被写成
   // /\/dsh-pocket-glide$/，但磁盘上的目录名仍是 dsh-pocket，于是断言与实时自检（脚本 L74
-  // 拿自身位置比对 LINK_PATH）互相打架、装机直接拒写。动态比对目录名既保住本意（不许指向
-  // 别的树——历史地雷是脚本指着 dsh-phone-native），又不再随改名恒红；盘符仍不钉。
-  const linkDir = basename((link ?? '').replace(/\\/g, '/'))
-  assert.equal(linkDir, basename(root), 'link 目标必须指向本仓目录，且只比目录名不比盘符（换机器不恒红）')
+  // 拿自身位置比对 LINK_PATH）互相打架、装机直接拒写。目录名当判据还有第二层假红：
+  // `git worktree` 出来的树叫 `_wt-xxx`，而 LINK_PATH 仍指主检出，比目录名在每个并行工作树
+  // 里都恒红、与改动内容无关。改判「同一棵树」只能问 git：`--git-common-dir` 的父目录就是
+  // 这棵树在主检出上的根，工作树与主检出算出同一个，指向别的树（历史地雷是脚本指着
+  // dsh-phone-native）则不同；盘符与目录名都不再参与判定。
+  const linkTarget = (link ?? '').replace(/^link:/, '')
+  const common = spawnSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' })
+  if (common.error || common.status !== 0) {
+    assert.fail(
+      `git rev-parse --git-common-dir 失败，无法判定 ${linkTarget} 是否本仓：` +
+        `${common.error?.message || (common.stderr || '').trim() || `exit ${common.status}`}`,
+    )
+  }
+  const commonDir = common.stdout.trim()
+  if (!commonDir) assert.fail('git rev-parse --git-common-dir 返回空，本仓根无从判定')
+  let repoRoot
+  try {
+    repoRoot = realpathSync(resolve(root, commonDir, '..'))
+  } catch (err) {
+    assert.fail(`本仓根不可解析（git common dir = ${commonDir}）：${err.message}`)
+  }
+  let linkReal
+  try {
+    linkReal = realpathSync(linkTarget)
+  } catch (err) {
+    assert.fail(`LINK_PATH 指向的目录不可解析（${linkTarget}）：${err.message}`)
+  }
+  assert.equal(
+    linkReal,
+    repoRoot,
+    'link 目标必须指向本仓：按 git 公共目录判定，工作树与主检出算同一棵树，别的树算不同',
+  )
   assert.match(src, /REQUIRED_SOURCE_FILES/, '源树 preflight（缺件即拒写）是这颗地雷的正解，删它=复雷')
   assert.match(src, /--no-backup is not supported/, '备份是回滚路径，不许提供「不备份」的出口')
   assert.match(src, /const withInstall = argv\.includes\('--install'\)/, "pnpm install 必须保持显式 opt-in：登记了却没装成就是半改态")
