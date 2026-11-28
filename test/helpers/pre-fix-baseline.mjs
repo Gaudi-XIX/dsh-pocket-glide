@@ -2,7 +2,7 @@
 //
 // Those tests assert against the page source as it stood *before* a fix landed, so
 // they pin an immutable commit instead of HEAD: pinning HEAD would rot with every
-// commit (the fix lives in HEAD), and HEAD~1 would drift with each new one.
+// commit (the fix lives in HEAD), and a parent derived from it would drift just the same.
 //
 // Those commits exist only in the development repository. The published tree was
 // squashed into a fresh root with no shared ancestor, so `f8e1669` — and the six
