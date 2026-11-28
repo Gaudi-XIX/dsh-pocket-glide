@@ -338,3 +338,70 @@ test('W2: inserting the older button keeps the reading place', () => {
   assert.equal(box.scrollTop, 1320, '1200 kept + the 120 px the row added above')
   assert.equal(programmatic, 1, 'and it arms the silent window once')
 })
+
+// W3 (2026-11-20-fix-pocket-question-card-jitter 段A): 把「滚到底」从
+// 「scrollTop=scrollHeight」改成「滚到内容底」。提问卡的预留量是 .messages 自己身上的
+// padding-bottom —— 它同时进 scrollHeight 和 reserve，所以内容底不随卡的开合移动；
+// 旧写法追的是含预留的底，卡一开一合就把读者搬一个预留量。
+const css = (html.match(/<style>([\s\S]*?)<\/style>/) || [])[1] || ''
+const tailSrc = slice('function questionReserve(el){', 'function paintMessages(')
+
+function tailSandbox({ open = false, collapsed = false, questionH = '', innerHeight = 800 } = {}) {
+  const classes = []
+  if (open) classes.push('question-open')
+  if (collapsed) classes.push('question-collapsed')
+  const stub = {
+    body: {
+      classList: { contains: (name) => classes.includes(name) },
+      style: { getPropertyValue: (name) => (name === '--question-h' ? questionH : '') },
+    },
+  }
+  // eslint-disable-next-line no-new-func
+  const build = new Function('document', 'innerHeight', `${tailSrc}
+     return { questionReserve, tailScrollTop }`)
+  return build(stub, innerHeight)
+}
+
+test('W3: the tail target is the content bottom, so the card cannot carry the reader', () => {
+  const CONTENT = 5000
+  const VIEW = 735
+  const cases = [
+    { state: {}, reserve: 0 },
+    { state: { open: true }, reserve: 512 },
+    { state: { open: true, collapsed: true, questionH: '180px' }, reserve: 180 },
+    { state: { open: true, collapsed: true }, reserve: 120 },
+  ]
+  for (const { state, reserve } of cases) {
+    const api = tailSandbox(state)
+    assert.equal(api.questionReserve(null), reserve, 'the reserve the page computes for ' + JSON.stringify(state))
+    // 预留量 padding 在 .messages 自己身上 ⇒ 它同时进 scrollHeight（这就是补偿的那一半）
+    const target = api.tailScrollTop({ scrollHeight: CONTENT + reserve, clientHeight: VIEW })
+    assert.equal(target, CONTENT - VIEW, 'the content bottom does not move when the card opens, collapses or leaves')
+  }
+})
+
+test('W3: the reserve is exactly the distance the old write used to carry the reader', () => {
+  const api = tailSandbox({ open: true })
+  const box = { scrollHeight: 5000 + 512, clientHeight: 735 }
+  const before = Math.max(0, box.scrollHeight - box.clientHeight)
+  assert.equal(before - api.tailScrollTop(box), 512, 'the old write overshot the content bottom by one reserve')
+})
+
+test('W3: the three constants are the ones the CSS ships', () => {
+  assert.match(css, /\.question-open \.messages\{padding-bottom:min\(64vh,520px\)\}/, 'the expanded reserve is declared on the scroller itself')
+  assert.match(css, /body\.question-open\.question-collapsed \.messages\{padding-bottom:var\(--question-h,120px\)\}/, 'and the collapsed one falls back to 120px')
+  const cap = Number((css.match(/min\(64vh,(\d+)px\)/) || [])[1])
+  const fallback = Number((css.match(/var\(--question-h,(\d+)px\)/) || [])[1])
+  assert.equal(cap, 520, 'the helper mirrors this cap')
+  assert.equal(fallback, 120, 'and this fallback')
+  assert.equal(tailSandbox({ open: true, innerHeight: 2000 }).questionReserve(null), cap, 'the px cap wins on a tall viewport, like the CSS min()')
+  assert.equal(tailSandbox({ open: true, innerHeight: 800 }).questionReserve(null), Math.round(800 * 0.64), 'and 64vh below the cap')
+  assert.equal(tailSandbox({ open: true, collapsed: true }).questionReserve(null), fallback, 'a collapsed card without a measured height uses the CSS fallback')
+})
+
+test('W3: every tail write goes through the helper, and the range gate counts the reserve', () => {
+  assert.equal((script.match(/tailScrollTop\(/g) || []).length, 6, 'one definition + the five tail writes')
+  assert.equal((script.match(/box\.scrollTop=typeof tailScrollTop==='function'\?tailScrollTop\(box\):box\.scrollHeight/g) || []).length, 4, 'paintMessages ×2, the incremental append and jumpLatest')
+  assert.equal((script.match(/live\.scrollTop=typeof tailScrollTop==='function'\?tailScrollTop\(live\):live\.scrollHeight/g) || []).length, 1, 'the settle chain')
+  assert.match(script, /if\(\(typeof questionReserve==='function'\?live\.scrollHeight-questionReserve\(live\):live\.scrollHeight\)<=live\.clientHeight\+8\)return;/, 'settleTailStick 的范围门按内容底判定——否则预留量在时永远「还能滚」，空转满 4 次')
+})
