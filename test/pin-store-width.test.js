@@ -195,10 +195,49 @@ test('the generated width is inside what the store accepts', () => {
   )
 })
 
+// What design §12 禁令 3 forbids is an expiry *field*, so the check walks keys
+// instead of the document text: the digest's salt is sixteen random base64
+// bytes, and `ttl` falls out of that alphabet on its own.
+const EXPIRY_KEY = /expires|ttl|expiry/i
+
+// Root-level keys come back bare (`expiresAt`), nested ones dotted
+// (`lock.ttlSeconds`).
+function expiryKeyPaths(value, path = '') {
+  if (Array.isArray(value)) return value.flatMap((item, index) => expiryKeyPaths(item, `${path}[${index}]`))
+  if (value === null || typeof value !== 'object') return []
+  return Object.entries(value).flatMap(([key, child]) => {
+    const here = path === '' ? key : `${path}.${key}`
+    return EXPIRY_KEY.test(key) ? [here] : expiryKeyPaths(child, here)
+  })
+}
+
+// Sixteen bytes whose base64 (`KwFyhPANtpTTlaKQJleorQ==`) spells `TTl` — the
+// random-salt shape that used to redden a substring scan.
+const TTL_SALT = 'KwFyhPANtpTTlaKQJleorQ=='
+
+const DURABLE = 'a durable password stays durable'
+
 test('no expiry field exists in the persisted document', () => {
   writePairingPinState(file, { pin: '222222', pinConsent: true })
+  const document = JSON.parse(readFileSync(file, 'utf8'))
+  assert.deepEqual(expiryKeyPaths(document), [], DURABLE)
+})
+
+test('a digest whose salt spells ttl is not an expiry', () => {
+  assert.match(TTL_SALT, /ttl/i, 'the fixture is only meaningful if it carries the trigram')
+  const digest = pairingPinDigest('222222', TTL_SALT)
+  writePairingPinState(file, { pinConsent: true, digest })
   const raw = readFileSync(file, 'utf8')
-  assert.doesNotMatch(raw, /expires|ttl|expiry/i, 'a durable password stays durable')
+  assert.match(raw, /ttl/i, 'the persisted text really does contain ttl')
+  assert.equal(readPairingPinState(file).digest, digest)
+  assert.deepEqual(expiryKeyPaths(JSON.parse(raw)), [], DURABLE)
+})
+
+test('a real expiry field still reddens the durability check', () => {
+  const document = { pinConsent: true, digest: pairingPinDigest('222222', TTL_SALT), expiresAt: 1_700_000_000_000 }
+  assert.deepEqual(expiryKeyPaths(document), ['expiresAt'])
+  assert.deepEqual(expiryKeyPaths({ pinConsent: true, lock: { ttlSeconds: 60 } }), ['lock.ttlSeconds'])
+  assert.throws(() => assert.deepEqual(expiryKeyPaths(document), [], DURABLE), /a durable password stays durable/)
 })
 
 // ---------------------------------------------------------------------------
