@@ -234,29 +234,67 @@ test('both connection pages warm the shell the moment they load, and neither wai
 // 1200ms 到点放行，「等不到就永远等」的风险必须由别处兜住。这里钉住两页原有的兜底不被
 // 顺手改掉：① 两页都不再等壳预热（匿名 IIFE、无 await），12s race 随之消失；② 仍然报一次
 // 「打不开」，不是静默继续。
+// 2026-11-21-fix-pocket-watchdog-regex：4 s「打不开」看门狗此前按语句逐字钉死
+// （可选 settleAll(); + fail(T.openFailed) 单语句），闭包里多一句等价改写就会红。
+// 现在只钉三件承重事实：箭头闭包、4000 ms、闭包体内部报 fail(T.openFailed)；
+// 语句条数与嵌套形状不限。闭包体按花括号配对截取——页面上另有 60 ms 聚焦定时器，
+// 用「到下一个 },4000) 为止」的懒匹配会把前一个定时器的体一并吞进来，等于漏检。
+function watchdogBodies(page) {
+  const bodies = []
+  const open = /setTimeout\(\(\)\s*=>\s*\{/g
+  let m
+  while ((m = open.exec(page))) {
+    let depth = 1
+    let i = open.lastIndex
+    while (i < page.length && depth > 0) {
+      if (page[i] === '{') depth += 1
+      else if (page[i] === '}') depth -= 1
+      i += 1
+    }
+    if (depth === 0 && /^\s*,\s*4000\s*\)/.test(page.slice(i))) {
+      bodies.push(page.slice(open.lastIndex, i - 1))
+    }
+  }
+  return bodies
+}
+
+function assertOpenFailedWatchdog(page, message) {
+  const bodies = watchdogBodies(page)
+  assert.ok(bodies.length > 0, `${message} (no setTimeout(()=>{…},4000) watchdog found)`)
+  assert.ok(
+    bodies.some((body) => /fail\(T\.openFailed\)/.test(body)),
+    `${message} (the 4000ms watchdog must report fail(T.openFailed))`
+  )
+}
 test('a stalled shell warm-up is no longer awaited, but a failed open is still reported', () => {
   // D4：重连页不再等壳预热，所以没有「永远停在第四行」可守，12s race 随等待一起删。
   const reconnect = renderMobileReconnectPage('zh', 'tunnel')
   assert.equal(/new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/.test(reconnect), false,
     'reconnect has no warm-up race to bound (D4: nothing awaits the warm-up)')
-  assert.match(
-    reconnect,
-    /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
-    'reconnect still reports a failed open when the app never comes up'
-  )
+  assertOpenFailedWatchdog(reconnect, 'reconnect still reports a failed open when the app never comes up')
   // R1：配对页不再等壳预热（匿名 IIFE，无 await），就没有「永远停在第四行」可守，
   // 12s race 随等待一起删；「打不开」的 4000 看门狗保留。
   const pin = renderPairingPinPage('zh', null)
   assert.equal(/new Promise\((?:r|resolve)=>setTimeout\((?:r|resolve),12000\)\)/.test(pin), false,
     'pairing has no warm-up race to bound (R1: nothing awaits the warm-up)')
-  assert.match(
-    pin,
-    /setTimeout\(\(\)=>\{(?:settleAll\(\);)?fail\(T\.openFailed\)\},4000\)/,
-    'pairing still reports a failed open via the 4000 watchdog'
-  )
+  assertOpenFailedWatchdog(pin, 'pairing still reports a failed open via the 4000 watchdog')
   // D4：重连页的 #stageRetry 按钮与 diag('stage3') 吞错都属被删的四腿路径，一并不再出货。
   assert.equal(reconnect.includes("again.id='stageRetry'"), false, 'reconnect ships no stage retry after the preload legs left (D4)')
   assert.equal(reconnect.includes("catch(e){diag('stage3',e)}"), false, 'reconnect no longer swallows a row-4 warm-up failure (D4)')
+})
+
+// 证明放宽落点精确：多语句 / 嵌套块的等价闭包必须过；缺 fail 必须拒；
+// 且不能拿 60 ms 定时器里的 fail 冒充 4000 ms 看门狗（防懒匹配跨定时器吞体）。
+test('watchdog assertion tolerates multi-statement closures but still requires fail(T.openFailed)', () => {
+  const multi = '<script>setTimeout(()=>{settleAll();diag(1);if(x){y()}fail(T.openFailed)},4000)</script>'
+  assert.doesNotThrow(() => assertOpenFailedWatchdog(multi, 'multi-statement closure must pass'))
+  const missing = '<script>setTimeout(()=>{settleAll();diag(1)},4000)</script>'
+  assert.throws(() => assertOpenFailedWatchdog(missing, 'closure without fail must be rejected'))
+  const otherTimer = '<script>setTimeout(()=>{fail(T.openFailed);focus()},60);setTimeout(()=>{diag(1)},4000)</script>'
+  assert.throws(
+    () => assertOpenFailedWatchdog(otherTimer, 'fail in the 60ms timer must not satisfy the 4000ms watchdog'),
+    /4000ms watchdog must report fail/
+  )
 })
 
 test('neither guide page preloads a read batch; neither walks a ladder', () => {
