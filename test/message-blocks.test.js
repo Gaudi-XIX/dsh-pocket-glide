@@ -24,6 +24,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFileSync } from 'node:fs'
 import { mobilePageAssets, sessionOwnership } from '../lib/pages.js'
+import { innerHtmlOf } from './helpers/shipped-markup.js'
 import { applyDescendantRunning, isRecord } from '../lib/projections.js'
 import { withSessionErrors, noteSessionTurnEnd } from '../lib/session-stream.js'
 
@@ -115,6 +116,13 @@ const RENDER_NAMES = [
 // L 直接从出货壳里解析真表（221 键，含 processLineText 要的 stepVerbs/stepDone/processSep 等），
 // 手抄一份必然与真表漂移——这正是 ① 旧注入契约当年要守的东西，只是现在改成解析出货产物本身。
 const PAGE_L = JSON.parse(PAGE_JS.match(/^const L=(\{.*\});/m)[1])
+
+// 遮罩三件套（+ 它们依赖的 esc）从出货壳切真身，**不再整函数替换**：整函数替换正是
+// 2026-11-26 review-loop Blocker 的漏点——替身永远 `hidden=false` 就完事，「注入那一步
+// 到底跑没跑」没有任何断言碰过。切真身之后，替身里发生的就是出货实现会发生的事。
+const SYNC_OVERLAY_FNS = ['esc', 'syncOverlayHtml', 'showSyncOverlay', 'hideSyncOverlay']
+  .map((name) => extractFunction(PAGE_JS, name))
+  .join('\n')
 const RENDER_CONST = `
   const L = ${JSON.stringify(PAGE_L)}
   const jr = new Set()
@@ -559,7 +567,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
       },
     } }
     const chats = classes([]), lists = classes(['active']), messages = classes([]), note = classes([])
-    messages.innerHTML = ''
+    messages.innerHTML = ${JSON.stringify(innerHtmlOf('messages'))}
     messages.querySelector = () => null
     const els = { chatView: chats, sessionsView: lists, messages, subagentNote: note }
     const document = { body: { ...classes([]), dataset: {} } }
@@ -574,7 +582,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const tailArmedAt = {}
     let openSeq = 0
     const history = { pushState: noop, replaceState: noop }
-    const L = { untitled: '未命名', subagentReadonly: '' }
+    const L = ${JSON.stringify(PAGE_L)}
     const sessionSummaries = init.summaries
     // 2026-11-25 跨 bot 归属：openSession 的入口守卫与标题前缀读这两个自由变量。
     const teamState = null
@@ -584,9 +592,11 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const closeSessionSettings = noop, resetOptimisticMessages = noop, resumeSend = noop
     const syncPendingQuestion = noop, aj = noop, stopSubagentTicker = noop, renderSubagentBar = noop
     const fillTail = () => Promise.resolve(), paintInstantSession = () => false
-    const syncOverlayEl = { innerHTML: '', hidden: true, querySelector: () => null }
-    const showSyncOverlay = () => { syncOverlayEl.hidden = false }, hideSyncOverlay = () => { syncOverlayEl.hidden = true }
-    const syncOverlayHtml = () => ''
+    // 初值＝出货 markup 里 #syncOverlay 的 innerHTML，不是手写空串：守卫 if(!box.innerHTML)
+    // 读的必须是浏览器真会读到的那串。出货一旦回退成自带 card，这里跟着非空、注入被挡，
+    // 下面的断言当场红（见 test/sync-overlay-injection.test.js 的回归用例）。
+    const syncOverlayEl = { innerHTML: ${JSON.stringify(innerHtmlOf('syncOverlay'))}, hidden: true, querySelector: () => null }
+    ${SYNC_OVERLAY_FNS}
     // waitRowHtml 是等待行的真实现依赖（esc/L/sessionBlank）；本测试只钉视图切换，
     // 不钉等待行内容（那归 test/nav-reload.test.js W1 / stream-watermark W 区），给空串桩。
     const waitRowHtml = () => ''
@@ -610,6 +620,9 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
         chatViewActive: chats.classList.contains('active'),
         sessionsViewActive: lists.classList.contains('active'),
         chatOpen: document.body.classList.contains('chat-open'),
+        // 遮罩是真实现写下的：注入文案、finally 收起，两半都看得见。
+        overlayHtml: syncOverlayEl.innerHTML,
+        overlayHidden: syncOverlayEl.hidden,
       }),
     }
   `)({ summaries: [{ sessionId: 's-repo', blank: false }], ws: 'bot:main' })
@@ -622,6 +635,15 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
   assert.equal(seen.chatViewActive, true, "AC5.4 必须真的执行 $('chatView').classList.add('active')（lib/pages.js:2803）")
   assert.equal(seen.sessionsViewActive, false, 'AC5.4 会话页与列表页互斥：sessionsView 必须让位')
   assert.equal(seen.chatOpen, true, 'AC5.4 document.body 同步置上 chat-open')
+  // 遮罩走的不是替身：出货 showSyncOverlay 在空初值上真的注入了文案，finally 又把它收起来。
+  // 出货 markup 哪天自带非空 card，这里会因为「守卫挡住注入」而红——那正是要人看见的信号。
+  assert.match(
+    seen.overlayHtml,
+    new RegExp(PAGE_L.syncingMessages),
+    'AC5.4 出货 showSyncOverlay 必须真把同步文案写进 #syncOverlay（不是整函数替换的桩）',
+  )
+  assert.match(seen.overlayHtml, /class="boot-step is-active"/, '注入的卡片必须带转圈步')
+  assert.equal(seen.overlayHidden, true, 'openSession 的 finally 必须把遮罩收起来')
 })
 
 test('AC5.5：群行打开时 session.history 的 sessionId = 群 id（与私聊走同一条 seam，无独立页容器）', async () => {
