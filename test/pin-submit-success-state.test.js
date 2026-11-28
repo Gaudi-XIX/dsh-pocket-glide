@@ -14,6 +14,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
 
+// 「#id[hidden] 时真的 display:none」判定：只认顶层规则里的选择器成员，
+// 分组/顺序/空白/`display: none` 写法变化都不误红，后代选择器与 @media 内的规则不算数。
+// 与 test/nonce.test.js 的同名判定同式：CSS 重排合法，只有行为变化才红。
+const hidesWhenHidden = (css, id) => {
+  const member = new RegExp(`^(?:[a-z][\\w-]*)?#${id}\\[hidden\\]$`, 'i')
+  for (const rule of css.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+    const before = css.slice(0, rule.index)
+    const depth = (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length
+    if (depth !== 0 || !/display\s*:\s*none\b/.test(rule[2])) continue
+    if (rule[1].split(',').some((selector) => member.test(selector.trim()))) return true
+  }
+  return false
+}
+
 // ---------------------------------------------------------------------------
 // 从渲染输出里取源
 // ---------------------------------------------------------------------------
@@ -505,7 +519,10 @@ test('D2/D6 LAN 警告段全程在屏上（重连页）', async (t) => {
     assert.ok(h.source.length > 0, '脚本块取到')
     const html = renderMobileReconnectPage('zh', 'lan', { fresh: true })
     assert.match(html, /<p class="guidance" id="lanRisk" style="margin-top:10px;font-size:12\.5px">/, '真页给警告段挂了 id="lanRisk"')
-    assert.ok(html.includes('#pinBox[hidden],#retryBtn[hidden],#guidance[hidden],#lanRisk[hidden]{display:none}'), '真页 CSS 让 #lanRisk[hidden] 真的不显示')
+    const styleText = html.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
+    for (const hiddenEl of ['pinBox', 'retryBtn', 'guidance', 'lanRisk']) {
+      assert.ok(hidesWhenHidden(styleText, hiddenEl), `#${hiddenEl}[hidden] 在顶层规则里真的 display:none（分组/顺序/写法可漂移，不钉整行字面）`)
+    }
     assert.equal(h.dom.lanRisk.hidden, false, '警告段出生可见')
     let release
     h.setVerify(() => new Promise((resolve) => (release = resolve)))
