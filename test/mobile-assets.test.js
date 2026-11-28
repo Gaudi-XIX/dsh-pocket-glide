@@ -1203,6 +1203,15 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 const ASSET_BUDGET_BYTES = 318_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
+//
+// 撞线处置路径（WP1 任一断言红时按序，不许跳步；种子 fix-pocket-link-entry-preload/reflux.md:79/:25）：
+//   ① 先瘦身：在不改下面两个常量的前提下让两条断言转绿（total ≤ 预算 且 headroom ≥ 硬底）。
+//      需瘦字节 = max(0, 硬底−headroom)：headroom=预算−total，此项已覆盖 total>预算 的超支，
+//      不必再加 max(0,total−预算)。从出货脚本剥（注释已被 stripAssetComments 剥掉、不计
+//      出货字节），先删无调用点死代码、复用已有 markup/CSS，不动功能语义。两断言即机械判据。
+//   ② 瘦不到目标 ⇒ 本批 BLOCKED，不得合入，不得靠调低硬底或抬高预算把断言按绿。
+//   ③ 确需抬线＝例外审批：台账追加「旧值→实测 zh/en→max(zh,en)+8192 向上取整到千位→回执出处」，
+//      写明瘦不下来的具体原因与审批人，并同步 README 的体积纪律行；无回执抬线视同绕过本路径。
 const ASSET_MIN_HEADROOM_BYTES = 8_000
 
 test('WP1 the shell assets stay inside the per-locale byte budget', () => {
