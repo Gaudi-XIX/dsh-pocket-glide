@@ -11,6 +11,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
+import { innerHtmlOf } from './helpers/shipped-markup.js'
 
 const assets = mobilePageAssets({ locale: 'zh' })
 
@@ -21,8 +22,10 @@ const track = (map) => (type, fn) => {
   map.get(type).push(fn)
 }
 
+// innerHTML 初值＝出货 markup 里该 id 的那串（不是手写 ''）：整壳脚本读的是真实初值，
+// 出货页自带 card 的元件在这里也自带 card，替身与浏览器看到的 DOM 才是同一个。
 const makeEl = (id) => ({
-  id, innerHTML: '', textContent: '', hidden: false, value: '', checked: false,
+  id, innerHTML: innerHtmlOf(id) ?? '', textContent: '', hidden: false, value: '', checked: false,
   dataset: {},
   style: new Proxy(
     { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' },

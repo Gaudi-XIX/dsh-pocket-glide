@@ -15,6 +15,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderMobilePage } from '../lib/pages.js'
+import { innerHtmlOf, openTagOf } from './helpers/shipped-markup.js'
 
 const HTML = renderMobilePage({ locale: 'zh', boot: null })
 
@@ -61,30 +62,14 @@ function extractFunction(source, name) {
   throw new Error(`unbalanced braces after ${name}`)
 }
 
-// 取 #syncOverlay 的 innerHTML：按 div 配对扫，不用非贪婪正则（正则碰到嵌套 div 会截错）。
+// 取 #syncOverlay 的开标签与 innerHTML：统一走 test/helpers/shipped-markup.js 的 tokenizer，
+// 不再在这一档里各写一份「按 div 配对」的手工扫（两份解析器必然漂移，且本档的旧扫法
+// 认不出 script 里的 '</div>' 字面量）。
 function overlayElement() {
-  const open = HTML.indexOf('<div id="syncOverlay"')
-  assert.ok(open >= 0, 'the shipped page must carry #syncOverlay')
-  const openTagEnd = HTML.indexOf('>', open)
-  const start = openTagEnd + 1
-  let depth = 1
-  let i = start
-  let closeAt = -1
-  while (i < HTML.length) {
-    const nextOpen = HTML.indexOf('<div', i)
-    const nextClose = HTML.indexOf('</div>', i)
-    if (nextClose < 0) break
-    if (nextOpen >= 0 && nextOpen < nextClose) {
-      depth += 1
-      i = nextOpen + '<div'.length
-      continue
-    }
-    depth -= 1
-    if (depth === 0) { closeAt = nextClose; break }
-    i = nextClose + '</div>'.length
-  }
-  assert.ok(closeAt >= 0, '#syncOverlay must be a balanced <div>')
-  return { openTag: HTML.slice(open, openTagEnd + 1), inner: HTML.slice(start, closeAt) }
+  const openTag = openTagOf('syncOverlay', HTML)
+  const inner = innerHtmlOf('syncOverlay', HTML)
+  assert.ok(openTag && inner !== null, 'the shipped page must carry a balanced #syncOverlay')
+  return { openTag, inner }
 }
 
 function overlayHarness(initialHtml) {

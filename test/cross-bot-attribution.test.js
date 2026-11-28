@@ -16,6 +16,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets, sessionOwnership } from '../lib/pages.js'
+import { innerHtmlOf } from './helpers/shipped-markup.js'
 import { LanMobileBridge } from '../lib/bridge.js'
 
 const { js } = mobilePageAssets({ locale: 'zh' })
@@ -128,7 +129,9 @@ const generic = new Proxy(function () {}, {
 
 function openHarness() {
   const elements = new Map()
-  const makeEl = () => ({
+  // 桩的 innerHTML 初值从出货 HTML 解析：手写空串等于让替身替浏览器说谎（见 helper 头注）。
+  const makeEl = (id) => ({
+    _html: innerHtmlOf(id) ?? '',
     hidden: false,
     textContent: '',
     classList: { add() {}, remove() {}, toggle() {} },
@@ -140,7 +143,7 @@ function openHarness() {
   const requestedIds = new Set()
   const $ = (id) => {
     requestedIds.add(id)
-    if (!elements.has(id)) elements.set(id, makeEl())
+    if (!elements.has(id)) elements.set(id, makeEl(id))
     return elements.get(id)
   }
   const rpcCalls = []

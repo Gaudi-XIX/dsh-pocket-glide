@@ -15,6 +15,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets, renderMobilePage, sessionOwnership } from '../lib/pages.js'
+import { innerHtmlOf, shippedHtml } from './helpers/shipped-markup.js'
 
 const TITLE_ID = 'chat' + 'Title'
 const TITLE_CLASS = 'chat' + '-title'
@@ -84,7 +85,9 @@ const generic = new Proxy(function () {}, {
 function harness(locale) {
   const elements = new Map()
   const requested = new Set()
-  const makeEl = () => ({
+  // 桩的 innerHTML 初值从出货 HTML 解析：手写空串等于让替身替浏览器说谎（见 helper 头注）。
+  const makeEl = (id) => ({
+    _html: innerHtmlOf(id, shippedHtml(locale)) ?? '',
     hidden: false,
     textContent: '',
     classList: { add() {}, remove() {}, toggle() {} },
@@ -98,7 +101,7 @@ function harness(locale) {
   const $ = (id) => {
     requested.add(id)
     if (id === TITLE_ID) return undefined
-    if (!elements.has(id)) elements.set(id, makeEl())
+    if (!elements.has(id)) elements.set(id, makeEl(id))
     return elements.get(id)
   }
   const world = {
