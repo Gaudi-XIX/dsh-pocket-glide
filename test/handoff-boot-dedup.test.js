@@ -357,7 +357,7 @@ test('AC-5 one payload builder: every cold-open route calls it bare', () => {
   assert.equal(source.match(/history: *false/g), null, 'the dead { history: false } option is gone')
 })
 
-test('AC-6 the fast /api/boot answer still logs, and the document log names both shapes', async () => {
+test('AC-6 the fast /api/boot answer still logs, and the document log names both shapes', async (ctx) => {
   const t = await startBridge({ harness: 'fake', harnessOptions: { respond } })
   try {
     seedWorkspaces(t.bridge)
@@ -366,7 +366,20 @@ test('AC-6 the fast /api/boot answer still logs, and the document log names both
     const bootLines = matches(t, /^boot bytes=\d+ ms=\d+$/)
     assert.equal(bootLines.length, 1, 'the boot line is unconditional now, not gated on bootMs >= 300')
     const ms = Number(bootLines[0].match(/ms=(\d+)/)[1])
-    assert.ok(ms < 300, `this fixture answers fast (${ms} ms) — exactly the case the old gate swallowed`)
+    // 结构性判据（2026-11-27）：删绝对阈值后 ms 不作判据。e78ac1c 基线 8 跑 5 红
+    // （329/300/324/314/316 ms）证明本机答复耗时本就在 300–330 ms 摆动 —— 旧阈值只测
+    // 「这一跑机器忙不忙」，不测本用例要证的性质（boot 日志无条件出线），机器一忙就红、
+    // 把两轮对照取证吃掉。故改断言旧闸门不得回到代码里：若 `bootMs >= 300` 闸门回归，
+    // 日志会重新变回条件式，这条直接抓住根因。code/comment 分离范式同
+    // test/reentry-sync-reconcile.test.js R5 —— 只扫代码行：lib/bridge.js:7078 记录闸门
+    // 为何被删的历史注释含同一字面量，对整份源文裸跑正则会命中它而假红。
+    const bridgeSourceForGate = readFileSync(join(REPO, 'lib', 'bridge.js'), 'utf8')
+    const codeLinesForGate = bridgeSourceForGate
+      .split('\n')
+      .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/.test(line))
+    assert.equal(codeLinesForGate.join('\n').match(/bootMs\s*>=\s*300/), null,
+      'the ms gate stays deleted — the boot line is unconditional')
+    ctx.diagnostic(`boot ms=${ms} (informational; the judgement is the unconditional line, not the speed)`)
 
     await httpFetch(t.base + '/', { headers: { cookie } }) // handoff
     await httpFetch(t.base + '/', { headers: { cookie } }) // embedded
