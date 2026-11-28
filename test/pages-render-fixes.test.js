@@ -802,7 +802,7 @@ test('BUG4 a typed draft takes the stop button\'s place instead of sitting besid
 //
 // 基线钉在不可变的前置提交上，而不是 HEAD：本批六 bug 修复＝8de3463，其父 f8e1669
 // 是「修复落地之前那一次提交」。红先证据必须钉在这一个 sha 上——钉 HEAD 会随
-// 每次提交腐烂（修复一落进 HEAD 断言就自相矛盾），钉 HEAD~1 会随新提交漂移。
+// 每次提交腐烂（修复一落进 HEAD 断言就自相矛盾），钉它派生出的父提交同样会随每次新提交漂移。
 // The pinned commit lives only in the development repository: the published tree was
 // squashed into a fresh root, so this baseline cannot be read there. "Unreadable" is
 // not the same as "holds", so the test skips with its reason instead of passing.
