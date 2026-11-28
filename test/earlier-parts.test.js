@@ -461,6 +461,21 @@ test('earlierMoreRowHtml stays blank while this round still has more (C 2026-11-
   assert.match(s.html(), /data-earlier="1"/, 'and it appears once the round is exhausted')
 })
 
+test('earlierMoreRowHtml stays blank while this round still has more, even with the transcript painted (C 2026-11-26)', () => {
+  // 门的第一子句 `!hasMore` 此前无独立覆盖：三条既有守卫用例都构造在「无内容」形态上，
+  // 删掉该子句测试仍全绿，防线由第四子句兜住。本用例把 hasMore:true 与「有内容」同时立起来，
+  // 使第一子句成为唯一差异——末条断言只翻 hasMore 即可开门。
+  const s = buildMoreRowSandbox()
+  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: true, exhausted: false, stream: [{ _seq: 1 }] })
+  assert.equal(s.html(), '', 'a painted stream does not open the entry while this round still has more')
+  s.setRound({ hasMore: true, exhausted: false, stream: [], older: [{ _seq: 0 }] })
+  assert.equal(s.html(), '', 'a painted older event does not open it either')
+  s.setRound({ hasMore: true, exhausted: false, stream: [{ _seq: 1 }], older: [{ _seq: 0 }] })
+  assert.equal(s.html(), '', 'nor do both together')
+  s.setRound({ hasMore: false, exhausted: false, stream: [{ _seq: 1 }], older: [{ _seq: 0 }] })
+  assert.match(s.html(), /data-earlier="1"/, 'dropping hasMore alone opens the entry, so that clause is the only thing standing in the way')
+})
+
 test('earlierMoreRowHtml stays blank when nothing is painted and this round has not refused (C 2026-11-25)', () => {
   const s = buildMoreRowSandbox()
   s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: false, exhausted: false, stream: [], older: [] })
