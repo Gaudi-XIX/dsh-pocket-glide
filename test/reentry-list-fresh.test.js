@@ -134,7 +134,7 @@ test('T3-5 the page has no marked reentry leg; only the partial-boot top-up stay
   assert.equal(count(pageSource, 'fillListFromServer('), 2, 'one definition plus one unmarked call site')
   assert.equal(count(pageSource, 'opts&&opts.reentry===true'), 1, 'the guard lives in fillListFromServer only')
   assert.equal(count(pageSource, 'reentry:true'), 0, 'no marked call remains after the shell arm retired')
-  assert.equal(count(pageSource, 'void fillListFromServer();'), 1, 'the partial-boot top-up call stays unmarked')
+  assert.equal(count(pageSource, 'void fillListFromServer().then('), 1, 'the partial-boot top-up call stays unmarked, with a post-fill recheck appended')
   assert.equal(count(pageSource, "if(window.__POCKET_BOOT_STATE__==='shell')"), 0, 'the shell arm is gone')
 })
 

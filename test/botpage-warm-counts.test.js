@@ -296,7 +296,7 @@ test('FIX-1：统一形状文档的七数门在三键上给出真数字，roster
     assert.ok('tails' in boot, '尾巴包随统一形状文档下发（不再有尾巴开关关掉的壳档）')
     const summary = boot.stageSummary
     assert.ok(summary, '文档里的载荷带的正是 stageSummary')
-    assert.deepEqual(Object.keys(summary), LANDING_KEYS, '仍是同一份七键形状')
+    assert.deepEqual(Object.keys(summary), [...LANDING_KEYS, 'syncReady'], 'embedded stageSummary 是同一份七键形状加 syncReady 就绪布尔（pageWarmSummary 仍七键）')
     const expectedBots = 1 + ROSTER_OTHERS.length
     const expectedRooms = ROSTER_ROOMS.length
     assert.equal(typeof summary.bots, 'number', 'bots 必须是真数字，不是 null')

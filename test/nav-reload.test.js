@@ -286,7 +286,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // 这里钉新的逐字表达式；「空容器」与「无骨架」由下面两条继续钉。
   assert.match(
     open,
-    /const painted=poolHit&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
+    /let painted=poolFresh&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
     'painted is the real question: did pixels land, not did a branch run (R14-4.6)',
   )
   // R14-4.3：会话打开路径（命中/未命中/补拉/失败）一律不许出现骨架或占位文案，
@@ -328,8 +328,8 @@ test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale 
   )
   assert.match(
     open,
-    /const poolFresh=poolHit&&rowStampOf\(summary\)>0&&Number\(tailArmedAt\[id\]\|\|0\)===rowStampOf\(summary\);/,
-    'freshness is measured against the same updatedAt that arms the pool, so a changed one is never fresh',
+    /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp;/,
+    'freshness is the watermark tailReadyAt covering the same rowStampOf(summary) row stamp — a changed one is never fresh',
   )
   assert.match(
     open,
@@ -360,8 +360,8 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
-    /if\(!poolFresh&&!sessionBlank\)fillTail\(id,poolHit\);/,
-    'the pool miss paints the one-screen pack in the background, after the verdict and without awaiting it',
+    /const fill=fillTail\(id,poolHit\);/,
+    'the pool miss fills inside the try, racing the prefetch winner before repainting — a stale pack is never shown first',
   )
   assert.match(
     open,
@@ -369,7 +369,7 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
     'an unpainted entry shows the centred sync overlay instead of an empty box',
   )
   assert.ok(
-    open.indexOf('const painted=poolHit&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
+    open.indexOf('let painted=poolFresh&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
     'the overlay verdict only follows a failed paint — a session whose pixels landed never sees it',
   )
 })

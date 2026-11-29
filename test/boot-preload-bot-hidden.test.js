@@ -166,7 +166,11 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
     const TAIL_CACHE_MAX = 64
     const tailCache = new Map()
     const tailArmedAt = {}
+    const tailReadyAt = {}
     const tailFailed = {}
+    const tailSettled = {}
+    const tailCover = new Set()
+    const sessionSummaries = []
     const sessionCache = new Map()
     const noteSessionMessageAt = () => {}
     const saveTailBase = () => {}

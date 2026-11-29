@@ -546,8 +546,8 @@ test('AC5.4：点 BOT 私聊行走 session.history，且 payload.sessionId 对�
 
 test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView 激活、sessionsView 让位）', async () => {
   // 上一条只钉到 seam 的请求参数；「点开一行就进了会话页」这半句没人钉。
-  // 这里跑整条真实链路：$('workspaces').onclick 的 action==='open' 分支（lib/pages.js:3132）
-  // → 真 openSession（lib/pages.js:2789）→ $('chatView').classList.add('active')（:2803，首个 await 之前）。
+  // 这里跑整条真实链路：$('workspaces').onclick 的 action==='open' 分支（lib/pages.js:3690）
+  // → 真 openSession（lib/pages.js:3296）→ $('chatView').classList.add('active')（:3330，首个 await 之前）。
   // 两段都从出货壳里切出来，替身只补 DOM 与 openSession 的自由变量；断言读的是它自己写下的状态。
   // 注：不用 extractAsyncFn 切它——它靠大括号配平，而函数体注释里 `entry's` 那个撇号
   // 会被当成单引号串开始，导致配平算不出终点。按相邻函数的边界切（同 test/nav-reload.test.js:268）。
@@ -579,7 +579,15 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     let subagentCatalog = null, subagentExpanded = false, agentRunning = false, turnRunningOpen = false
     let composerDrafts = [], kr = 0
     const sessionCache = new Map(), tailCache = new Map(), subagentRowsByParent = new Map()
-    const tailArmedAt = {}
+    const tailArmedAt = {}, tailReadyAt = {}
+    // T4 起 openSession 直进门读 rowStampOf(summary) + tailReadyAt 水印；本档只钉视图切换与遮罩文案，
+    // 行戳语义由 test/nav-reload.test.js / test/sync-gate-visible-rows.test.js 钉，这里给同形桩。
+    const rowStampOf = (row) => {
+      const n = Number(row && row.projections && row.projections.asOfSeq)
+      if (Number.isSafeInteger(n) && n > 0) return n
+      const u = Number(row && row.updatedAt)
+      return Number.isSafeInteger(u) && u > 0 ? u : 0
+    }
     let openSeq = 0
     const history = { pushState: noop, replaceState: noop }
     const L = ${JSON.stringify(PAGE_L)}
@@ -632,7 +640,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
 
   const seen = channel.seen()
   assert.equal(seen.activeSession, 's-repo', 'AC5.4 open 通道必须把该 bot 的 sessionId 交给 openSession')
-  assert.equal(seen.chatViewActive, true, "AC5.4 必须真的执行 $('chatView').classList.add('active')（lib/pages.js:2803）")
+  assert.equal(seen.chatViewActive, true, "AC5.4 必须真的执行 $('chatView').classList.add('active')（lib/pages.js:3330）")
   assert.equal(seen.sessionsViewActive, false, 'AC5.4 会话页与列表页互斥：sessionsView 必须让位')
   assert.equal(seen.chatOpen, true, 'AC5.4 document.body 同步置上 chat-open')
   // 遮罩走的不是替身：出货 showSyncOverlay 在空初值上真的注入了文案，finally 又把它收起来。

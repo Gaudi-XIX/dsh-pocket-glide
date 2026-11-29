@@ -542,16 +542,26 @@ test('B-8 the two fill locks release themselves instead of being cleared from ou
 test('B-8 the one-screen pool stays bounded and drops the least recently used entry', () => {
   const body = extractFunction(js, 'absorbTail')
   assert.ok(body.includes('if(tailCache.size>TAIL_CACHE_MAX)'), 'the pool eviction is wired')
-  const evictSrc = between(body, 'if(tailCache.size>TAIL_CACHE_MAX){', 'tailCache.delete(oldest)}}') + 'tailCache.delete(oldest)}}'
-  const make = new Function('tailCache', 'TAIL_CACHE_MAX', `
+  const evictSrc = between(body, 'if(tailCache.size>TAIL_CACHE_MAX){', 'delete tailReadyAt[oldest]}}') + 'delete tailReadyAt[oldest]}}'
+  const make = new Function('tailCache', 'TAIL_CACHE_MAX', 'tailCover', 'tailSettled', 'tailFailed', 'tailArmedAt', 'tailReadyAt', `
     ${evictSrc}
     return tailCache
   `)
   const cache = new Map()
   for (const id of ['a', 'b', 'c', 'd', 'e']) cache.set(id, { pack: [] })
-  make(cache, 4)
+  const marks = { tailSettled: { a: 7 }, tailFailed: { a: { stamp: 7, count: 1 } }, tailArmedAt: { a: 7 }, tailReadyAt: { a: 7 } }
+  make(cache, 4, new Set(), marks.tailSettled, marks.tailFailed, marks.tailArmedAt, marks.tailReadyAt)
   assert.equal(cache.size, 4, 'the pool may not grow past TAIL_CACHE_MAX')
   assert.deepEqual([...cache.keys()], ['b', 'c', 'd', 'e'], 'and it drops the oldest entry, not the newest')
+  assert.equal(marks.tailArmedAt.a, undefined, 'M-2: an evicted pack must not leave its watermark behind')
+  assert.equal(marks.tailReadyAt.a, undefined, 'M-2: nor its ready stamp')
+  assert.equal(marks.tailSettled.a, undefined, 'nor a settled verdict that would skip the row forever')
+  assert.equal(marks.tailFailed.a, undefined, 'nor a failure counter')
+
+  const covered = new Map()
+  for (const id of ['a', 'b', 'c', 'd', 'e']) covered.set(id, { pack: [] })
+  make(covered, 4, new Set(['a']), {}, {}, {}, {})
+  assert.deepEqual([...covered.keys()], ['a', 'c', 'd', 'e'], 'M-1 同族：预载覆盖集里的行不许被淘汰，否则闸永远凑不齐')
 })
 
 test('B-8 the one-screen pack is the only persisted shape', () => {

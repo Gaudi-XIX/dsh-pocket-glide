@@ -344,12 +344,19 @@ test('the shipped page carries the notice copy in both locales', () => {
 // no message time — it only has updatedAt, which also moves on tool traffic, todos and
 // projections, and freezes the moment a turn's last event lands. So the phone stamps what
 // it painted and falls back to updatedAt for a session it has never opened.
+//
+// 第 4 波（W=7）把这条判据收紧成地板语义：sortAtOf = max(记忆表最后消息时间, 服务端 updatedAt)。
+// 旧断言钉的是「只 churn 没说话的行不许领先」；新语义取代它——记忆表只由落包写高，尾巴未到时
+// 显示旧值、落包后跳变，用户本轮判据「末次时间不许等尾巴」要求服务端真值先顶上。取舍：说完
+// 又跑工具/todo 的行会显示较新的服务端时间；代价与理由逐条记在 fix-summary.md 第 4 波段。
 
 const idsInOrder = (markup) => [...markup.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1])
 
-test('a row whose last message is newer outranks one whose host clock is newer', () => {
-  // The failure this guards: stamping last-message clocks while still sorting on
-  // updatedAt puts a visibly older row on top of the list.
+test('a row whose host clock is newer outranks one whose last message is newer — server truth is the floor', () => {
+  // The failure this guards now: a stale remembered last-message time hides a newer
+  // server truth until the tail lands, so the row clock "waits" and then jumps.
+  // With sortAtOf = max(remembered, updatedAt), the churn row (host clock 1 min
+  // ago) leads the said row (last message 2 min ago, host clock 6 min ago).
   const markup = listSandbox({
     summaries: [
       row({ sessionId: 'churn', updatedAt: ago(1) }), // host clock new: tool traffic, no message since
@@ -357,8 +364,8 @@ test('a row whose last message is newer outranks one whose host clock is newer',
     ],
     lastMsg: { churn: ago(30), said: ago(2) },
   })
-  assert.deepEqual(idsInOrder(markup), ['said', 'churn'], 'the row that spoke last leads')
-  assert.match(wsTime(markup), /^\d{2}:\d{2}$/, 'and the head clock is that message, not the row that churned — absolute 24h wall clock')
+  assert.deepEqual(idsInOrder(markup), ['churn', 'said'], 'the later clock leads, whichever source supplied it')
+  assert.match(wsTime(markup), /^\d{2}:\d{2}$/, 'and the head clock is that same floor — absolute 24h wall clock')
 })
 
 test('a session this phone never opened still shows its host clock', () => {

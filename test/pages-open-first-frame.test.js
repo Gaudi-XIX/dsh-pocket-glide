@@ -31,7 +31,7 @@ function makeOpenSession(options = {}) {
     textContent: '',
     hidden: false,
     classList: { add: noop, remove: noop, toggle: noop },
-    querySelector: () => null,
+    querySelector: (sel) => (sel === '.message' && options.messageOnScreen ? {} : null),
   })
   const state = {
     // `with(scope)` intercepts every free identifier, including globals.
@@ -40,13 +40,14 @@ function makeOpenSession(options = {}) {
     activeSession: null,
     openSeq: 0,
     tailArmedAt: {},
-    sessionSummaries: [{ sessionId: 's1', blank: false }],
+    tailReadyAt: options.freshPacket ? { s1: 11 } : {},
+    sessionSummaries: [{ sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 11 }],
     // 归属纯函数是页面作用域里的真身（2026-11-25 跨 bot 归属）：不喂进来，Proxy 会给
     // 一个 noop，openSession 的守卫读到 undefined.kind 直接抛。
     sessionOwnership,
     teamState: null,
     sessionCache: new Map(),
-    tailCache: new Map(),
+    tailCache: options.freshPacket ? new Map([['s1', { filled: true, pack: [{ event: 'message', text: 'hi' }] }]]) : new Map(),
     streamConnected: false,
     streamSnapshotReady: options.streamSnapshotReady ?? Promise.resolve(true),
     openPrefetch: options.openPrefetch ?? null,
@@ -69,7 +70,13 @@ function makeOpenSession(options = {}) {
       calls.openRealtime.push(id)
     },
     agentPresetOf: () => null,
-    paintInstantSession: () => false,
+    paintInstantSession: () => options.paintSession ?? false,
+    rowStampOf: (row) => {
+      const n = Number(row && row.projections && row.projections.asOfSeq)
+      if (Number.isSafeInteger(n) && n > 0) return n
+      const u = Number(row && row.updatedAt)
+      return Number.isSafeInteger(u) && u > 0 ? u : 0
+    },
     resetOptimisticMessages: noop,
     kr: 0,
     streamRevision: 0,
@@ -89,14 +96,22 @@ function makeOpenSession(options = {}) {
   return { openSession, calls, state }
 }
 
-test('G2 a hung fillTail cannot hold the first frame', async () => {
+test('G2 a fresh packet enters directly; a hung fillTail is not on its path', async () => {
+  // T4 同步闸：新鲜包（tailReadyAt 水印盖住行戳、包里有可画消息）点开即画，
+  // 整段 await 补齐被跳过——fillTail 连发都不发，hung 的 promise 更不可能拖住首帧。
+  // 陈旧包的「await 补齐后才上屏」由 test/session-freshness-stamp.test.js 钉。
   const hanging = new Promise(() => {})
-  const { openSession, calls, state } = makeOpenSession({ fillTailPromise: hanging })
+  const { openSession, calls, state } = makeOpenSession({
+    fillTailPromise: hanging,
+    freshPacket: true,
+    paintSession: true,
+    messageOnScreen: true,
+  })
   await Promise.race([
     openSession('s1', 'one').then(() => 'returned'),
     new Promise((resolve) => setTimeout(() => resolve('hung'), 150)),
-  ]).then((verdict) => assert.equal(verdict, 'returned', 'fillTail is fired in the background, not awaited'))
-  assert.deepEqual(calls.fillTail, ['s1'], 'the background top-up still starts')
+  ]).then((verdict) => assert.equal(verdict, 'returned', 'a fresh packet never awaits fillTail'))
+  assert.deepEqual(calls.fillTail, [], 'fresh packet does not start a top-up fillTail at all')
   assert.deepEqual(calls.openRealtime, ['s1'], 'the live stream is armed on this same frame')
   assert.equal(state.activeSession, 's1')
 })
@@ -113,9 +128,10 @@ test('G3 a resolved pointerdown prefetch settles the snapshot wait and is consum
   assert.deepEqual(calls.loadHistory[0], [true])
 })
 
-test('G2/G3 shipped shape guard: background fill and the race are both spelled out', () => {
+test('G2/G3 shipped shape guard: fresh-skip await path and the race are both spelled out', () => {
   const { js } = mobilePageAssets({ locale: 'zh' })
-  assert.equal(js.includes('fillTail(id,poolHit);'), true, 'no await in front of fillTail')
+  assert.equal(js.includes('const fill=fillTail(id,poolHit);'), true, 'stale packets await a named fillTail promise')
+  assert.equal(js.includes('await Promise.race(prefetch?[fill,prefetch]:[fill]);'), true, 'top-up awaits fill/prefetch winner')
   assert.equal(js.includes('Promise.race([streamSnapshotReady,openPrefetch?.promise])'), true, 'prefetch races the snapshot')
 })
 

@@ -398,7 +398,7 @@ test('单测 6：桥侧真正发出的 id 清单与同一输入下 bootPreloadId
 })
 
 test('单测 6：引导页脚本里调用的是同一个注入函数，没有第二份排序', () => {
-  // 页侧注入点 `lib/pages.js:3687` 就是 `const bootPreloadIds=${bootPreloadIds.toString()};`
+  // 页侧注入点 `lib/pages.js:4187` 就是 `const bootPreloadIds=${bootPreloadIds.toString()};`
   // ⇒ 逐字对拍：注入进文档的那一行必须与导出函数本体的 `.toString()` 逐字相等。
   // 只断言前缀（`const bootPreloadIds=`）会被「注入了另一个同名函数」蒙混过去，
   // 这是本单判据 §2 甲「预读选择只有一份实现」在页侧唯一能机械钉住的那一条。

@@ -57,6 +57,29 @@ function cardSource({ keepFallback = false } = {}) {
   return sliced.replace('const fb=await globalThis.__fB;', 'const fb=globalThis.__fB;')
 }
 
+// 首帧之后的补拉触发段：`bootListPartial` 那一支与无条件那一支都挂在 `(qy||qp)` 上。
+// cardSource() 切到 `if(handoff){applyBootData(boot)` 就停，这一句在切片之外——上一版
+// 因此无人管：把 `(qy||qp)` 改回 `(qy)`，全仓没有一条断言会红（review-loop 第 2 波
+// Minor-2）。这里按两个触发点分别切出真片段，交给 harness 跑：
+//   direct —— 无条件那支 `if(qy||qp)void ovSettle();`
+//   fill   —— 列表补拉回来那支 `.then(()=>{if((qy||qp)&&…)void ovSettle()})`
+// 两支共用同一个 ovSettle，所以必须分开注入才能各自被变异抓红：任一时刻只有一个触发
+// 在场，另一支不在场就不可能替它兜住。
+function bootTriggerSource(mode) {
+  const block = blocks().find((source) => source.includes("const bootOv=$('bootOverlay')"))
+  assert.ok(block, '出货页里找不到冷启动卡那一段')
+  const start = block.indexOf('if(bootListPartial&&boot!==handoffBoot)')
+  assert.ok(start > 0, '出货页里找不到首帧之后的补拉触发段')
+  const end = block.indexOf('}catch(e){', start)
+  assert.ok(end > start, '出货页里补拉触发段的结尾锚点对不上')
+  const full = block.slice(start, end)
+  const seam = full.indexOf('void jt();')
+  assert.ok(seam > 0, '触发段里找不到 `void jt();` 这个分界')
+  if (mode === 'direct') return full.slice(seam + 'void jt();'.length)
+  assert.equal(mode, 'fill', 'bootTrigger 只认 direct／fill')
+  return full.slice(0, seam)
+}
+
 // 每条阶梯行的替身：真页面里 ladderRun 通过 row.querySelector('.bsc') 拿格子，再用
 // cell.dataset.unit / cell.textContent / cell._final / cell._scan 记账。
 function fakeRows() {
@@ -87,11 +110,31 @@ function fakeRows() {
   })
 }
 
-// 四张卡读的就是这一份：ready + 六格数字（判据 v7 §3 的七键里本页适用的七个）。
+// 四张卡读的就是这一份：ready + syncReady + 六格数字（判据 v7 §3 的七键里本页适用的七个）。
 // bots+rooms=botSessions 一并钉进夹具：第 0 行只读 botSessions 单键，卡片不自己加。
-const SUMMARY = { ready: true, workspaces: 4, sessions: 4, messages: 3, bots: 2, botSessions: 3, rooms: 1 }
+const SUMMARY = { ready: true, syncReady: true, workspaces: 4, sessions: 4, messages: 3, bots: 2, botSessions: 3, rooms: 1 }
 
-function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket = null, bootPayload = { stageSummary: SUMMARY }, keepFallback = false, pre = '', wrap = null } = {}) {
+// `gate` / `tailsResolve` 是 B1 修复给的两个把手：首份摘要 `syncReady=false` 那趟只留卡不收，
+// 收口要等「本次预载尾巴与可见行真就位」。老用例不传这两个参数时行为与此前逐字等价
+// （可见行恒就绪、补拉永不 resolve），R3/R4/M5/M7/R8 的旧语义一条不动。
+function harness({
+  cards = 4,
+  rows = 4,
+  payloadWs = 4,
+  payloadRows = 402,
+  ticket = null,
+  bootPayload = { stageSummary: SUMMARY },
+  keepFallback = false,
+  pre = '',
+  wrap = null,
+  gate = () => true,
+  tailsResolve = false,
+  // Minor-2：把首帧之后的补拉触发段（cardSource 切片之外）也纳入覆盖。三个新参数
+  // 只有 bootTrigger 非空时才被那段真源码读到；不传时行为与此前逐字等价。
+  bootTrigger = null,
+  bootListPartial = false,
+  fillListFromServer = () => Promise.resolve(),
+} = {}) {
   const timers = new Map()
   let seq = 0
   let now = 0
@@ -123,15 +166,9 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     hidden: false,
     querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : []),
   }
-  // 无摘要那一趟的收卡是 firstFrameScript 同层同步门（专项在 changeRoot/tests/）。
-  // 本 harness 只跑主脚本卡段，故按同一道显示门把出生态收敛成「主脚本开跑那一刻的
-  // 样子」：门过=可见（出生即卡），门不过=已被同步收掉。判据 R15-2.2 乙断言不变。
-  // 显示门与出货页 ovSummary / firstFrameScript 同一判定：统一形状后恒六格 number，
-  // messages 不豁免（桥侧 stageSummary.messages 是第四格唯一来源，数不出来就不露卡）。
-  const summary = bootPayload && bootPayload.stageSummary
-  const gateOpen = !!summary && summary.ready === true &&
-    ['workspaces', 'sessions', 'bots', 'botSessions', 'rooms', 'messages'].every((k) => typeof summary[k] === 'number')
-  if (!gateOpen) overlay.hidden = true
+  // 本次同步闸修复后首帧不再藏卡（门不过归 pending 留卡，见 first-frame-verdict 的 P8），
+  // 卡出生即显形保持到异步段主脚本，主脚本 ovSummary 自己用同一道正 predicate 决定露不露
+  // 阶梯。harness 只跑主脚本卡段，不再替首帧把出生态收敛成「已被同步收掉」。
   const store = new Map()
   const sessionStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -161,13 +198,13 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
   const rpcCalls = { tails: 0 }
   const requestVisibleTailsStub = () => {
     rpcCalls.tails += 1
-    return new Promise(() => {})
+    return tailsResolve ? Promise.resolve() : new Promise(() => {})
   }
 
   let pollArms = 0
   // wrap 只给 R9 用：把出货页真正的 catch 体接在卡片源码后面跑，证明它在**整段 try 之外**
   // 也能收到卡（旧写法把 ovFail 留在 try 的块作用域里，catch 里一调就 ReferenceError）。
-  const body = `${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${wrap || 'return {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle}'}`
+  const body = `${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${bootTrigger ? `${bootTriggerSource(bootTrigger)}\n` : ''}${wrap || 'return {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle}'}`
   const make = new Function(
     '$',
     'setTimeout',
@@ -186,6 +223,14 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     'RPC_TIMEOUT_MS',
     'startListPoll',
     'L',
+    // 同步闸修复：ovSettle 现在询问可见行就绪判据；本 harness 的替身默认 true，
+    // 让 R3/R3b/M5/M7/R4/R8 这些「只等 bootDrawn、零尾巴 rpc」的旧判据保持原语义。
+    // 新谓词本身由 test/sync-gate-visible-rows.test.js 用出货源码单独钉。
+    'visibleRowsReady',
+    // Minor-2：补拉触发段读的是模块作用域那两个开关，以及补拉腿本身。
+    'bootListPartial',
+    'handoffBoot',
+    'fillListFromServer',
     body,
   )
   // workspaces / sessionSummaries 是诱饵：真页面作用域里这两个数是 payload 全量，卡片不该读它们。
@@ -216,6 +261,10 @@ function harness({ cards = 4, rows = 4, payloadWs = 4, payloadRows = 402, ticket
     // 判据 3（2026-11-22 错误文案收敛）：卡上那行中性文案改由页面自己的 L 表取，
     // 替身喂的正是出货页渲染出来的同一份 L 行，不是测试自己编的字符串。
     pageLabels(),
+    gate,
+    bootListPartial,
+    null,
+    fillListFromServer,
   )
 
   return {
@@ -310,27 +359,128 @@ test('L2 逐行定稿、末格未就绪前不成值、fail-closed 收卡不补 0
   }
 })
 
-test('没有可用摘要的那一趟不显示冷启动卡，四格一格都不成值（判据 R15-2.2 乙）', () => {
-  // 重新进那趟（shell 形状）只有 stageSummary 可用：字段整块缺失、ready:false、三格缺一、
-  // 或某一格不是数，都不许露这张卡——宁可不显示，也不显示一张写假值的卡。旧实现只数
-  // 「有没有 .boot-step 行」，于是这样一趟会露出三格 0＋末格 ovFail 补写的字符串 0。
+test('门不过的那一趟留卡等待、四格一格都不成假值（本次同步闸修复 / 判据 R15-2.2 乙随动）', () => {
+  // 本次同步闸修复把「门不过就藏卡放行」改成「留卡等待」：无摘要、ready:false、格子缺一、
+  // messages=null、syncReady=false 都是「还在同步」，卡留在场上写等待文案，第四格空着不写假 0。
+  // 旧判据「不显示一张写假值的卡」的内核（ovState 全 -1）保留，只是载体从藏卡换成留白卡。
   const bad = [
     ['摘要整块缺失', {}],
     ['ready 为 false（冷摘要）', { stageSummary: { ready: false, workspaces: 0, sessions: 0, messages: 0 } }],
-    ['三格缺一', { stageSummary: { ready: true, workspaces: 1, sessions: 2 } }],
-    ['有一格不是数', { stageSummary: { ready: true, workspaces: '1', sessions: 2, messages: 3 } }],
+    ['三格缺一', { stageSummary: { ready: true, syncReady: true, workspaces: 1, sessions: 2 } }],
+    ['有一格不是数', { stageSummary: { ready: true, syncReady: true, workspaces: '1', sessions: 2, messages: 3 } }],
+    ['syncReady=false', { stageSummary: { ...SUMMARY, syncReady: false } }]
   ]
+  const waitText = pageLabels().syncingMessages
   for (const [why, bootPayload] of bad) {
     const h = harness({ bootPayload })
     try {
-      assert.equal(h.overlay.hidden, true, `${why}：这张卡不该显形`)
-      assert.equal(h.ovLadder, null, `${why}：没有可用摘要就没有阶梯在跑`)
+      assert.equal(h.overlay.hidden, false, `${why}：卡留在场上等待，不藏卡放行`)
+      assert.equal(h.ovLadder, null, `${why}：正向门不过，阶梯不启动`)
+      assert.equal(h.bootNote.textContent, waitText, `${why}：只写「正在同步」等待文案`)
       h.tick(2000)
-      assert.equal(h.overlay.hidden, true, `${why}：不会过一会儿又自己露出来`)
+      // 这条只钉「确无新数据到达」：harness 没有触发 ovSettle/bootResettle，12s 档也没到。
+      // 「数据真就位后必须收卡」由下面两条 B1 用例钉，二者合起来才是完整的留卡语义。
+      assert.equal(h.overlay.hidden, false, `${why}：没有新数据、也没到收口判据时不自己收卡放行`)
       assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], `${why}：五格一格都不许被写成读数`)
     } finally {
       h.stop()
     }
+  }
+})
+
+test('B1-1 首份 syncReady=false 留卡 → 可见行真就位后必须收卡（正常出口、不写假数）', async () => {
+  let ready = false
+  const h = harness({
+    bootPayload: { stageSummary: { ...SUMMARY, syncReady: false } },
+    gate: () => ready,
+    tailsResolve: true,
+  })
+  try {
+    assert.equal(h.overlay.hidden, false, '首份未就绪：留卡，不藏卡放行')
+    assert.equal(h.ovLadder, null, '首份未就绪：不启数字阶梯')
+    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '首份未就绪：五格留白')
+    h.bootMark()
+    await h.ovSettle()
+    assert.equal(h.overlay.hidden, false, '可见行还没真就位时不收卡')
+    assert.ok(h.rpcCalls.tails >= 1, '等真值的路上真的补拉过尾巴，不跳过同步')
+    ready = true
+    await h.ovSettle()
+    assert.equal(h.overlay.hidden, true, '本次预载尾巴与可见行真就位后必须收卡')
+    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], 'pending 态收卡不带假读数')
+  } finally {
+    h.stop()
+  }
+})
+
+test('Minor-2 首帧之后的补拉触发点在 pending 态也必须真的收卡（`(qy||qp)` 里的 qp 那一半）', async () => {
+  // 首份摘要 syncReady=false ⇒ qy 恒 false、qp 恒 true。这一段触发点（lib/pages.js 的
+  // `if(qy||qp)void ovSettle();`）此前不在任何切片里：把 `(qy||qp)` 改回 `(qy)`，
+  // 整仓没有一条断言会红——卡就永远留在屏幕上。
+  const h = harness({
+    bootPayload: { stageSummary: { ...SUMMARY, syncReady: false } },
+    gate: () => true,
+    tailsResolve: true,
+    bootTrigger: 'direct',
+  })
+  try {
+    assert.equal(h.overlay.hidden, false, '触发段跑起来时卡还在场上')
+    h.bootMark()
+    // 让触发段自己发起的那趟 ovSettle 走完（不在这里替它调 ovSettle：那样变异就抓不到了）
+    for (let i = 0; i < 8; i += 1) await Promise.resolve()
+    assert.equal(h.overlay.hidden, true, 'pending 态 + 可见行就绪 ⇒ 触发点必须收卡')
+    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '收卡不带假读数')
+  } finally {
+    h.stop()
+  }
+})
+
+test('Minor-2 列表补拉回来的那一支同样要在 pending 态收卡（`.then` 里的 `(qy||qp)`）', async () => {
+  // 这条把另一支单独装上：无条件那支不在场，所以只有 `.then` 里的 `(qy||qp)` 能收卡。
+  let ready = false
+  let release = null
+  const h = harness({
+    bootPayload: { stageSummary: { ...SUMMARY, syncReady: false } },
+    gate: () => ready,
+    tailsResolve: true,
+    bootTrigger: 'fill',
+    bootListPartial: true,
+    fillListFromServer: () => new Promise((resolve) => { release = resolve }),
+  })
+  try {
+    assert.equal(h.overlay.hidden, false, '补拉还没回来，卡留场')
+    h.bootMark()
+    for (let i = 0; i < 4; i += 1) await Promise.resolve()
+    assert.equal(h.overlay.hidden, false, '补拉回来之前不收卡')
+    ready = true
+    release()
+    for (let i = 0; i < 8; i += 1) await Promise.resolve()
+    assert.equal(h.overlay.hidden, true, '补拉回来且可见行就绪 ⇒ `.then` 那支必须收卡')
+    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '收卡不带假读数')
+  } finally {
+    h.stop()
+  }
+})
+
+test('B1-2 首份 syncReady=false 留卡 → 数据层失败 fail-closed 收卡并亮 #listError', () => {
+  const block = blocks().find((source) => source.includes("const bootOv=$('bootOverlay')"))
+  const tail = block.slice(block.lastIndexOf('}catch(e){'))
+  const close = tail.indexOf('}}})();')
+  assert.ok(close > 0, '出货页里找不到 boot IIFE 的外层 catch 收尾')
+  const catchBody = tail.slice('}catch(e){'.length, close + 1)
+  const decl = (SHIPPED.match(/let ovFailOut=null;[^\n]*/) || [])[0]
+  assert.ok(decl, '模块作用域必须有 ovFailOut 出口')
+  const wrap = `try{throw Object.assign(new Error('列表没读出来'),{});}catch(e){${catchBody}}\nreturn {ovState}`
+  const h = harness({
+    bootPayload: { stageSummary: { ...SUMMARY, syncReady: false } },
+    pre: decl,
+    wrap,
+  })
+  try {
+    assert.equal(h.overlay.hidden, true, 'pending 那趟数据层失败也必须 fail-closed 收卡')
+    assert.equal(h.listError.textContent, '列表没读出来', '网络原文交给 #listError')
+    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], 'fail-closed 也不写假读数')
+  } finally {
+    h.stop()
   }
 })
 
@@ -355,7 +505,7 @@ test('__fB 后路取回带完整摘要的 boot ⇒ 卡重新显形（锚露卡�
 })
 
 test('读数跟着摘要走：页面画了几行都不改卡上的数，payload 与摘要各管各的', () => {
-  const a = harness({ cards: 1, rows: 2, payloadWs: 9, payloadRows: 402, bootPayload: { stageSummary: { ready: true, workspaces: 1, sessions: 2, messages: 3, bots: 4, botSessions: 5, rooms: 1 } } })
+  const a = harness({ cards: 1, rows: 2, payloadWs: 9, payloadRows: 402, bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 1, sessions: 2, messages: 3, bots: 4, botSessions: 5, rooms: 1 } } })
   try {
     advance(a)
     assert.equal(a.ovState[0], 5)
@@ -367,7 +517,7 @@ test('读数跟着摘要走：页面画了几行都不改卡上的数，payload 
     a.stop()
   }
 
-  const b = harness({ cards: 7, rows: 9, payloadWs: 1, payloadRows: 2, bootPayload: { stageSummary: { ready: true, workspaces: 7, sessions: 9, messages: 1, bots: 2, botSessions: 3, rooms: 1 } } })
+  const b = harness({ cards: 7, rows: 9, payloadWs: 1, payloadRows: 2, bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 7, sessions: 9, messages: 1, bots: 2, botSessions: 3, rooms: 1 } } })
   try {
     advance(b)
     assert.equal(b.ovState[0], 3)
@@ -381,7 +531,7 @@ test('读数跟着摘要走：页面画了几行都不改卡上的数，payload 
   }
 
   // 空工作区那条出口：读出来就是 0，0 是这一趟的真实读数（与 L2 的 -1 区分开）。
-  const c = harness({ cards: 0, rows: 0, payloadWs: 4, payloadRows: 402, bootPayload: { stageSummary: { ready: true, workspaces: 0, sessions: 0, messages: 3, bots: 0, botSessions: 0, rooms: 0 } } })
+  const c = harness({ cards: 0, rows: 0, payloadWs: 4, payloadRows: 402, bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 0, sessions: 0, messages: 3, bots: 0, botSessions: 0, rooms: 0 } } })
   try {
     advance(c)
     assert.equal(c.ovState[0], 0)
@@ -398,7 +548,7 @@ test('读数跟着摘要走：页面画了几行都不改卡上的数，payload 
 test('反方向：DOM 画的与摘要不一致时，卡上只认摘要', () => {
   // 判据 v7 §3：页面侧只许「确认」（不一致以摘要为准 + 控制台留痕），不许反过来拿 DOM 顶数。
   // 替身故意让画出来的卡片/行数与摘要完全相反，读数必须仍是摘要那三个数。
-  const h = harness({ cards: 99, rows: 99, payloadWs: 1, payloadRows: 1, bootPayload: { stageSummary: { ready: true, workspaces: 2, sessions: 3, messages: 5, bots: 4, botSessions: 6, rooms: 2 } } })
+  const h = harness({ cards: 99, rows: 99, payloadWs: 1, payloadRows: 1, bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 2, sessions: 3, messages: 5, bots: 4, botSessions: 6, rooms: 2 } } })
   try {
     advance(h)
     assert.equal(h.ovState[0], 6, '摘要说 6 个 BOT 与群，DOM 画的 99 张不算数')
@@ -500,27 +650,32 @@ test('R1 引导页那张票只作残留清理：它不再压住落地卡，带�
   }
 })
 
-test('显示门同一判定：ovSummary 与 firstFrameScript 都用六格 number，messages 不豁免', () => {
-  // 统一形状后两处门必须同源——firstFrameScript 的六键门与 ovSummary 的六键链
-  // 一一对应，messages 都是必需的 number（桥侧一次算好，第四格唯一来源）。
-  // 任何一处单独改门（键集漂移、只放宽一半）都让本断言红。
+test('显示门同一判定：ovSummary 与 firstFrameScript 都用 syncReady + 六格 number，messages 不豁免', () => {
+  // 统一形状后两处门必须同源——firstFrameScript 的五键门 + 单列 messages 门 + syncReady，
+  // 与 ovSummary 的六键链 + syncReady 一一对应。任何一处单独改门都让本断言红。
   const firstFrameSixKeys = "['workspaces','sessions','bots','botSessions','rooms'].forEach"
-  const firstFrameMessages = "ok=ok&&typeof sm.messages==='number';if(!ok)"
+  const firstFrameMessages = "ok=ok&&typeof sm.messages==='number';if(ok){cardMs=Math.round(performance.now())}else{cardPending=true;cardMs=null}"
+  const firstFrameSyncReady = 'sm.syncReady===true;'
   const ovSixKeys = 'wm(s.workspaces)&&wm(s.sessions)&&wm(s.bots)&&wm(s.botSessions)&&wm(s.rooms)&&wm(s.messages)'
+  const ovSyncReady = 's.syncReady===true&&wm(s.workspaces)'
   assert.ok(SHIPPED.includes(firstFrameSixKeys), 'firstFrameScript 是五键循环 + 单列 messages 门（messages 不在其中）')
-  assert.ok(SHIPPED.includes(firstFrameMessages), 'firstFrameScript 要求 messages 为 number，不豁免')
+  assert.ok(SHIPPED.includes(firstFrameMessages), 'firstFrameScript 要求 messages 为 number 才记 cardMs，否则 pending')
+  assert.ok(SHIPPED.includes(firstFrameSyncReady), 'firstFrameScript 要求 syncReady===true')
   assert.ok(SHIPPED.includes(ovSixKeys), 'ovSummary 是六键链（含 messages）')
+  assert.ok(SHIPPED.includes(ovSyncReady), 'ovSummary 要求 syncReady===true')
   assert.equal(SHIPPED.includes("shell?wm(s.messages)||s.messages===null:wm(s.messages)"), false, '壳放宽已消失')
   assert.equal(SHIPPED.includes("if(S==='shell'){ok=ok&&(typeof sm.messages==='number'||sm.messages===null)}"), false, '首帧 shell 放宽已消失')
 })
 
-test('R2 messages 为 null（数不出来）不露卡：显示门六格真值，第四格不留假数', () => {
+test('R2 messages 为 null（数不出来）留卡等待：显示门六格真值，第四格不留假数', () => {
   // 统一形状后没有「messages 恒 null」的文档形状可豁免：桥侧一次算好的 messages
-  // 数不出来就不露卡，宁可不显示也不显示一张写假值的卡。
+  // 数不出来就是还在同步——卡留在场上写等待文案，不启动第四格阶梯、不写假 0。
   const h = harness({ bootPayload: { stageSummary: { ...SUMMARY, messages: null } } })
   try {
-    assert.equal(h.overlay.hidden, true, 'messages=null 不露卡')
+    assert.equal(h.overlay.hidden, false, 'messages=null 留卡等待，不藏卡放行')
     assert.equal(h.ovLadder, null, '阶梯不启动')
+    assert.equal(h.bootNote.textContent, pageLabels().syncingMessages, '只写同步等待文案')
+    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '第四格空着不写假数')
   } finally {
     h.stop()
   }
@@ -674,14 +829,15 @@ test('R7 出货页收卡只等数据：没有尾巴腿，列表腿仍走 RPC_NO_
     '判据 2：工作区腿与列表腿同档——重进那趟一起走「不限时」，12 秒不再掐断它'
   )
   assert.ok(/RPC_TIMEOUT_MS=12000/.test(SHIPPED), '全局只读请求的 12 秒档没被动过')
-  // 判据 2：收卡只等 bootDrawn，不再有尾巴腿这条必需的 RPC。
+  // 判据 2（同步闸修复后收窄）：第一步仍只等 bootDrawn，不许无条件 await 尾巴腿；
+  // 但数据画完后新增一道「可见行真就绪」判据——未就绪才补拉，已就绪不碰尾巴 rpc。
   // 退役符号的全树 sweep 要求 test/ 里 0 字面残留：needle 用拼接串构造，
   // 匹配语义与逐字的重进尾巴腿符号等价（needle 用拼接串构造，避免 sweep 命中）。
   assert.equal(new RegExp(['reentry', 'Tails'].join('')).test(SHIPPED), false, '收卡链里没有重进尾巴腿')
   assert.equal(/Promise\.all\(\[bootDrawn/.test(SHIPPED), false, '收卡不等双腿 Promise.all，只 await bootDrawn')
   assert.ok(
-    /const ovSettle=async\(\)=>\{await bootDrawn;ovReady\(\)\}/.test(SHIPPED),
-    'ovSettle 只等数据画完（bootDrawn），不等任何尾巴腿'
+    SHIPPED.includes('await bootDrawn;if(typeof visibleRowsReady===\'function\''),
+    'ovSettle 先等 bootDrawn，再按可见行就绪决定要不要补拉（判据 3）'
   )
   // 2026-11-21 审查：数据腿会抛，尾巴上的东西一抛就全被跳过。轮询链是卡片唯一的自动出路，
   // 必须先挂上；bootDrawn 则只能由「数据真到了」那一刻解锁（bootResettle），不能提前。

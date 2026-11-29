@@ -76,7 +76,7 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
     const TAIL_BATCH_MAX=${batchMaxOf()}
     const TAIL_ROUNDS_MAX=${roundsMaxOf()}
     const TAIL_REQUEUE_MAX=${requeueMaxOf()}
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set(),tailFailed={}
+    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
     let activeSession=${JSON.stringify(state.activeSession ?? null)}
     let tailRound=Promise.resolve()
     const sessionSummaries=${JSON.stringify(state.rows ?? [])}
@@ -88,7 +88,7 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
     return {
       requestVisibleTails: () => requestVisibleTails(fakeHost()),
       visibleTailsFilled: () => visibleTailsFilled(fakeHost()),
-      applyBootTails, tailCache, tailArmedAt, tailPending, tailFailed
+      applyBootTails, tailCache, tailArmedAt, tailReadyAt, tailPending, tailFailed, tailSettled
     }
   `)(rpcImpl, (s) => s.state || '', () => {}, () => {}, () => ({
     querySelectorAll: (sel) => sel === '.task-row[data-id]' ? (state.visible || []).map((id) => ({ getAttribute: () => id })) : []

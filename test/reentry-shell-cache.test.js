@@ -85,6 +85,9 @@ test('J3 the revalidated document ships the rows the landing paints, with tails'
     assert.equal('tails' in boot, true, '统一形状后尾巴包随任何文档下发（SW 缓存命中即有数据）')
     assert.equal(typeof boot.stageSummary, 'object', '七键摘要仍在，加载卡不改形状')
     assert.equal(boot.stageSummary.ready, true)
+    // T5.2：embedded 文档腿与 /api/boot 腿同走一次 buildMobileBoot，
+    // syncReady 与 messages 出自同一批 tails；两入口同字段才不会出现两套就绪口径。
+    assert.equal(typeof boot.stageSummary.syncReady, 'boolean', 'embedded leg carries the same syncReady readiness flag')
 
     // 体积：文档必须落在 cap + 骨架的新 400 KB 档内，否则 J2「重进不该更慢」失守。
     const embedded = await (await httpFetch(t.base + '/', { headers: { cookie } })).text()

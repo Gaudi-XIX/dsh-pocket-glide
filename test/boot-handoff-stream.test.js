@@ -326,6 +326,9 @@ test('R5.1 /api/boot ships the same team the bot.team RPC answers', async () => 
       Object.prototype.hasOwnProperty.call(boot, 'team'),
       `the payload carries a team section (status ${bootHit.status}, keys ${Object.keys(boot).join(',')}, bytes ${bootHit.text.length}, logs ${JSON.stringify(t.logs ?? []).slice(0, 600)})`,
     )
+    // T5.2：链接直达的 /api/boot 腿与 embedded 文档腿走同一个 buildMobileBoot，
+    // syncReady 是同一份 stageSummary 里的就绪布尔——两入口同字段，缺一个就是两口径。
+    assert.equal(typeof boot.stageSummary.syncReady, 'boolean', '/api/boot leg carries the same syncReady readiness flag')
     t.bridge._botTeamValue = null
     const answer = await httpFetch(`${t.base}/api/rpc`, {
       method: 'POST',

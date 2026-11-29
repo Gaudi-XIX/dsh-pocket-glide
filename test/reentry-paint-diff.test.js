@@ -340,7 +340,7 @@ test('R2 probe: a row-count change against the stored signature falls back inste
 // --- the earlier-page leg --------------------------------------------------
 // openSession paints the snapshot, then startEarlierParts() -> fetchEarlierPage() ->
 // paintEarlierFeed() writes the .earlier-feed host, and only then applyHistory() paints
-// the catch-up frame. applyHistory builds its rows from visibleMessages() (lib/pages.js:3057),
+// the catch-up frame. applyHistory builds its rows from visibleMessages() (lib/pages.js:3131),
 // so the landing changes the earlier region and earlierPartsHtml(), not the row list.
 // This probe runs that order with the shipped paintEarlierFeed and the shipped paintMessages.
 

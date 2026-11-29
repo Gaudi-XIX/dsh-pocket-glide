@@ -186,14 +186,14 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     const TAIL_BATCH_MAX=${batchMaxOf()}
     const TAIL_ROUNDS_MAX=${roundsMaxOf()}
     const TAIL_REQUEUE_MAX=${requeueMaxOf()}
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set(),tailFailed={}
+    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
     let activeSession=${JSON.stringify(state.activeSession ?? null)}
     let tailRound=Promise.resolve()
     const sessionSummaries=${JSON.stringify(state.rows ?? [])}
     ${body}
     return {
       requestVisibleTails: () => requestVisibleTails(fakeHost()),
-      tailArmedAt, tailPending, tailCache, tailFailed, sessionSummaries
+      tailArmedAt, tailPending, tailCache, tailFailed, tailSettled, sessionSummaries
     }
   `)(rpcImpl, (s) => s.state || '', (...a) => { state.stamps = state.stamps || []; state.stamps.push(a) }, () => { state.paints = (state.paints || 0) + 1 }, () => ({
     querySelectorAll: (sel) => sel === '.task-row[data-id]' ? (state.visible || []).map((id) => ({ getAttribute: () => id })) : []
@@ -500,6 +500,7 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
   const js = assets.zh.js
   const body = [
     extractFunction(js, 'eventSeq'),
+    extractFunction(js, 'rowStampOf'),
     extractFunction(js, 'contentBlocks'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
@@ -509,12 +510,12 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
   ].join('\n')
   const fn = new Function(
     'tails',
-    `const tailCache = new Map(), tailArmedAt = {}, tailFailed = {}, TAIL_PACK_MAX = ${packMaxOf()}, TAIL_CACHE_MAX = ${cacheMaxOf()}, TAIL_TEXT_LIMIT = ${limitOf()};
+    `const tailCache = new Map(), tailArmedAt = {}, tailReadyAt = {}, tailFailed = {}, tailSettled = {}, tailCover = new Set(), sessionSummaries = [], TAIL_PACK_MAX = ${packMaxOf()}, TAIL_CACHE_MAX = ${cacheMaxOf()}, TAIL_TEXT_LIMIT = ${limitOf()};
      function noteSessionMessageAt(id, time) {}
      function saveTailBase() {}
      ${body}
      applyBootTails(tails);
-     return { tailCache, tailArmedAt, tailFailed };`
+     return { tailCache, tailArmedAt, tailFailed, tailCover, tailSettled };`
   )
   const mockEvents = [
     { seq: 1, type: 'user/message', data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Hello' }] } } },

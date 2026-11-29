@@ -126,7 +126,7 @@ test('full and delta land on the same key with the same shape', () => {
   delta.absorbTail('s1', { updatedAt: AT, seq: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
   const a = full.tailCache.get('s1')
   const b = delta.tailCache.get('s1')
-  assert.deepEqual(Object.keys(a).sort(), ['filled', 'pack', 'text', 'time'])
+  assert.deepEqual(Object.keys(a).sort(), ['filled', 'lmAt', 'pack', 'text', 'time'])
   assert.deepEqual(Object.keys(b).sort(), Object.keys(a).sort())
   assert.equal(a.filled, true)
   assert.equal(b.filled, true)
@@ -194,13 +194,13 @@ test('requestVisibleTails passes have on the wire and never writes the fourth ce
   assert.ok(!REQUEST_SRC.includes('value.messages'), 'page does not consume the bridge messages cell')
   const calls = []
   const build = new Function(
-    'activeSession', 'tailRound', 'sessionSummaries', 'tailPending', 'tailArmedAt', 'tailFailed',
+    'activeSession', 'tailRound', 'sessionSummaries', 'tailPending', 'tailArmedAt', 'tailFailed', 'tailCache', 'tailSettled',
     'TAIL_RETRY_MAX', 'TAIL_ROUNDS_MAX', 'TAIL_BATCH_MAX', 'TAIL_REQUEUE_MAX',
     'rpc', 'tailHave', 'absorbTail',
     ROWSTAMP_SRC + '\n' + REQUEST_SRC + '\nreturn requestVisibleTails'
   )
   const fn = build(
-    '', Promise.resolve(), [{ sessionId: 's1', updatedAt: 5, projections: { asOfSeq: 5 } }], new Set(), {}, {},
+    '', Promise.resolve(), [{ sessionId: 's1', updatedAt: 5, projections: { asOfSeq: 5 } }], new Set(), {}, {}, new Map(), {},
     3, 8, 10, 2,
     (method, payload) => {
       calls.push({ method, payload })

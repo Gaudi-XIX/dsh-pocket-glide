@@ -212,10 +212,12 @@ test('AC-P6 the verdict never reads state.sess and never sums sess with team', (
 
 // 判据 1（2026-11-21 fix-pocket-slow-sync-and-connection-notice）：过渡卡在场上时，
 // 首帧裁决不落任何失败面——卡自己管等待，裁决条不再插嘴，也不出现「连不上」措辞。
+// 本次同步闸修复后：正向就绪（syncReady===true + 六格真数）才记 cardMs，否则卡留在场上
+// 记 card=pending，仍不落失败面。
 test('AC-P7 the verdict stays silent while the boot card holds the page', async () => {
   const payload = {
     ws: { items: [] }, sess: { items: [] },
-    stageSummary: { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1, messages: 1 }
+    stageSummary: { ready: true, syncReady: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1, messages: 1 }
   }
   const html = renderMobilePage({
     locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'embedded',
@@ -225,19 +227,21 @@ test('AC-P7 the verdict stays silent while the boot card holds the page', async 
   run.limitTimer.fn()
   assert.equal(run.box.hidden, true, 'no verdict lands while the card is up')
   assert.match(run.beacons[0].body, /verdict=card/)
+  assert.match(run.beacons[0].body, /card=5\b/, '正向就绪记 card 时刻')
 })
 
-// 判据 1（统一形状，无豁免格）：首帧门恒六格 typeof number，messages=null 也必须拒绝露卡。
+// 判据 1（统一形状，无豁免格）：首帧门恒六格 typeof number 且 syncReady===true。
+// 负向守卫：messages=null 或 syncReady 非 true 时不落失败面，卡留在场上记 card=pending。
 // 变异守卫：把 lib/pages.js:787 的 `ok=ok&&typeof sm.messages==='number'` 换成恒真，
-// 下面 messages=null 那一半会变成 verdict=card，本用例即红。
-test('AC-P8 six keys show the card; a null-messages summary hides it (no shell exemption)', async () => {
+// 或把 `sm.syncReady===true` 换成恒真，下面两种 pending 半边会变成 card=<数字>，本用例即红。
+test('AC-P8 six ready keys show the card; pending summaries keep it waiting without a failure face', async () => {
   const html = renderMobilePage({
     locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'embedded',
     assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
   })
-  const sixKeys = { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1 }
+  const sixKeys = { ready: true, syncReady: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1 }
 
-  // 六格齐全 ⇒ 过渡卡在场上，裁决不落失败面。
+  // 六格齐全且 syncReady=true ⇒ 过渡卡在场上，裁决记 card 时刻。
   const good = runVerdict(html, {
     shape: 'embedded', rows: 0, card: true,
     payload: { ws: { items: [] }, sess: { items: [] }, stageSummary: { ...sixKeys, messages: 1 } }
@@ -246,15 +250,22 @@ test('AC-P8 six keys show the card; a null-messages summary hides it (no shell e
   assert.equal(good.box.hidden, true, '六格齐全 ⇒ 过渡卡在场，裁决不落失败面')
   assert.match(good.beacons[0].body, /mode=embedded/)
   assert.match(good.beacons[0].body, /verdict=card/)
+  assert.match(good.beacons[0].body, /card=5\b/)
 
-  // messages=null（第四格数不出来）⇒ 首帧门拒绝整份摘要，卡藏起，裁决落 failed。
-  const blank = runVerdict(html, {
-    shape: 'embedded', rows: 0, card: true,
-    payload: { ws: { items: [] }, sess: { items: [] }, stageSummary: { ...sixKeys, messages: null } }
-  })
-  blank.limitTimer.fn()
-  assert.equal(blank.box.hidden, false, 'messages=null ⇒ 不留卡，失败面出现')
-  assert.match(blank.beacons[0].body, /mode=embedded/)
-  assert.match(blank.beacons[0].body, /verdict=failed/)
+  for (const [why, summary] of [
+    ['messages=null（第四格数不出来）', { ...sixKeys, messages: null }],
+    ['syncReady 缺失', { ready: true, workspaces: 1, sessions: 1, bots: 1, botSessions: 1, rooms: 1, messages: 1 }],
+    ['syncReady=false', { ...sixKeys, syncReady: false, messages: 1 }]
+  ]) {
+    const pending = runVerdict(html, {
+      shape: 'embedded', rows: 0, card: true,
+      payload: { ws: { items: [] }, sess: { items: [] }, stageSummary: summary }
+    })
+    pending.limitTimer.fn()
+    assert.equal(pending.box.hidden, true, why + ' ⇒ 卡留在场上，不落失败面')
+    assert.match(pending.beacons[0].body, /mode=embedded/)
+    assert.match(pending.beacons[0].body, /verdict=card/, why + ' ⇒ 裁决仍记作卡在场')
+    assert.match(pending.beacons[0].body, /card=pending\b/, why + ' ⇒ card 读数标 pending')
+  }
 })
 

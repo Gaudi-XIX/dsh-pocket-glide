@@ -159,6 +159,12 @@ test('T6.2 a fresh build ignores stale stored readings', async () => {
 const ROWS = botToPocketRows(true)
 const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
 
+function pageLabels() {
+  const line = SHIPPED.match(/^const L=(\{.*\});/m)
+  assert.ok(line, 'the page label table must render as one JSON line')
+  return JSON.parse(line[1])
+}
+
 function blocks() {
   return [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1])
 }
@@ -241,15 +247,9 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     hidden: false,
     querySelectorAll: (sel) => (sel === '.boot-step' ? slots.map((slot) => slot.row) : [])
   }
-  // 无摘要趟的同步收卡在 firstFrameScript（changeRoot/tests/ 专项）；本 harness 只跑
-  // 主脚本卡段，按同一道显示门收敛「主脚本开跑那一刻」的出生态（同 boot-overlay-counts）。
-  // 统一形状后显示门恒为六格 number，messages 不豁免（与 pages.js:787 同源）；
+  // 首帧不再藏卡（同步闸修复）：门不过由卡段自己留卡写等待文案，主脚本开跑那一刻
+  // 卡是出生可见的；这里不再替产品代码做 gateOpen 藏卡（同 boot-overlay-counts）。
   // bootState 的壳镜像与收卡门尾巴腿均已退役。
-  const summary = bootPayload && bootPayload.stageSummary
-  const sixKeys = ['workspaces', 'sessions', 'messages', 'bots', 'botSessions', 'rooms']
-    .every((k) => typeof summary?.[k] === 'number')
-  const gateOpen = !!summary && summary.ready === true && sixKeys
-  if (!gateOpen) overlay.hidden = true
   const store = new Map()
   const sessionStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -266,7 +266,8 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
   const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
-    'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll', body
+    'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll',
+    'L', 'visibleRowsReady', body
   )
   const api = make(
     $, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub,
@@ -278,7 +279,10 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     },
     Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000,
     // 2026-11-21：轮询链被提到会抛的数据腿之前，卡段现在会调用它；替身只要有这个函数即可。
-    () => {}
+    () => {},
+    // 同步闸：门不过时卡段写 L.syncingMessages；可见行替身默认 true 让既有出卡用例
+    // 保持语义（新谓词由 test/sync-gate-visible-rows.test.js 单独钉）。
+    pageLabels(), () => true
   )
   return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError, bootNote }
 }
@@ -286,14 +290,16 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
 const STEP_MS = 200
 const advance = (h, beats = 4) => { for (let k = 0; k < beats; k += 1) h.tick(STEP_MS) }
 
-test('T6.2b messages=null hides the card: six-key gate, fourth cell never fakes a number', () => {
-  // 与 boot-overlay-counts R2 / first-frame-verdict AC-P8 同口径：统一形状后没有
-  // 「shell 五格露卡」豁免，第四格数字不出来就不露卡，也不留「准备中」占位。
+test('T6.2b messages=null 留卡等待：六格里缺真数就不露卡、第四格不写假 0', () => {
+  // 与 boot-overlay-counts R2 / first-frame-verdict AC-P8 同口径（同步闸修复）：
+  // messages=null 表示还在同步，卡保持出生可见、写等待文案，不收卡也不写假 0/占位。
   const h = harness({
-    bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: null, bots: 2, botSessions: 3, rooms: 1 } }
+    bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 4, sessions: 4, messages: null, bots: 2, botSessions: 3, rooms: 1 } }
   })
   try {
-    assert.equal(h.overlay.hidden, true, '六格里 messages 为 null ⇒ 卡不露')
+    assert.equal(h.overlay.hidden, false, 'messages 为 null ⇒ 卡留场等待，不藏卡')
+    assert.equal(h.ovLadder, null, '不启动第四格数字阶梯')
+    assert.equal(h.bootNote.textContent, pageLabels().syncingMessages, '只写同步等待文案')
     assert.equal(h.ovState[3], -1, '摘要里没有消息数，第 3 槽不成值')
     assert.equal(h.rows[3].cell.textContent, '', '第四格右侧留空，不出「准备中」占位')
     assert.equal(h.rows[3].cell._final, false, '留白是占位，不许定稿')
@@ -304,7 +310,7 @@ test('T6.2b messages=null hides the card: six-key gate, fourth cell never fakes 
 
 test('T6.2b non-shell 文档 messages 为 number 时出卡：第四行按同一口径写下发的数', () => {
   const h = harness({
-    bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 } }
+    bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 } }
   })
   try {
     assert.equal(h.overlay.hidden, false, '六格齐 ⇒ 露卡')
@@ -324,7 +330,7 @@ test('T6.2b non-shell 文档 messages 为 number 时出卡：第四行按同一�
 
 test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
   const h = harness({
-    bootPayload: { stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 0, bots: 2, botSessions: 3, rooms: 1 } }
+    bootPayload: { stageSummary: { ready: true, syncReady: true, workspaces: 4, sessions: 4, messages: 0, bots: 2, botSessions: 3, rooms: 1 } }
   })
   try {
     assert.equal(h.overlay.hidden, false, 'typeof 0 === "number" ⇒ 门放行')
@@ -342,7 +348,7 @@ test('T6.2b __fB 后路取回带完整摘要的 boot ⇒ 出卡（锚露卡同�
   globalThis.__fB = {
     ws: 'w',
     sess: 's',
-    stageSummary: { ready: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 }
+    stageSummary: { ready: true, syncReady: true, workspaces: 4, sessions: 4, messages: 5, bots: 2, botSessions: 3, rooms: 1 }
   }
   try {
     const h = harness({ bootPayload: null, keepFallback: true })
@@ -377,4 +383,42 @@ test('T6.2c 可见行再多也不留白：这一格只数这一次预载的那�
   assert.equal(shipped.length, 10, '尾包就是预载名额那 10 个，不是整份可见行')
   assert.equal(payload.stageSummary.messages, 10, '31 个可见行不给这一格制造留白——没有「被 30 截断」这一档了')
   assert.equal(bridge._landingMessages, 10, '存底同值：壳侧照抄的也是这个数')
+})
+
+// ---------------------------------------------------------------------------
+// T6.2d 桥侧就绪信号：stageSummary.syncReady 与 messages 同一批 tails 算出，
+// 执行级钉死（verify 第 2 轮 Major M-1：此前 syncReady 只有 typeof/键名断言，
+// 变异 M11/M12/M15 全绿）。三条各杀一个变异：
+//   M11（syncReady 恒 true）⇒ error 档红；M12（整行删掉）⇒ 完整档红；
+//   M15（syncReady 恒 false）⇒ 完整档红。
+// ---------------------------------------------------------------------------
+
+test('T6.2d 尾巴有 error ⇒ syncReady false 且 messages null（同一批 tails 同一判据）', async () => {
+  const bridge = makeBridge({ items: rows(2), failFor: 's2' })
+  const payload = await bridge.buildMobileBoot()
+  assert.equal(payload.stageSummary.syncReady, false, '一条尾巴报错就整批不许放行进主页')
+  assert.equal(payload.stageSummary.messages, null, '留白与不放行同源：preloadMessageCount(tails, false)')
+})
+
+test('T6.2d 请求键缺席 ⇒ syncReady false：收不回的那条不许被当成「已就绪」', async () => {
+  const bridge = makeBridge({ items: rows(3) })
+  // 真实形状有两条腿：collect 整趟抛错（lib/bridge.js 的 try/catch 把 tails 留在 {}），
+  // 预览腿也取不到（宿主没回）⇒ 请求过的键一个都没回来。
+  bridge.collectSessionTails = async () => { throw new Error('collect exploded') }
+  bridge.invokeHarness = async () => ({ ok: false })
+  const payload = await bridge.buildMobileBoot()
+  assert.equal(Object.keys(payload.tails ?? {}).length, 0, '一条尾巴都没回来')
+  assert.equal(payload.stageSummary.syncReady, false, '缺席的请求键算没数完，闸必须为假')
+  assert.equal(payload.stageSummary.messages, null, '缺席 ⇒ 不完整 ⇒ 留白，不出半截数')
+})
+
+test('T6.2d 全批带回且无 error ⇒ syncReady true，messages 与同一份 tails 的口径同值', async () => {
+  const bridge = makeBridge({ items: rows(3) })
+  const payload = await bridge.buildMobileBoot()
+  assert.equal(payload.stageSummary.syncReady, true, '预载批完整 ⇒ 放行进主页')
+  assert.equal(
+    payload.stageSummary.messages,
+    preloadMessageCount(payload.tails, true),
+    'messages 仍由同一份 tails 的唯一口径算出'
+  )
 })

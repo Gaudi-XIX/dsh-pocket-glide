@@ -41,7 +41,7 @@ function extractFunction(hay, name) {
 // 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
 const bootBranch = slice(js, 'startListPoll();if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')
-const firstFrameToCatchup = slice(js, 'const painted=poolHit&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id)hideSyncOverlay()}")
+const firstFrameToCatchup = slice(js, 'let painted=poolFresh&&!sessionBlank&&paintInstantSession()', "painted||paintInstantHistory(windowEvents(),streamProjections);if(activeSession===id)hideSyncOverlay()}")
 const paintMessagesBody = slice(js, 'function paintMessages(box,messages,opts={}){', 'syncScrollAnchors()')
 
 // --- R1 / Task 1 -----------------------------------------------------------
@@ -180,7 +180,7 @@ test('R1 AC5 zero-round-trip cached answer is intact', () => {
 
 test('R1 AC6 old path unchanged, no switch introduced', () => {
   assert.equal(has(bootBranch, '}else{await loadListData()}'), true, 'cold start still takes loadListData()')
-  assert.equal(count(js, 'if(bootListPartial&&boot!==handoffBoot)void fillListFromServer();'), 1, 'the original partial-boot gate is intact')
+  assert.equal(count(js, 'if(bootListPartial&&boot!==handoffBoot)void fillListFromServer().then('), 1, 'the partial-boot gate keeps its top-up call, with a post-fill ready recheck appended')
   assert.equal(count(bootBranch, 'sessionStorage.getItem'), 0, 'no new config switch read in the document arm')
   assert.equal(count(bootBranch, 'localStorage.getItem'), 0, 'no new localStorage switch in the document arm')
   assert.equal(has(src, "window.__POCKET_BOOT_STATE__==='shell'"), false, 'the shell boot-state guard is retired entirely')

@@ -34,7 +34,7 @@ const js = mobilePageAssets({ locale: 'zh' }).js
 
 const STASH_KEY = 'dsh-pocket-glide-boot'
 const CACHE_KEY = 'dsh_pocket_boot_cache'
-const GATE = 'if(bootListPartial&&boot!==handoffBoot)void fillListFromServer();'
+const GATE = 'if(bootListPartial&&boot!==handoffBoot)void fillListFromServer().then('
 
 const UNGROUPED_IDS = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']
 const mkRow = (sessionId, workspaceId) => ({ sessionId, workspaceId, updatedAt: 1 })
