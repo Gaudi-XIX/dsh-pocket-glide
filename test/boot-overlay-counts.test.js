@@ -472,9 +472,12 @@ test('M7 没有人为等待上限：列表请求 15 秒还没回，卡既不 hal
 // 判据 1／2（卡 2026-11-18-feature-pocket-reentry-overlay-merge-wait）：
 // 重进那趟的露卡门与收卡门
 //
-// 统一形状后（判据 1／2）：所有文档都由同一段 buildMobileBoot 产出，恒带尾巴包，
-// stageSummary.messages 恒为真数。2026-11-24 起显示门恒为六格 number 门，
-// messages 不豁免：采集不整即 messages=null，卡不露、第四格不出现假 0。
+// 统一形状后（判据 1／2）：所有文档都由同一段 buildMobileBoot 产出，恒带尾巴包。
+// messages 就是那趟预载的读数本身，唯一写点是 buildMobileBoot 末尾的
+// preloadMessageCount(tails, !tailsIncomplete)；采集不整、或这一趟根本没有要预载的
+// 会话时它就是 null，没有第二条分支去覆盖它。
+// 2026-11-24 起显示门恒为六格 number 门，messages 不豁免——卡不露、
+// 第四格不出现假 0。
 // ---------------------------------------------------------------------------
 
 test('R1 引导页那张票只作残留清理：它不再压住落地卡，带票那趟照样露卡', () => {
