@@ -373,3 +373,47 @@ test('⑫ 每个 mkdtempSync 都有回收路径，别让临时目录静默留在
   }
   assert.deepEqual(offenders, [], `这些测试建了临时目录却没有回收路径：${offenders.join(', ')}`)
 })
+
+// ⑬（2026-11-29-test-pocket-ref-relative-base-guard，WP-1）
+//
+// 钉的是哪句语义：仓 AGENTS.md「一、测试面房规」——先红后绿的基线断言只能钉不可变
+// 提交 sha；禁钉 HEAD 相对引用（HEAD 后面紧跟波浪号或尖号的那种，形态见下方谓词）与
+// 分支名，机械判据 `git grep -nE 'HEAD[~^]' -- 'test/*' 'lib/*' 'tools/*'` 须归零。
+// 只扫这三棵树、不扫本文件自身：本测试的钉注释、自检样串、谓词源码本身就合法携带该
+// 形态，不自排除则守卫自红——故按相对路径把 test/repo-hygiene.test.js 摘出。
+// 谓词正反自检内嵌于下（正：HEAD 加波浪号/尖号再带序号应命中；反：裸 HEAD、HEADER、
+// DETACHED_HEAD 不应命中），防谓词被改宽或改窄后静默假绿。
+test('⑬ test/lib/tools 三树禁钉 HEAD 相对引用（只准钉不可变 sha）', () => {
+  const headRef = /HEAD[~^]/
+  // 谓词正反自检：样串用拼接构造，源码里不留 HEAD 与 ~/^ 相邻的字面（否则本仓 AGENTS.md
+  // 那条 git grep 散文判据会命中本文件自身，与 ⑬ 自排除口径打架）；运行时喂的仍是
+  // 'HEAD' 接 '~1'、'HEAD' 接 '^2' 以及裸 'HEAD' / 'HEADER' / 'DETACHED_HEAD' 这几个真样串。
+  const hits = ['HEAD' + '~1', 'HEAD' + '^2']
+  const misses = ['HEAD', 'HEADER', 'DETACHED_HEAD']
+  for (const s of hits) assert(headRef.test(s), `谓词必须命中「${s}」（HEAD 相对引用）`)
+  for (const s of misses) assert(!headRef.test(s), `谓词不得命中「${s}」（同名变体陪跑，证明不是宽匹配一切）`)
+
+  const guardRel = 'test/repo-hygiene.test.js'
+  const walk = (dir, relDir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+      const full = join(dir, ent.name)
+      const rel = `${relDir}/${ent.name}`
+      return ent.isDirectory() ? walk(full, rel) : [{ full, rel }]
+    })
+
+  const scanned = []
+  const offenders = []
+  for (const tree of ['test', 'lib', 'tools']) {
+    for (const { full, rel } of walk(join(root, tree), tree)) {
+      if (rel === guardRel) continue
+      scanned.push(rel)
+      const lines = readFileSync(full, 'utf8').split('\n')
+      for (let i = 0; i < lines.length; i++) {
+        if (headRef.test(lines[i])) offenders.push(`${rel}:${i + 1}: ${lines[i].trim()}`)
+      }
+    }
+  }
+  // 扫描面非空断言：walk 坏掉而返回空集时，本条会静默假绿（本仓三树常驻上百档）。
+  assert(scanned.length >= 10, `扫描面异常：三树合计仅 ${scanned.length} 档，疑似 walk 未走到树上`)
+  assert.deepEqual(offenders, [], `这三处源码钉了会随提交漂移的 HEAD 相对引用：\n${offenders.join('\n')}`)
+})
