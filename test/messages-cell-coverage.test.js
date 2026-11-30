@@ -92,10 +92,11 @@ test('M1 session.tails：请求量超过上限才算不完，超了才留白', a
 test('M1 session.tails：一条尾巴报错仍然整批留白（既有强度不下调）', async () => {
   const items = [
     { sessionId: 's1', updatedAt: Date.now() - MIN, projections: { asOfSeq: 42 } },
-    { sessionId: 's2', updatedAt: Date.now() - 2 * MIN }
+    { sessionId: 's2', origin: 'subagent', updatedAt: Date.now() - 2 * MIN, projections: { asOfSeq: 42 } }
   ]
   const bridge = makeBridge({ items })
   const result = await bridge.forwardRpc('session.tails', { sessions: ['s1', 's2'] })
+  assert.equal(result.value.tails.s2.error, 'subagent', 'the errored tail is a real marker, not a no-cursor artifact')
   assert.equal(result.value.complete, false)
   assert.equal(result.value.messages, null)
 })

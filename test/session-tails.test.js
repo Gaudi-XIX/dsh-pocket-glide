@@ -68,10 +68,14 @@ test('a batch with any errored tail answers messages=null and complete=false', a
   const bridge = makeBridge({
     items: [
       { sessionId: 'good', updatedAt: at, projections: { asOfSeq: 42 } },
-      { sessionId: 'nocursor', updatedAt: 1 }
-    ]
+      { sessionId: 'bad', updatedAt: at, projections: { asOfSeq: 42 } }
+    ],
+    pages: (request) => (request.address.sessionId === 'bad'
+      ? { ok: false, error: 'host down' }
+      : null)
   })
-  const result = await bridge.forwardRpc('session.tails', { sessions: ['good', 'nocursor'] })
+  const result = await bridge.forwardRpc('session.tails', { sessions: ['good', 'bad'] })
+  assert.deepEqual(result.value.tails.bad, { error: 'page-failed' })
   assert.equal(result.ok, true)
   assert.equal(result.value.complete, false, 'one errored tail makes the whole batch incomplete')
   assert.equal(result.value.messages, null, 'R1: a partial set carries no number at all')
@@ -92,14 +96,15 @@ test('a tail answer carries the row stamp and compacted records', async () => {
   assert.deepEqual(bridge._pageCalls[0].turnWindow, { minMessages: 1, minTurns: 1 }, 'the aligned-turn shape is tried first')
 })
 
-test('an unknown session and a cursorless row are markers, not failures', async () => {
+test('an unknown session is a marker; a cursorless row still fetches a tail', async () => {
   const bridge = makeBridge({ items: [{ sessionId: 'nocursor', updatedAt: 1 }] })
   const result = await bridge.forwardRpc('session.tails', { sessions: ['ghost', 'nocursor'] })
   assert.equal(result.ok, true)
   assert.deepEqual(result.value.tails.ghost, { error: 'unknown' })
-  assert.deepEqual(result.value.tails.nocursor, { error: 'no-cursor' })
-  assert.equal(bridge._pageCalls.length, 0, 'neither row reached the Host')
-  assert.deepEqual(bridge._listCalls, [false, true], 'a hopeless row gets exactly one forced refetch, no more')
+  assert.equal(result.value.tails.nocursor.updatedAt, 1, 'the cursorless row ships a real tail')
+  assert.equal(result.value.tails.nocursor.events.length, 1)
+  assert.equal(bridge._pageCalls[0].throughSeq, undefined, 'no cursor means the page request goes out without throughSeq')
+  assert.deepEqual(bridge._listCalls, [false, true], 'the cursorless row gets exactly one forced refetch, no more')
 })
 
 // 2026-10-18 (m00002): the page-side stamp only re-arms on a SUCCESS, so a row the
