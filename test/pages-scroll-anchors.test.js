@@ -285,7 +285,7 @@ test('paintMessages sticks only while followStream holds, and a forced stick re-
   const box = fakeBox({ scrollHeight: 5000, scrollTop: 4200, clientHeight: 800 }) // 0px from bottom after paint… start mid-way
   const make = new Function('box', `
     let activeSession='s1'
-    let streamEvents=[],olderEvents=[],olderHasMore=false
+    let streamEvents=[],olderEvents=[],olderHasMore=false,earlierCursor=null,earlierDone=false,streamTrimmed=false
     let olderBusy=false,olderRunBusy=false,olderExhausted=false,sessionBlank=false
     let agentRunning=false,pendingQuestion=null
     let followStream=true
@@ -362,7 +362,7 @@ test('paintMessages tags the history tail through the real markHistoryTail', () 
   const box = fakeBox()
   const make = new Function('box', `
     let activeSession='s1'
-    let streamEvents=[],olderEvents=[],olderHasMore=false
+    let streamEvents=[],olderEvents=[],olderHasMore=false,earlierCursor=null,earlierDone=false,streamTrimmed=false
     let olderBusy=false,olderRunBusy=false,olderExhausted=false,sessionBlank=false
     let agentRunning=false,pendingQuestion=null
     const turnOpenState=new Map()
@@ -421,7 +421,7 @@ const stampSandbox = (storage = {}) => {
   })
   const make = new Function('box', 'localStorage', 'fetchImpl', 'document', 'window', `
     let activeSession='s1'
-    let streamEvents=[],olderEvents=[],olderHasMore=false
+    let streamEvents=[],olderEvents=[],olderHasMore=false,earlierCursor=null,earlierDone=false,streamTrimmed=false
     let olderBusy=false,olderRunBusy=false,olderExhausted=false,sessionBlank=false
     let agentRunning=false,pendingQuestion=null
     let followStream=true
@@ -745,7 +745,7 @@ test('the page wires the machine where the tests cannot reach: scroll, open, lea
   assert.match(js, /if\(anchorTopOf\(box,row\)<box\.scrollTop-JUMP_EDGE_PX\)return row/, 'and stops at the first one above the fold')
   assert.match(js, /function topEdgePull\(box\)\{probeMark\('sc'\);if\(box\.scrollTop>0\)\{topEdgeArmed=false;return\}if\(topEdgeArmed\)return;if\(followStream\)return;/, 'the top-edge load is edge-triggered, one page per arrival（开头是滚动时序埋点的打点；边缘触发与一次到达只取一页两条语义不变）')
   assert.match(js, /if\(box\.scrollHeight<=box\.clientHeight\+8\)return;if\(Date\.now\(\)<followReArmAllowedAt\)return;topEdgeArmed=true;/, '2026-10-14 工序1：无可滚范围与 programmaticScroll 静默窗内的钳位 scroll 不算读者甩到顶——被挡下时不消耗 latch（滑到底突然跳顶+显示「正在加载更早消息」的根）')
-  assert.match(js, /if\(!activeSession\|\|!olderHasMore\|\|olderBusy\|\|olderRunBusy\)return;void loadOlder\(\)/, 'and it obeys every lock the deliberate pull obeys')
+  assert.match(js, /if\(!activeSession\|\|olderBusy\|\|olderRunBusy\|\|earlierBusy\)return;void requestMore\(\)/, 'and it obeys every lock the deliberate pull obeys')
   assert.match(js, /if\(typeof settleTailStick==='function'\)settleTailStick\(box,4\)/, '2026-10-14 工序1：贴底写入后按 120ms 重钉到底——content-visibility 估算行被真渲染时 scrollHeight 继续长，浏览器不会把人带到底（进入会话/发送后没滚到底的根）')
   // 2026-10-15 m02164③ 三轮：贴底链每 120ms 给 250ms 静默窗续期，滚动监听的
   // followStream 因此永不重判 ⇒ 读者上滑被吞、下一帧又被钉回底（橡皮筋）。

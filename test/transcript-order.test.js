@@ -46,7 +46,7 @@ function buildSandbox() {
      const processBlocks=()=>[];
      const L={};
      ${body}
-     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedTurn=null,turnRetry=null;
      return {
        mergeEntries, visibleMessages, messagesWithOptimistic, windowEvents,
        setStream(value){streamEvents=value},
@@ -179,11 +179,11 @@ test('the transcript offers a tap target for older messages', () => {
   // (change 2026-10-02-fix-pocket-audit-remediation, tasks WP-A1 A-7②) — the older
   // row still leads and the messages still follow it.
   // 2026-10-21 earlier-parts: the merged earlier conversation feed (bot.earlier)
-  // prepends before the older row — an additive axis that leaves the older-pull
-  // join untouched.
+  // sits between the older row and the messages — an additive axis that leaves
+  // the older-pull join untouched.
   // R14-4：空消息分支从 `transcriptWaitHtml(box)`（会写骨架/等待文案）改成空串
   // 「零占位」——更严：与「空容器不写任何占位」对齐。
-  assert.ok(html.includes("box.innerHTML=earlierPartsHtml()+olderButtonHtml()+(messages.length?messages.map(renderMessage).join(''):'')+status"))
+  assert.ok(html.includes("box.innerHTML=olderButtonHtml()+earlierPartsHtml()+(messages.length?messages.map(renderMessage).join(''):'')+status"))
   assert.ok(html.includes('function renderOlderButton()'), 'the row must be re-synced without a full repaint')
 })
 
@@ -197,10 +197,10 @@ test('short transcripts keep pulling older pages until the viewport is filled', 
   assert.ok(!js.includes('if(box.scrollHeight>box.clientHeight+8)return'), 'the scrollHeight sufficiency test is gone (R14-1.1)')
   assert.ok(js.includes('if(historyFillsScreen())return'), 'fill stops once the viewport is actually full')
   assert.ok(js.includes('if(historyFillsScreen())break'), 'and the loop breaks on the same test')
-  assert.ok(js.includes('if(!olderHasMore&&transcriptHasContent())return'), 'stop only when nothing is missing')
+  assert.ok(js.includes('if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'), 'stop only when nothing is missing')
   assert.ok(!js.includes('if(!olderHasMore||box.scrollHeight>box.clientHeight+8)return'), 'the combined early return is gone')
   assert.ok(js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())'), 'an empty buffer keeps filling')
-  assert.ok(js.includes('pages<8'), 'the fill loop must be bounded')
+  assert.ok(js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())&&Date.now()<deadline)'), 'the fill loop stops at the time budget')
   assert.ok(js.includes('const deadline=Date.now()+6000'), 'the fill loop needs a time budget')
   assert.ok(js.includes('void ensureTranscriptFilled()'), 'a finished page triggers the next fill')
   assert.ok(
@@ -254,7 +254,7 @@ test('a tap keeps pulling older pages until an earlier user message appears', ()
   assert.ok(js.includes('const before=olderUserCount()'))
   assert.ok(js.includes('if(olderUserCount()>before)break'), 'stop as soon as an earlier user message lands')
   assert.ok(js.includes('deadline=Date.now()+12000'), 'the multi-page pull needs a time budget')
-  assert.ok(js.includes('pages<20'), 'the multi-page pull must be bounded')
+  assert.ok(js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())&&Date.now()<deadline)'), 'the multi-page pull stops at the time budget')
   assert.ok(js.includes('function oldestEventSeq()'), 'the anchor must not assume windowEvents()[0] is oldest')
   assert.ok(js.includes('box.scrollTop=prevTop+(box.scrollHeight-prevHeight)'), 'paging in must keep the reading position')
   // The fill loop must call the single-page primitive: nesting loadOlder inside
@@ -265,7 +265,7 @@ test('a tap keeps pulling older pages until an earlier user message appears', ()
 test('reaching the start of the conversation is final for the row', () => {
   const { js } = mobilePageAssets({ locale: 'zh' })
   assert.ok(js.includes('olderExhausted'), 'exhaustion is remembered')
-  assert.ok(js.includes('if(!olderHasMore)olderExhausted=true'), 'an empty page marks the start')
+  assert.ok(js.includes('if(!olderHasMore){olderExhausted=true'), 'an empty page marks the start')
   assert.ok(
     js.includes('olderHasMore=olderExhausted?false:olderHasMore||value.hasMore===true'),
     'a poll may arm the row, but never re-arm it after the start was reached',
@@ -296,20 +296,20 @@ test('AC-PERF the exhausted latch is dropped on exit and never blocks an empty b
   // The latch only ever closes the row for a session that has real content; an
   // empty buffer keeps all three gates open, which is the bootstrap A-7③④ relies on.
   const gates = [
-    ['the fill loop', 'if(!olderHasMore&&transcriptHasContent())return'],
-    ['the page fetch', 'if(olderBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
+    ['the fill loop', 'if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'],
+    ['the page fetch', 'if(olderBusy||!activeSession||streamTrimmed||(!olderHasMore&&transcriptHasContent()))return false'],
     ['the multi-page pull', 'if(olderRunBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
   ]
   for (const [why, gate] of gates) assert.ok(js.includes(gate), `${why} exempts an empty transcript: ${gate}`)
   assert.ok(
-    js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())&&pages<8'),
+    js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())&&Date.now()<deadline)'),
     'and the fill loop keeps paging while nothing is painted',
   )
 
   // Once the start is reached the latch can only be armed by a later fetch, never
   // by a poll that reports more.
   assert.ok(
-    js.includes('if(!olderHasMore)olderExhausted=true'),
+    js.includes('if(!olderHasMore){olderExhausted=true'),
     'only a real empty page sets it',
   )
   assert.equal(js.split('olderExhausted=true').length - 1, 1, 'nothing else sets it')
@@ -506,7 +506,7 @@ function buildRunningSandbox() {
   assert(bound > 0, 'the page declares its fallback bound')
   const idle = Number((js.match(/TURN_RUNNING_IDLE_MAX_MS=(\d+)/) || [])[1])
   assert(idle > 0, 'the page declares the idle bound the run state retires on')
-  const names = ['eventSeq', 'eventTimeOf', 'noteHostClock', 'hostNowAt', 'runningElapsedMs', 'hostSpanSince', 'clearAwaitingTurn', 'armAwaitingTurn', 'expireAwaitingTurn', 'noteTurnBoundary', 'updateRunning', 'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning']
+  const names = ['eventSeq', 'eventTimeOf', 'noteHostClock', 'hostNowAt', 'hostSpanSince', 'clearAwaitingTurn', 'armAwaitingTurn', 'expireAwaitingTurn', 'noteTurnBoundary', 'updateRunning', 'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning']
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(`
     const AWAITING_TURN_MAX_MS=${bound}
@@ -515,7 +515,7 @@ function buildRunningSandbox() {
     let hostRows=[],rpcRejects=false
     // The turn clock the run-state functions now write to: the elapsed stamps and
     // the retry counter live in page globals, so the sandbox hands them a home.
-    let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
+    let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedTurn=null,turnRetry=null
     const turnElapsedByTurn=new Map(),turnRetryMax=new Map()
     const stopTurnStatusTimer=()=>{}
     const calls=[]
@@ -536,7 +536,7 @@ function buildRunningSandbox() {
       setHostError(value){rpcRejects=value},
       idle,
       state:()=>({awaitingTurnSeq,awaitingTurnTimer,agentRunning,lastHistoryKey,turnRunningSeq,turnRunningOpen,turnRunningSeenSeq,turnRunningTimer,turnRunningConfirming,pendingQuestion}),
-      clock:()=>({turnElapsedShown,turnElapsedHostStart,turnElapsedTurn,turnRetry}),
+      clock:()=>({turnElapsedTurn,turnRetry}),
       calls,
     }
   `)()
@@ -679,14 +679,13 @@ test('M6c a steer that joins an open turn keeps the run and the elapsed clock', 
   const sandbox = buildRunningSandbox()
   sandbox.update([{ event: { seq: 10, time: 1, type: 'turn/start', data: { turn: 6 } } }])
   assert.equal(sandbox.state().turnRunningOpen, true, 'the turn is open')
+  assert.equal(sandbox.clock().turnElapsedTurn, '6', 'the turn key is anchored on the turn/start stamp')
   sandbox.arm(11)
-  const before = sandbox.clock().turnElapsedHostStart
-  assert.equal(before, 1, 'the clock is anchored on the host turn/start stamp (2026-10-22: the desktop clock is transported, not computed here)')
   sandbox.expire()
   assert.equal(sandbox.state().awaitingTurnSeq, null, 'the steer wait is still retired')
   assert.equal(sandbox.state().turnRunningOpen, true, 'the turn it joined is untouched')
   assert.equal(sandbox.state().agentRunning, true, 'so the status row stays on screen')
-  assert.equal(sandbox.clock().turnElapsedHostStart, before, 'and the elapsed anchor is never restarted by a steer')
+  assert.equal(sandbox.clock().turnElapsedTurn, '6', 'and the turn key is never restarted by a steer')
 })
 
 test('WD1b the host still running keeps the turn open — the stop button survives a quiet minute', async () => {
@@ -927,7 +926,7 @@ function buildPullSandbox(opts) {
   const keySource = extractFunction(js, 'olderKey')
   const olderSource = extractFunction(js, 'paintOlder')
   return new Function('opts', `
-    let olderRunBusy=false,olderHasMore=${String(opts.olderHasMore ?? false)},activeSession='s1',subagentView=null
+    let olderRunBusy=false,olderHasMore=${String(opts.olderHasMore ?? false)},activeSession='s1',subagentView=null,streamTrimmed=false
     let streamEvents=[],olderEvents=[]
     const calls=[]
     function transcriptHasContent(){return Boolean(streamEvents.length||olderEvents.length)}
@@ -964,7 +963,7 @@ function buildPageFetchSandbox(opts) {
   const pageSource = extractFunction(js, 'olderPage')
   const source = 'async ' + extractFunction(js, 'fetchOlderPage')
   return new Function('opts', `
-    let olderBusy=false,olderHasMore=${String(opts.olderHasMore ?? false)},olderExhausted=false,activeSession='s1',subagentView=null
+    let olderBusy=false,olderHasMore=${String(opts.olderHasMore ?? false)},olderExhausted=false,activeSession='s1',subagentView=null,streamTrimmed=false
     let streamEvents=[],olderEvents=[]
     const calls=[],rpcCalls=[]
     const box={scrollHeight:120,clientHeight:80,scrollTop:0,insertAdjacentHTML(){},querySelector(){return null}}
@@ -997,7 +996,7 @@ function buildRowSandbox(state) {
   const body = ['olderButtonHtml', 'transcriptHasContent'].map((name) => extractFunction(js, name)).join('\n')
   return new Function('L', `
     const esc=v=>String(v==null?'':v)
-    let activeSession='s1',olderHasMore=${String(state.olderHasMore ?? false)},olderBusy=false,olderRunBusy=false,olderExhausted=${String(state.olderExhausted ?? false)}
+    let activeSession='s1',olderHasMore=${String(state.olderHasMore ?? false)},olderBusy=false,olderRunBusy=false,olderExhausted=${String(state.olderExhausted ?? false)},earlierCursor=null,earlierDone=false,streamTrimmed=false
     let streamEvents=${JSON.stringify(state.streamEvents ?? [])},olderEvents=${JSON.stringify(state.olderEvents ?? [])}
     ${body}
     return olderButtonHtml
@@ -1070,13 +1069,13 @@ test('J-1 a refused page over an empty transcript says there is nothing more, no
 test('J-1 every layer of the pull agrees on the same emptiness test', () => {
   const js = mobilePageAssets({ locale: 'zh' }).js
   const gates = [
-    ['the row hides only over real content', 'if(!olderHasMore&&!olderEvents.length&&transcriptHasContent())return'],
-    ['the fill loop obeys it', 'if(!olderHasMore&&transcriptHasContent())return'],
-    ['the page fetch obeys it', 'if(olderBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
+    ['the row hides only over real content', 'if(!olderHasMore&&!olderEvents.length&&transcriptHasContent()&&!earlierMore&&!streamTrimmed)return\'\''],
+    ['the fill loop obeys it', 'if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'],
+    ['the page fetch obeys it', 'if(olderBusy||!activeSession||streamTrimmed||(!olderHasMore&&transcriptHasContent()))return false'],
     ['the multi-page pull obeys it', 'if(olderRunBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
   ]
   for (const [why, gate] of gates) assert.ok(js.includes(gate), `${why}: ${gate}`)
-  assert.equal(js.split('if(!olderHasMore&&!olderEvents.length&&transcriptHasContent())return').length - 1, 2, 'the row and the drag gesture share one condition')
+  assert.equal(js.split('if(!olderHasMore&&!olderEvents.length&&transcriptHasContent())return').length - 1, 1, 'the drag gesture keeps the emptiness prefix')
   assert.ok(!js.includes('while(activeSession&&olderHasMore&&pages<8'), 'the pull loop no longer demands olderHasMore alone')
   assert.ok(!js.includes('if(olderBusy||!activeSession||!olderHasMore)return false'), 'the silent veto is gone from the page fetch')
   assert.ok(!js.includes('if(olderRunBusy||!activeSession||!olderHasMore)return false'), 'and from the multi-page pull')

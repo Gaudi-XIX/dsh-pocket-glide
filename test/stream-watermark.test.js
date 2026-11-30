@@ -171,6 +171,7 @@ test('AC-A6 the head pull really goes out with no beforeSeq', async () => {
   const make = new Function('box', `
     let olderBusy=false,olderRunBusy=false,olderHasMore=true,olderExhausted=false
     let activeSession='s1',olderEvents=[],streamEvents=[],subagentView=null
+    let streamTrimmed=false,earlierCursor=null,earlierDone=false
     const calls=[]
     const $=()=>box
     function oldestEventSeq(){return -1}
@@ -272,6 +273,7 @@ function buildPaintSandbox(state = {}) {
   const make = new Function('box', `
     let activeSession=${JSON.stringify(state.activeSession ?? null)}
     let streamEvents=[],olderEvents=[],olderHasMore=${JSON.stringify(state.olderHasMore ?? false)}
+    let streamTrimmed=false,earlierCursor=null,earlierDone=false
     let olderBusy=false,olderRunBusy=false,olderExhausted=${JSON.stringify(state.olderExhausted ?? false)},sessionBlank=${JSON.stringify(state.sessionBlank ?? true)}
     let agentRunning=false,pendingQuestion=null
     let transcriptAnchor=null,skipAnchorOnce=false
@@ -325,8 +327,9 @@ function buildInstantPaintSandbox() {
     .map((name) => extractFunction(js, name))
     .join('\n')
   const make = new Function(`
+    const STREAM_EVENTS_CAP=2000
     let activeSession=null,entryHold=false,olderHasMore=false,olderExhausted=false,streamProjections=null
-    let streamEvents=[],olderEvents=[]
+    let streamEvents=[],olderEvents=[],streamTrimmed=false,earlierCursor=null,earlierDone=false
     const tailCache=new Map()
     const painted=[]
     function paintInstantHistory(events){painted.push(events.map(eventSeq))}

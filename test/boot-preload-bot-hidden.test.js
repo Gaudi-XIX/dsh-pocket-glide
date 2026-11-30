@@ -161,6 +161,7 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
   const drawable = countVisibleMessageUnits({ [id]: { events } })
   assert.equal(drawable, 2, 'fixture 形状的可画行数由真实 visibleMessages 算出')
   const harness = new Function('events', 'id', 'drawable', 'now', `
+    const STREAM_EVENTS_CAP = 2000
     const TAIL_TEXT_LIMIT = 240
     const TAIL_PACK_MAX = 12
     const TAIL_CACHE_MAX = 64
@@ -180,6 +181,9 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
     let olderEvents = []
     let olderExhausted = false
     let olderHasMore = false
+    let streamTrimmed = false
+    let earlierCursor = null
+    let earlierDone = false
     let streamProjections = {}
     let painted = null
     function contentBlocks(content) {

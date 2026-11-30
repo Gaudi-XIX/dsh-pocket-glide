@@ -216,7 +216,7 @@ function pageRender() {
   const names = [
     'esc', 'renderBlock', 'renderMessage', 'renderMessageTail', 'visibleMessages',
     'contentBlocks', 'turnKeyOf', 'eventSeq', 'stepKey', 'orderUserBubblesByTime',
-    'formatMessageClock', 'formatElapsed', 'pad2',
+    'formatMessageClock', 'pad2',
   ]
   const shim = [
     'const L = {}',

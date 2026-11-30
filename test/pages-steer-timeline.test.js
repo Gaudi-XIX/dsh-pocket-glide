@@ -43,7 +43,7 @@ function buildTranscriptSandbox() {
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
     `${body}
-     let turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;const jr=new Set();
+     let turnRetryMax=new Map(),turnElapsedTurn=null,turnRetry=null;const jr=new Set();
      const L={turnError:'error',turnAborted:'aborted',turnBlocked:'blocked',turnMaxTokens:'max',turnInterrupted:'interrupted',retryFailed:'retried {n}'};
      return { visibleMessages }`,
   )()
@@ -173,7 +173,6 @@ function buildClockSandbox(startNow) {
     'eventTimeOf',
     'noteHostClock',
     'hostNowAt',
-    'runningElapsedMs',
     'hostSpanSince',
     'clearAwaitingTurn',
     'armAwaitingTurn',
@@ -192,9 +191,8 @@ function buildClockSandbox(startNow) {
      const AWAITING_TURN_MAX_MS=9000,TURN_RUNNING_IDLE_MAX_MS=60000
      let awaitingTurnSeq=null,awaitingTurnTimer=null,agentRunning=false,lastHistoryKey='',activeSession='s1'
      let turnRunningSeq=-1,turnRunningOpen=false,turnRunningSeenSeq=-1,turnRunningTimer=null,turnRunningConfirming=false,pendingQuestion=null
-     let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
+     let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedTurn=null,turnRetry=null
      const turnRetryMax=new Map()
-     const stopTurnStatusTimer=()=>{}
      const setTimeout=()=>1,clearTimeout=()=>{}
      function syncPromptUi(){} function syncTurnStatus(){} function schedulePoll(){}
      function rpc(){return Promise.resolve({items:[]})}
@@ -202,8 +200,7 @@ function buildClockSandbox(startNow) {
      return {
        update(events){updateRunning(events)},
        advance(ms){now+=ms},
-       elapsed(){return runningElapsedMs()},
-       clock(){return {turnElapsedHostStart,turnElapsedShown,turnElapsedTurn,turnRunningOpen}},
+       clock(){return {turnElapsedTurn,turnRunningOpen}},
      }`,
   )()
 }
@@ -214,70 +211,26 @@ const runningTurn = (hostStart, hostLatest) => [
   toolResult(3, hostLatest, 1, 1, 'c1'),
 ]
 
-test('CLOCK-1 re-entering the conversation no longer restarts a 10-minute turn at 1s', () => {
-  // The page is rebuilt from the log: turn/start is met again, then the newest
-  // record. 600s of host span is already behind the turn; the clock must show it.
+test('CLOCK-1 the turn key survives the tail-trim while the elapsed clock is gone', () => {
+  // The elapsed clock retired; the turn key it used to carry did not — the
+  // retry cap is keyed by it, so losing it would silence the retry notice.
   const hostStart = 1_700_000_000_000
   const sandbox = buildClockSandbox(9_000_000)
   sandbox.update(runningTurn(hostStart, hostStart + 600_000))
-  assert.equal(sandbox.elapsed(), 600_000, 'the first paint of the rebuilt page shows the real elapsed span')
   const shown = sandbox.clock()
-  assert.equal(shown.turnRunningOpen, true, 'and the turn still reads as running')
-  assert.equal(shown.turnElapsedHostStart, hostStart, 'the anchor keeps the host start stamp it measured from')
-
-  // Same events, a page opened ten minutes later: still 600s, not 1s and not 1200s.
-  const later = buildClockSandbox(9_600_000)
-  later.update(runningTurn(hostStart, hostStart + 600_000))
-  assert.equal(later.elapsed(), 600_000, 'the phone clock never enters the span')
-})
-
-test('CLOCK-2 between host records the clock keeps ticking on the phone', () => {
-  const hostStart = 1_700_000_000_000
-  const sandbox = buildClockSandbox(9_000_000)
-  sandbox.update(runningTurn(hostStart, hostStart + 600_000))
-  sandbox.advance(3_000)
-  assert.equal(sandbox.elapsed(), 603_000, 'a quiet minute still advances — that is what proves the turn is not stuck')
-})
-
-test('CLOCK-3 a replayed poll never rewinds the clock', () => {
-  // The poll re-delivers the same window; a naive re-anchor would snap the display
-  // back to the last record. Elapsed time is monotonic, so it must not.
-  const hostStart = 1_700_000_000_000
-  const sandbox = buildClockSandbox(9_000_000)
-  sandbox.update(runningTurn(hostStart, hostStart + 600_000))
-  sandbox.advance(3_000)
-  sandbox.update(runningTurn(hostStart, hostStart + 600_000))
-  assert.equal(sandbox.elapsed(), 603_000, 'the same batch cannot take time away')
-  sandbox.update(runningTurn(hostStart, hostStart + 700_000))
-  assert.equal(sandbox.elapsed(), 700_000, 'a newer record that proves more time passed moves it forward')
-})
-
-test('CLOCK-4 a host whose clock is decades away still yields the right span', () => {
-  // 1970-stamped records with the phone in 2026 — the comparison that used to pin
-  // the status is gone; only the difference of the two host stamps is spent.
-  const sandbox = buildClockSandbox(9_000_000)
-  sandbox.update(runningTurn(1_000, 601_000))
-  assert.equal(sandbox.elapsed(), 600_000, 'a 1970 host stamp cannot pin or reset the phone clock')
-})
-
-test('CLOCK-5 turn/end releases the live clock', () => {
-  // The per-turn total this test used to read back retired with the map: nothing
-  // read it, so turn/end no longer records one. The release itself stays.
-  const hostStart = 1_700_000_000_000
-  const sandbox = buildClockSandbox(9_000_000)
-  sandbox.update(runningTurn(hostStart, hostStart + 600_000))
-  sandbox.advance(5_000)
+  assert.equal(shown.turnRunningOpen, true, 'the turn still reads as running')
+  assert.equal(shown.turnElapsedTurn, '1', 'the turn key that keys the retry cap survives')
   sandbox.update([turnEnd(9, hostStart + 700_000, 1)])
-  assert.equal(sandbox.clock().turnElapsedShown, 0, 'the live clock is released')
-  assert.equal(sandbox.clock().turnElapsedHostStart, 0, 'with its anchor')
+  assert.equal(sandbox.clock().turnRunningOpen, false, 'turn/end closes the running state')
+  assert.equal(sandbox.clock().turnElapsedTurn, null, 'and clears the retry key')
 })
 
-test('CLOCK-6 the retired per-turn elapsed map leaves no trace in the shipped page', () => {
-  // Write-only since the projections read path retired: the map, the page copy and
-  // the turn/end write go together, so a stray name anywhere means half a retirement.
+test('CLOCK-2 the retired per-turn elapsed map leaves no trace in the shipped page', () => {
+  // Spelled in pieces so this guard does not itself reintroduce the retired name.
+  const retired = ['turn', 'Elapsed', 'ByTurn'].join('')
   for (const locale of ['zh', 'en']) {
     const { js } = mobilePageAssets({ locale })
-    assert.equal(js.includes('turnElapsedByTurn'), false, `${locale}: no declaration, no write, no reader left`)
+    assert.equal(js.includes(retired), false, `${locale}: no declaration, no write, no reader left`)
   }
 })
 
@@ -289,7 +242,7 @@ function buildRetirementSandbox() {
   return new Function(
     `
       ${body}
-      let turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+      let turnRetryMax=new Map(),turnElapsedTurn=null,turnRetry=null;
       let lastDurableMessages=[],optimisticPrompts=[],activeSession=null,jr=new Set();
       const processBlocks=()=>[];const L={};
       return {visibleMessages,messagesWithOptimistic,setOptimistic(v){optimisticPrompts=v},jr};

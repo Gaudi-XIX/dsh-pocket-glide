@@ -15,7 +15,7 @@
 //   5. the renderer paints the verbs on a plain div — never a <details>, never
 //      a tool name, never an argument or a result, on any tier (there is no
 //      other tier); thinking renders always and starts closed;
-//   6. the status row carries the elapsed clock and the model-retry notice, and
+//   6. the status row carries the model-retry notice, and
 //      the retry count rides into the turn-error banner.
 // House pattern: behaviour runs the REAL functions spliced out of the rendered
 // asset (block-placeholder.test.js / error-visibility.test.js precedent).
@@ -61,7 +61,7 @@ function renderSandbox(locale) {
   const js = assets[locale].js
   const names = [
     'toolActivityCategory', 'processLineText', 'clusterToolBlocks',
-    'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'formatElapsed', 'pad2',
+    'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'pad2',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
@@ -76,7 +76,7 @@ function renderSandbox(locale) {
      function reasoningSummary(){return ''}
      const turnOpenState=new Map()
      const pendingQuestion=null
-     return { renderBlock, renderProcessLine, processLineText, clusterToolBlocks, toolActivityCategory, formatElapsed }`,
+     return { renderBlock, renderProcessLine, processLineText, clusterToolBlocks, toolActivityCategory }`,
   )(labels(locale), STEP_TABLE(locale), 's1')
 }
 
@@ -439,9 +439,9 @@ test('the process line never animates under reduced motion', () => {
 // elapsed clock, and while the host is retrying the model it says so.
 function statusSandbox(locale) {
   const js = assets[locale].js
-  const names = ['statusLabel', 'statusLineHtml', 'noteLlmRetry', 'formatElapsed', 'pad2', 'syncTurnStatusLabel', 'hostNowAt', 'runningElapsedMs']
+  const names = ['statusLabel', 'statusLineHtml', 'noteLlmRetry', 'pad2', 'syncTurnStatusLabel', 'hostNowAt']
   const body = names.map((name) => extractFunction(js, name)).join('\n')
-  const state = { stopPending: false, hostClockAt: 0, hostClockLocalAt: 0, turnElapsedHostStart: 0, turnElapsedShown: 0, turnElapsedTurn: null, turnRetry: null, turnRetryMax: new Map(), pendingQuestion: null }
+  const state = { stopPending: false, hostClockAt: 0, hostClockLocalAt: 0, turnElapsedTurn: null, turnRetry: null, turnRetryMax: new Map(), pendingQuestion: null }
   const line = { textContent: '', dataset: {}, classList: { toggle() {} } }
   const box = { querySelector: (sel) => (sel === '.turn-status' ? line : null) }
   const sandbox = new Function(
@@ -453,22 +453,17 @@ function statusSandbox(locale) {
      const $=()=>box
      const agentRunning=true
      function syncTurnStatus(){syncTurnStatusLabel()}
-     let stopPending=state.stopPending,hostClockAt=state.hostClockAt,hostClockLocalAt=state.hostClockLocalAt,turnElapsedHostStart=state.turnElapsedHostStart,turnElapsedShown=state.turnElapsedShown,turnElapsedTurn=state.turnElapsedTurn,turnRetry=state.turnRetry,turnRetryMax=state.turnRetryMax,pendingQuestion=state.pendingQuestion
-     return { read:()=>({stopPending,turnElapsedHostStart,turnElapsedTurn,turnRetry}), statusLabel, statusLineHtml, noteLlmRetry, syncTurnStatusLabel, set:(k,v)=>{if(k==='clock'){turnElapsedHostStart=v.start;hostClockAt=v.now;hostClockLocalAt=v.local||Date.now();turnElapsedShown=0}if(k==='stopPending')stopPending=v;if(k==='turnRetry')turnRetry=v}}`,
+     let stopPending=state.stopPending,hostClockAt=state.hostClockAt,hostClockLocalAt=state.hostClockLocalAt,turnElapsedTurn=state.turnElapsedTurn,turnRetry=state.turnRetry,turnRetryMax=state.turnRetryMax,pendingQuestion=state.pendingQuestion
+     return { read:()=>({stopPending,turnElapsedTurn,turnRetry}), statusLabel, statusLineHtml, noteLlmRetry, syncTurnStatusLabel, set:(k,v)=>{if(k==='stopPending')stopPending=v;if(k==='turnRetry')turnRetry=v}}`,
   )(labels(locale), state, box)
   return { sandbox, line }
 }
 
-test('the status row beats with the elapsed clock', () => {
+test('the waiting phrase carries no elapsed tail', () => {
   const { sandbox } = statusSandbox('zh')
   const L = labels('zh')
-  sandbox.set('clock', { start: 0, now: 0 })
-  assert.equal(sandbox.statusLabel(), L.deepDiving, 'with no clock it is the plain waiting phrase')
-  // The desktop clock, handed over on a frame: turn/start at 1_000_000, hostNow 12s later.
-  sandbox.set('clock', { start: 1_000_000, now: 1_012_000 })
-  const text = sandbox.statusLabel()
-  assert.ok(text.startsWith(L.deepDivingFor.split('{')[0]), 'the waiting phrase leads')
-  assert.match(text, /12秒/, 'and the elapsed time rides behind it, in the desktop duration words')
+  assert.equal(sandbox.statusLabel(), L.deepDiving, 'the plain waiting phrase, with no clock behind it')
+  assert.ok(!sandbox.statusLabel().includes('12秒'), 'no duration rides behind the waiting phrase')
 })
 
 test('a model error replaces the waiting phrase while the retry is in flight', () => {

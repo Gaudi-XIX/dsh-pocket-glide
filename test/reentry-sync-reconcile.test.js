@@ -209,7 +209,7 @@ test('R2 AC1 covering innerHTML= count is 0 in the interval; every synonym varia
   assert.equal(readings.flushStreamRender, 0, 'no flushStreamRender in the interval')
   const clears = count(firstFrameToCatchup, "$('messages').innerHTML=''")
   assert.ok(clears <= 1, 'the only clear is the !painted fallback (no first frame), not the catch-up path')
-  assert.equal(has(paintMessagesBody, 'box.innerHTML=earlierPartsHtml()'), true, 'the single covering assignment lives in paintMessages, outside the interval')
+  assert.equal(has(paintMessagesBody, 'box.innerHTML=olderButtonHtml()+earlierPartsHtml()'), true, 'the single covering assignment lives in paintMessages, outside the interval')
   assert.equal(has(extractFunction(js, 'paintOlder'), "insertAdjacentHTML('beforebegin'"), true, 'incremental prepend is the catch-up mechanism')
 })
 

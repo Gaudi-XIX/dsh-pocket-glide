@@ -186,7 +186,7 @@ function buildSandbox() {
      const L={};
      const jr=new Set();
      ${body}
-     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+     let turnRetryMax=new Map(),turnElapsedTurn=null,turnRetry=null;
      return {
        visibleMessages, windowEvents,
        setStream(value){streamEvents=value},
