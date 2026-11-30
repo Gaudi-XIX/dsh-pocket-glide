@@ -102,7 +102,12 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   assert.match(channel, /bots: Object\.values\(state\.bots\)\.map\(/,
     'bots must be an array — a Record would make the phone list no Bots')
   // ...and every row must carry a string sessionId, which is botTeamView's filter.
-  assert.match(channel, /sessionId: rt\.chatOf\(bot\.id\)/,
+  // The sessionId must be resolved through chatOf(bot.id) and carried via partId:
+  // the phone opens the chat by this key, so deriving it from bot.id directly
+  // would point the row at a chat the user cannot open.
+  assert.match(channel, /const partId = rt\.chatOf\(bot\.id\)/,
+    'bots rows must derive partId from chatOf(bot.id)')
+  assert.match(channel, /sessionId: partId/,
     'bots[].sessionId is the key the phone opens the chat by')
   assert.match(store, /const chatOf = botId => sessionIdOf\(botOf\(botId\)\?\.sessionId\) \?\? botId/,
     'chatOf must keep its string fallback — a Bot without its own chat part would vanish from the list; ' +
@@ -128,8 +133,13 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
     'roomWorkView must stay an array per room')
 
   // approvals: the bridge reads exactly id/sessionId/botId/roomId/tool/reason/detail/at/answerable.
-  assert.match(approvals, /id,\s*\n\s*sessionId,\s*\n\s*botId,/, 'approval entries must keep id/sessionId/botId')
-  assert.match(approvals, /detail: rt\.callDetail\?\.\(sessionId, request\.callId\)/, 'approval detail is the text the phone shows')
+  // view() returns ...entry, so the id/sessionId/botId the phone reads arrive via the spread —
+  // dropping it would silently drop those keys from every approval row.
+  assert.match(approvals, /\.\.\.entry \}\) =>/,
+    'view must destructure the full approval entry, keeping id/sessionId/botId')
+  assert.match(approvals, /return \{\s*\.\.\.entry,/,
+    'view must return the entry fields the phone reads')
+  assert.match(approvals, /detail: rt\.callDetail\?\.\(owner\.sessionId, request\.callId\)/, 'approval detail is the text the phone shows')
   assert.match(approvals, /at: Date\.now\(\)/, 'approval at is the age the phone prints')
   assert.match(approvals, /answerable: answer !== undefined/, 'answerable decides whether the phone may answer at all')
 
