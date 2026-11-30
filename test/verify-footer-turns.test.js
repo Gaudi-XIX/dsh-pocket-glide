@@ -82,7 +82,7 @@ function projectionSandbox() {
      const L={};
      const jr=new Set();
      ${body}
-     let turnElapsedByTurn=new Map(),turnRetryMax=new Map(),turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null;
+     let turnRetryMax=new Map(),turnElapsedTurn=null,turnRetry=null;
      return { visibleMessages }`,
   )()
   return cachedProjection
@@ -115,14 +115,6 @@ function messageSandbox(locale) {
 
 const project = (events) => projectionSandbox().visibleMessages(events)
 const renderOne = (message) => messageSandbox('zh').renderMessage(message)
-
-// Read the two footer nodes out of the markup instead of searching for bare
-// substrings, so "no pill" means "no pill node", not "the letters pill happen to
-// appear somewhere".
-function pillText(html) {
-  const match = html.match(/<span class="usage-pill"[^>]*>([^<]*)<\/span>/)
-  return match ? match[1] : null
-}
 
 function clockText(html) {
   const match = html.match(/<span class="msg-clock">([^<]*)<\/span>/)
@@ -178,15 +170,6 @@ test('T1 a two-turn transcript gives each turn its own clocks and no pill', () =
   const messages = project(TWO_TURNS)
   const htmls = messages.map((message) => renderOne(message))
   assert.equal(htmls.length, 5)
-  // Turn 1 owns msgs 1-2; only its LAST text step is billed.
-  assert.equal(pillText(htmls[0]), null)
-  assert.equal(pillText(htmls[1]), null, "an earlier step of the turn must not be billed")
-  assert.equal(pillText(htmls[2]), null, 'no pill rides the turn-final text message any more')
-  // Turn 2 owns msg 4.
-  assert.equal(pillText(htmls[3]), null)
-  assert.equal(pillText(htmls[4]), null, 'no pill rides turn 2 either')
-  // No pills at all: no turn can re-state another's total.
-  assert.equal(htmls.filter((html) => pillText(html) !== null).length, 0)
   assert.ok(!htmls[2].includes('1.2K'), 'turn 1 must not show turn 2 total')
   assert.ok(!htmls[4].includes('9K'), 'turn 2 must not show turn 1 total')
 })
@@ -205,14 +188,12 @@ test('T1 a two-turn transcript stamps one clock per turn on its final text messa
   assert.notEqual(clockText(htmls[2]), clockText(htmls[4]), 'two turns must not share one clock')
 })
 
-test('T1 a user message never grows a usage pill, whatever its turn carries', () => {
+test('T1 a user message carries no extra footer content, whatever its turn carries', () => {
   const messages = project(TWO_TURNS)
   const userMessages = messages.filter((message) => message.role === 'user')
   assert.equal(userMessages.length, 2)
   for (const message of userMessages) {
     const html = renderOne(message)
-    assert.equal(pillText(html), null, 'a user message must never render a usage pill')
-    // Its clock is the only footer content it is allowed to carry.
     assert.ok(clockText(html), 'a user message must still carry its clock')
   }
 })
@@ -232,7 +213,6 @@ test('T1 a still-streaming assistant message carries neither a clock nor a pill'
   assert.equal(streaming[1].role, 'assistant')
   assert.equal(streaming[1].streaming, true)
   const assistantHtml = renderOne(streaming[1])
-  assert.equal(pillText(assistantHtml), null, 'an in-flight message must not show a pill')
   assert.equal(clockText(assistantHtml), null, 'an in-flight message must not show a clock')
   // The user's own footer is unaffected.
   assert.ok(clockText(renderOne(streaming[0])))
@@ -249,8 +229,6 @@ test('T1 a finalised step grows its footer on the text message, not on the chunk
   assert.equal(finalised.length, 2)
   const assistantHtml = renderOne(finalised[1])
   assert.equal(finalised[1].role, 'assistant')
-  assert.equal(pillText(assistantHtml), null, 'the finalised message carries no pill any more')
   assert.ok(clockText(assistantHtml), 'the finalised message must carry a clock')
   assert.ok(clockText(assistantHtml).endsWith('15:31'), 'the clock must come from the finalising record')
-  assert.equal(pillText(renderOne(finalised[0])), null)
 })

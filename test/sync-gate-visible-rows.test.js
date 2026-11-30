@@ -290,10 +290,10 @@ function extractArrow(source, name) {
 function settleRunner(box, { onSettled = () => {}, onReady = () => {} } = {}) {
   const src = extractArrow(SHIPPED, 'ovSettle')
   const fn = new Function(
-    'bootDrawn', 'visibleRowsReady', 'requestVisibleTails', '$', 'qp', 'ovPendingSettle', 'ovReady',
+    'bootDrawn', 'visibleRowsReady', 'requestVisibleTails', '$', 'qp', 'ovBoot', 'ovPendingSettle', 'ovReady',
     `${src}\nreturn ovSettle`
   )
-  return () => fn(Promise.resolve(), box.ready, box.pull, () => box.doc, true, onSettled, onReady)()
+  return () => fn(Promise.resolve(), box.ready, box.pull, () => box.doc, true, true, onSettled, onReady)()
 }
 
 test('F-1 预算用完剩下没发包的行不许变永久 pending 僵尸：下一次调用必须重新候选', async () => {

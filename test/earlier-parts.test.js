@@ -46,8 +46,8 @@ test('the rendered asset wires bot.earlier into the session open path', () => {
     'opening a session clears the previous feed before the summary read')
   assert.ok(js.includes('startEarlierParts();'),
     'opening a session preloads the earlier feed')
-  assert.ok(js.includes('box.innerHTML=earlierPartsHtml()+olderButtonHtml()+'),
-    'the feed prepends before the older row, leaving the older-pull axis untouched')
+  assert.ok(js.includes('box.innerHTML=olderButtonHtml()+earlierPartsHtml()+'),
+    'the older row stays on top, the feed hangs below it, messages follow')
   assert.ok(js.includes('function earlierItemHtml('), 'the item renderer ships')
   assert.ok(js.includes('function fetchEarlierPage('), 'the fetch machine ships')
   assert.ok(js.includes('function paintEarlierFeed('), 'the feed painter ships')
@@ -61,10 +61,12 @@ test('the earlier-parts label ships per locale', () => {
 // -------------------------------------------------- 2. earlierItemHtml kinds
 
 function buildItemSandbox() {
-  const body = ['earlierItemHtml', 'esc'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
+  const body = ['earlierItemHtml', 'earlierRowMessage', 'renderMessage', 'renderBlock', 'esc'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
   return new Function(`
     const L={earlierParts:'更早的对话',eImg:'图片 × '}
     function formatMessageClock(t){return String(t)}
+    function markdown(s){return String(s == null ? '' : s)}
+    function renderMessageTail(){return ''}
     ${body}
     return { render: earlierItemHtml }
   `)()
@@ -89,8 +91,8 @@ test('earlierItemHtml renders a user message with an image count', () => {
 test('earlierItemHtml renders an answer with questions and answers', () => {
   const s = buildItemSandbox()
   const html = s.render({ kind: 'answer', questions: ['q1'], answers: ['a1'] })
-  assert.match(html, /earlier-qa-q/, 'questions render')
-  assert.match(html, /earlier-qa-a/, 'answers render')
+  assert.ok(!html.includes('earlier-qa'), 'the retired qa markup is gone')
+  assert.ok(html.includes('q1') && html.includes('a1'), 'both sides ride one text block')
   assert.ok(html.includes('q1') && html.includes('a1'), 'both sides are visible')
 })
 
@@ -112,7 +114,7 @@ test('earlierItemHtml falls back to an assistant row for plain bot items', () =>
 // ---------------------------------------------------- 3. page ordering (v1 bug)
 
 function buildRowsSandbox() {
-  const body = ['earlierRowsHtml', 'earlierMoreRowHtml', 'earlierPartsHtml', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
+  const body = ['earlierRowsHtml', 'earlierPartsHtml', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
   return new Function(`
     let earlierPages=[]
     let earlierCursor=null
@@ -125,7 +127,6 @@ function buildRowsSandbox() {
     ${body}
     return {
       rows: earlierRowsHtml,
-      moreRow: earlierMoreRowHtml,
       html: earlierPartsHtml,
       setPages(p){earlierPages=p},
       setCursor(v){earlierCursor=v},
@@ -143,42 +144,23 @@ test('earlier rows paint pages-reversed but keep in-page order (newest page firs
   ])
   assert.equal(s.rows(), 'b1b2a1a2',
     'page order reverses, the records inside a page never do')
-  assert.match(s.html(), /^<div class="earlier-feed"><button class="older-row earlier-more" data-earlier="1">/,
-    'the click entry rides on top of the feed (C 2026-11-25)')
-  assert.ok(s.html().endsWith('b1b2a1a2</div>'),
-    'earlierPartsHtml wraps the rows in the feed container')
+  assert.equal(s.html(), '<div class="earlier-feed">b1b2a1a2</div>',
+    'earlierPartsHtml wraps the rows in the feed container and offers no second entry')
 })
 
-test('no pages loaded yet still offers the click entry once this round is exhausted (C 2026-11-25)', () => {
+test('no pages loaded yet paints no feed at all (the older row is the click entry)', () => {
   const s = buildRowsSandbox()
   assert.equal(s.rows(), '', 'no rows')
-  assert.match(s.html(), /data-earlier="1"/,
-    'the feed container exists with the tappable row even before any page landed')
+  assert.equal(s.html(), '', 'no empty container: the older row owns the first tap')
 })
 
-// v3 必改（Verifier 第三轮）：首页为空但 cursor 仍活时，续拉行必须自己撑起容器，
-// 否则用户既看不到行也永远点不到第二次 —— 状态机对、渲染门漏。
-test('a leading-empty page still paints the next-page row', () => {
-  const s = buildRowsSandbox()
-  s.setCursor({ part: 7, beforeSeq: 400 })
-  assert.equal(s.rows(), '', 'no rows yet')
-  assert.match(s.moreRow(), /data-earlier="1"/, 'the row itself is ready')
-  assert.match(s.html(), /^<div class="earlier-feed"><button[^>]*data-earlier="1"/,
-    'the row, not the rows, opens the container')
-  s.setBusy(true)
-  assert.match(s.html(), /disabled/, 'the in-flight first page paints a disabled spinner row')
-  s.setCursor(null)
-  // C 判据（2026-11-25）：首拉由点击触发，按钮在有 cursor 之前就必须出现——
-  // 「没有 cursor 就不画行」的旧门会让首拉永远无人可点。
-  assert.match(s.moreRow(), /data-earlier="1"/, 'no cursor yet: the row is the click entry')
-})
 
 // ----------------------------------------------------- 4. fetch state machine
 
 function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages = [] } = {}) {
   const js = assets.zh.js
   const fetchSrc = 'async ' + extractFunction(js, 'fetchEarlierPage')
-  const body = ['startEarlierParts', 'resetEarlierParts', 'earlierMoreRowHtml', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(js, name)).join('\n')
+  const body = ['startEarlierParts', 'resetEarlierParts', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(js, name)).join('\n')
   return new Function('init', `
     let activeSession=init.session
     let earlierPages=init.pages
@@ -196,13 +178,13 @@ function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages 
     function showError(id,e){calls.push({kind:'error',id,message:e&&e.message})}
     function paintEarlierFeed(){calls.push({kind:'paint',pages:earlierPages.length})}
     function rpc(method,payload){calls.push({method,payload});return new Promise((resolve)=>{resolvers.push(resolve)})}
+    async function ensureTranscriptFilled(){await fetchEarlierPage()}
     ${fetchSrc}
     ${body}
     return {
       run:fetchEarlierPage,
       start:startEarlierParts,
       reset:resetEarlierParts,
-      moreRow:earlierMoreRowHtml,
       setCursorBusy(o){earlierCursor=o.cursor;earlierDone=o.done;earlierBusy=!!o.busy},
       setRound(o){olderHasMore=!!o.hasMore;olderBusy=!!o.busy;olderRunBusy=!!o.runBusy;olderExhausted=!!o.exhausted;streamEvents=o.stream||[];olderEvents=o.older||[]},
       setSession(id){activeSession=id},
@@ -310,30 +292,28 @@ test('fetchEarlierPage marks the feed done on a failed pull (no infinite retry)'
   assert.equal(s.state().earlierDone, true, 'done latches so the click entry stops erroring in a loop')
 })
 
-test('startEarlierParts never auto-pulls (C 2026-11-25): it primes state, the click fetches', async () => {
+test('startEarlierParts triggers the fill entry once per session', async () => {
   const s = buildFetchSandbox({ session: 's1' })
   const rpcCount = () => s.calls.filter((c) => c.method === 'bot.earlier').length
   s.start()
+  assert.equal(rpcCount(), 1, 'opening a session enters the fill loop and pulls the first page')
   assert.equal(s.state().earlierStartedFor, 's1', 'the session is remembered')
-  assert.equal(rpcCount(), 0, 'opening a session must not pull earlier parts on its own')
-  assert.equal(s.state().earlierDone, false, 'the click entry stays available')
+  assert.equal(s.state().earlierDone, false, 'the feed stays open while the page is in flight')
 
   s.start()
-  assert.equal(rpcCount(), 0, 'second start for the same session is still a no-op')
+  assert.equal(rpcCount(), 1, 'second start for the same session does not re-enter')
 
-  // The user taps「加载更多消息」: the first page is fetched on demand.
-  const p = s.run()
-  assert.equal(rpcCount(), 1, 'the click, not the open, sends the first pull')
   s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'a' }], cursor: null })
-  await p
-  assert.equal(s.state().earlierPages.length, 1, 'the tapped page lands')
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.equal(s.state().earlierPages.length, 1, 'the filled page lands')
   assert.equal(s.state().earlierDone, true, 'and completes when the host has no more')
 
   s.setSession('s2')
   s.start()
   assert.equal(s.state().earlierStartedFor, 's2', 'a new session re-primes')
   assert.equal(s.state().earlierPages.length, 0, 'stale pages are dropped')
-  assert.equal(rpcCount(), 1, 'the new session still has not auto-pulled')
+  assert.equal(rpcCount(), 2, 'and the new session pulls its own first page')
 })
 
 test('resetEarlierParts clears the feed state', async () => {
@@ -357,14 +337,13 @@ function buildFeedSandbox() {
   const body = ['paintEarlierFeed', 'earlierRowsHtml'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
   return new Function(`
     let earlierPages=[]
-    let moreStub=''
     function earlierItemHtml(item){return item.id}
-    function earlierMoreRowHtml(){return moreStub}
     const host={className:'',_html:'',removed:false,remove(){this.removed=true}}
+    const btn={insertedAt:null,insertedEl:null,nextElementSibling:null,insertAdjacentElement(pos,el){this.insertedAt=pos;this.insertedEl=el;btn.nextElementSibling=el;box.hostPresent=true}}
     let extraHeight=0
-    const box={scrollHeight:1000,scrollTop:200,hostPresent:false,insertedAt:null,insertedEl:null,
-      querySelector(sel){return sel===':scope > .earlier-feed'?(this.hostPresent?host:null):null},
-      insertAdjacentElement(pos,el){this.insertedAt=pos;this.insertedEl=el;this.hostPresent=true}}
+    const box={scrollHeight:1000,scrollTop:200,hostPresent:false,insertedAt:null,insertedEl:null,btnPresent:false,
+      querySelector(sel){if(sel===':scope > .earlier-feed')return this.hostPresent?host:null;if(sel===':scope > .older-row')return this.btnPresent?btn:null;return null},
+      insertAdjacentElement(pos,el){this.insertedAt=pos;this.insertedEl=el;if(pos==='afterbegin')this.hostPresent=true}}
     Object.defineProperty(host,'innerHTML',{
       get(){return this._html},
       set(v){this._html=v;extraHeight=v.length;box.scrollHeight=1000+extraHeight},
@@ -375,9 +354,10 @@ function buildFeedSandbox() {
     return {
       paint:paintEarlierFeed,
       setPages(p){earlierPages=p},
-      setMore(v){moreStub=v},
+      setBtn(v){box.btnPresent=v},
       box,
       host,
+      btn,
       get extra(){return extraHeight},
     }
   `)()
@@ -405,109 +385,26 @@ test('paintEarlierFeed removes the host when no earlier rows remain', () => {
 
 // v3 必改的另一半：paint 的移除门必须与渲染门同口径 —— 行是空的但续拉行还在时，
 // 不许把已经插好的容器拆掉（否则首屏在飞时转圈会闪一下就没）。
-test('paintEarlierFeed keeps the host while only the next-page row remains', () => {
+test('paintEarlierFeed slots the feed after the older row when one is painted (D7.2)', () => {
   const s = buildFeedSandbox()
-  s.setMore('<button data-earlier="1">M</button>')
+  s.setBtn(true)
+  s.setPages([[{ id: 'a1' }]])
   s.paint()
-  assert.equal(s.box.insertedAt, 'afterbegin', 'a live next-page row opens the host on its own')
-  assert.equal(s.host._html, '<button data-earlier="1">M</button>', 'row painted without any message rows')
-  assert.equal(s.host.removed, false, 'no removal while the row is offered')
-  s.setMore('')
-  s.paint()
-  assert.equal(s.host.removed, true, 'both empty → the host goes away')
+  assert.equal(s.btn.insertedAt, 'afterend', 'the host is slotted directly below the older row')
+  assert.equal(s.box.insertedAt, null, 'the box is not touched while the row is on screen')
+  assert.equal(s.host._html, 'a1', 'rows land in the host either way')
 })
 
-// ------------------------------------ 6. next-page row + transcript-probe fix
 
-function buildMoreRowSandbox() {
-  const body = ['earlierMoreRowHtml', 'olderButtonHtml', 'esc', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
-  return new Function(`
-    let activeSession='s1',earlierCursor=null,earlierDone=false,earlierBusy=false
-    let olderHasMore=false,olderBusy=false,olderRunBusy=false,olderExhausted=true,streamEvents=[],olderEvents=[]
-    const L={earlierMore:'加载更早的对话',earlierPartsLoading:'正在加载更早的对话…',olderStart:'已经是最早的消息了',olderExhausted:'没有更多消息了',olderMore:'加载更多消息',olderLoading:'正在加载更早的消息…'}
-    ${body}
-    return {
-      html: earlierMoreRowHtml,
-      older: olderButtonHtml,
-      set(o){earlierCursor=o.cursor;earlierDone=o.done;earlierBusy=!!o.busy},
-      setRound(o){olderHasMore=!!o.hasMore;olderBusy=!!o.busy;olderRunBusy=!!o.runBusy;olderExhausted=!!o.exhausted;streamEvents=o.stream||[];olderEvents=o.older||[]},
-    }
-  `)()
-}
-
-test('earlierMoreRowHtml keeps the click entry alive without a cursor (C 2026-11-25)', () => {
-  const s = buildMoreRowSandbox()
-  assert.match(s.html(), /data-earlier="1"/, 'no cursor still means a tappable entry')
-  s.set({ cursor: { part: 0, beforeSeq: 5 }, done: false, busy: false })
-  const html = s.html()
-  assert.match(html, /data-earlier="1"/, 'the row is tappable')
-  assert.ok(html.includes('加载更早的对话'), 'the zh next-page label is shown')
-  s.set({ cursor: { part: 0, beforeSeq: 5 }, done: false, busy: true })
-  assert.match(s.html(), /disabled/, 'a busy fetch disables the row')
-  assert.ok(s.html().includes('正在加载更早的对话…'), 'the busy label is the loading copy')
-  s.set({ cursor: { part: 0, beforeSeq: 5 }, done: true, busy: false })
-  assert.equal(s.html(), '', 'done hides the row')
-})
-
-test('earlierMoreRowHtml stays blank while this round still has more (C 2026-11-25)', () => {
-  const s = buildMoreRowSandbox()
-  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: true, exhausted: false })
-  assert.equal(s.html(), '', 'a round with older pages left keeps the earlier row off screen')
-  s.setRound({ hasMore: true, busy: true, exhausted: false })
-  assert.equal(s.html(), '', 'an in-flight older pull keeps it off screen too')
-  s.setRound({ hasMore: false, runBusy: true, exhausted: false })
-  assert.equal(s.html(), '', 'a running older fill keeps it off screen as well')
-  s.setRound({ hasMore: false, exhausted: true, stream: [{ _seq: 1 }] })
-  assert.match(s.html(), /data-earlier="1"/, 'and it appears once the round is exhausted')
-})
-
-test('earlierMoreRowHtml stays blank while this round still has more, even with the transcript painted (C 2026-11-26)', () => {
-  // 门的第一子句 `!hasMore` 此前无独立覆盖：三条既有守卫用例都构造在「无内容」形态上，
-  // 删掉该子句测试仍全绿，防线由第四子句兜住。本用例把 hasMore:true 与「有内容」同时立起来，
-  // 使第一子句成为唯一差异——末条断言只翻 hasMore 即可开门。
-  const s = buildMoreRowSandbox()
-  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: true, exhausted: false, stream: [{ _seq: 1 }] })
-  assert.equal(s.html(), '', 'a painted stream does not open the entry while this round still has more')
-  s.setRound({ hasMore: true, exhausted: false, stream: [], older: [{ _seq: 0 }] })
-  assert.equal(s.html(), '', 'a painted older event does not open it either')
-  s.setRound({ hasMore: true, exhausted: false, stream: [{ _seq: 1 }], older: [{ _seq: 0 }] })
-  assert.equal(s.html(), '', 'nor do both together')
-  s.setRound({ hasMore: false, exhausted: false, stream: [{ _seq: 1 }], older: [{ _seq: 0 }] })
-  assert.match(s.html(), /data-earlier="1"/, 'dropping hasMore alone opens the entry, so that clause is the only thing standing in the way')
-})
-
-test('earlierMoreRowHtml stays blank when nothing is painted and this round has not refused (C 2026-11-25)', () => {
-  const s = buildMoreRowSandbox()
-  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: false, exhausted: false, stream: [], older: [] })
-  assert.equal(s.html(), '', 'no transcript and no exhausted round: no entry, or the first pull has no anchor')
-  s.setRound({ hasMore: false, exhausted: false, stream: [], older: [{ _seq: 0 }] })
-  assert.match(s.html(), /data-earlier="1"/, 'a painted older event opens the entry without the exhausted flag')
-})
-
-test('when this round is exhausted the older row is an inert status line and earlier is the only tappable entry (C 2026-11-25)', () => {
-  const s = buildMoreRowSandbox()
-  s.set({ cursor: null, done: false, busy: false }); s.setRound({ hasMore: false, exhausted: true, stream: [{ _seq: 1 }], older: [{ _seq: 0 }] })
-  const older = s.older()
-  assert.match(older, /data-older="1"/, 'the older row still renders')
-  assert.match(older, /disabled/, 'but as a disabled status line, not a tappable entry')
-  assert.ok(older.includes('已经是最早的消息了'), 'the terminal copy is the "start of the conversation" line')
-  const earlier = s.html()
-  assert.match(earlier, /data-earlier="1"/, 'the earlier row is the one real entry')
-  assert.ok(!earlier.includes('disabled'), 'and it is tappable')
-})
-
-test('the feed exposes a real next-page reader and the transcript probes skip earlier rows', () => {
+test('the feed has one entry and one action, and the transcript probes skip earlier rows', () => {
   const js = assets.zh.js
-  assert.ok(js.includes('function earlierMoreRowHtml('), 'the next-page row renderer ships')
-  assert.ok(js.includes("closest('[data-earlier]')"), 'the tap is delegated on #messages')
-  assert.ok(js.includes('void fetchEarlierPage();return'), 'the tap pulls the next page')
-  // 2026-11-22 错误文案收敛：loadHistory 的 catch 里那块内联失败块按 C4 删掉，
-  // 空转写失败只记 lastTranscriptErr，不再自己探「有没有消息」，故探针从三处降为两处。
-  // 2026-11-26 本卡（fix-pocket-open-sync-gate）一度在 openSession 的 finally 加回第三处，
-  // 用「正文是否已有非 earlier 消息」判据收遮罩；同卡 review 判 Major：零消息时该判据为 null，
-  // 遮罩永挂。故收卡改判 activeSession===id，探针回到两处（showTranscriptRetry / 骨架 watchdog）。
+  assert.ok(!js.includes('function earlierMoreRowHtml('), 'the second row renderer is gone')
+  assert.ok(js.includes('function requestMore('), 'one action decides the next pull')
+  assert.ok(js.includes("closest('[data-older]')"), 'the tap is delegated on #messages')
+  assert.ok(!js.includes('[data-earlier]'), 'the retired earlier hook is gone')
+  assert.ok(js.includes('void requestMore()'), 'the tap runs the shared action')
   assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 2,
-    'the two transcript-emptiness probes ignore earlier rows (the sync overlay closes on the session identity instead)')
+    'the two transcript-emptiness probes ignore earlier rows')
 })
 
 test('earlierItemHtml renders nothing for a fallback item with no text', () => {
@@ -536,7 +433,6 @@ test('an empty page with a live cursor keeps the feed open', async () => {
   const st = s.state()
   assert.equal(st.earlierDone, false, 'a live cursor means the feed is NOT done')
   assert.deepEqual(st.earlierCursor, { part: 7, beforeSeq: 400 }, 'the cursor survives the empty page')
-  assert.match(s.moreRow(), /data-earlier="1"/, 'the next-page row stays tappable after an empty page')
 })
 
 // Round-2 blocker 2: the finally of a discarded (stale) reply must not clear
@@ -550,23 +446,22 @@ test('a stale reply cannot clear the busy flag of the newer generation', async (
   s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'g0' }], cursor: null }) // gen 0's reply arrives first
   assert.equal(await p1, false, 'the gen-0 reply is dropped')
   assert.equal(s.state().earlierBusy, true, 'the gen-0 finally must NOT clear the gen-1 busy flag')
-  assert.match(s.moreRow(), /disabled/, 'with gen 1 in flight the row is offered but busy')
   s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ kind: 'bot', text: 'g1' }], cursor: { part: 4, beforeSeq: 900 } }) // gen 1's reply
   assert.equal(await p2, true, 'the gen-1 reply lands')
   const st = s.state()
   assert.equal(st.earlierPages.length, 1, 'exactly one page appended, not two')
   assert.equal(st.earlierBusy, false, 'busy clears when the generation itself finishes')
-  assert.match(s.moreRow(), /data-earlier="1"/, 'the row comes back tappable once the live generation finishes')
 })
 
 // The row's own guard, isolated: a busy flag set with no cursor must not open a
 // second request for the same (absent) page.
-test('the row stays disabled while a page is in flight', () => {
+test('the feed stays busy while a page is in flight', () => {
   const s = buildFetchSandbox({ session: 's1', cursor: { part: 2, beforeSeq: 300 }, done: false })
   s.setCursorBusy({ cursor: { part: 2, beforeSeq: 300 }, done: false, busy: true })
-  assert.match(s.moreRow(), /disabled/, 'a busy fetch disables the row')
+  assert.equal(s.state().earlierBusy, true, 'a busy fetch holds the feed')
+  assert.deepEqual(s.state().earlierCursor, { part: 2, beforeSeq: 300 }, 'the cursor stays put, no duplicate page')
   s.setCursorBusy({ cursor: { part: 2, beforeSeq: 300 }, done: false, busy: false })
-  assert.match(s.moreRow(), /data-earlier="1"/, 'and it unlocks when the fetch is done')
+  assert.equal(s.state().earlierBusy, false, 'and it unlocks when the fetch is done')
 })
 
 // The full chain the row exists for: tap → next page → ... → cursor null → row
@@ -584,7 +479,6 @@ test('tapping through pages stops at the end of the feed', async () => {
   s.respond({ provenance: { partSessionIds: ['s1'] }, items: [{ id: 'p3' }], cursor: null })
   assert.equal(await p3, true)
   assert.equal(s.state().earlierDone, true, 'cursor null completes the feed')
-  assert.equal(s.moreRow(), '', 'the row hides itself at the end')
   const p4 = await s.run()
   assert.equal(p4, false, 'no pull after done')
   assert.equal(rpcCount(), 3, 'exactly three pages were requested')
@@ -651,26 +545,26 @@ test('with no earlier feed the transcript stays exactly the current window', () 
 // paintMessages numbers the nodes in the box against the messages it is handed.
 // C（2026-11-25）：startEarlierParts 只做状态复位与上屏，不自动拉页——打开会话
 // 不得自动把较早内容带进来；首拉只能由「加载更多消息」的点击触发。
-test('startEarlierParts paints the feed without pulling (C 2026-11-25)', async () => {
+test('startEarlierParts primes the fill entry once per session', async () => {
   const js = assets.zh.js
   const src = extractFunction(js, 'startEarlierParts')
-  assert.ok(!src.includes('fetchEarlierPage()'), 'the open path never pulls on its own')
   const s0 = new Function('init', `
     let activeSession=init.session, earlierPages=[], earlierCursor=null, earlierDone=false, earlierStartedFor=null, earlierGen=0
-    let streamEvents=[{_seq:1}], streamProjections={values:{}}, olderHasMore=true
     const calls=[]
+    async function ensureTranscriptFilled(){calls.push('fill');await fetchEarlierPage()}
     function fetchEarlierPage(){calls.push('fetch');return Promise.resolve(true)}
-    function paintEarlierFeed(){calls.push('paint')}
     ${src}
-    return { start: startEarlierParts, calls, state:()=>({startedFor:earlierStartedFor, done:earlierDone}) }
+    return { start: startEarlierParts, calls, state:()=>({startedFor:earlierStartedFor, done:earlierDone, pages:earlierPages.length}) }
   `)({ session: 's1' })
   s0.start()
   await Promise.resolve()
   await Promise.resolve()
-  assert.ok(s0.calls.includes('paint'), 'the (empty) feed is painted so the click entry exists')
-  assert.equal(s0.calls.filter((c) => c === 'fetch').length, 0, 'no pull goes out on open')
-  assert.equal(s0.state().done, false, 'the click entry stays available')
+  assert.ok(s0.calls.includes('fill'), 'the open path enters the fill loop')
+  assert.equal(s0.calls.filter((c) => c === 'fetch').length, 1, 'the fill pulls one page')
   assert.equal(s0.state().startedFor, 's1', 'the session is marked started')
+  s0.start()
+  await Promise.resolve()
+  assert.equal(s0.calls.filter((c) => c === 'fill').length, 1, 'a second open of the same session does not re-enter')
 })
 
 test('a real session switch drops the feed, so the next session never inherits it', () => {

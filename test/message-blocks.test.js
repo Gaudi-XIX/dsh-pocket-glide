@@ -104,7 +104,7 @@ function sliceArrow(source, marker) {
 const RENDER_NAMES = [
   'esc', 'attachmentUrl', 'renderBlock', 'renderMessage', 'renderMessageTail', 'visibleMessages',
   'contentBlocks', 'turnKeyOf', 'eventSeq', 'stepKey', 'formatMessageClock',
-  'formatElapsed', 'toolActivityCategory', 'processLineHtml',
+  'earlierRowMessage', 'toolActivityCategory', 'processLineHtml',
   'processLineText', 'clusterToolBlocks',
   'renderProcessLine', 'processRows', 'activityIcon', 'activityChevron',
   'reasoningSummary', 'bindOpenState', 'rememberOpenState', 'baseNameOf',
@@ -295,7 +295,8 @@ test('T9：更早记录按落地页形状逐条画（divider / user / assistant 
   assert.ok(html.includes('class="earlier-divider"'), '必须画落地页 earlier-divider')
   assert.ok(html.includes('更早的对话'), 'divider 必须带「更早的对话」文案')
   // user / assistant 早先行：落地页是 message <role> earlier-msg。
-  assert.ok(html.includes('<div class="message user earlier-msg">早前的问</div>'), 'user 早先行必须逐字对上落地页 markup')
+  assert.ok(html.includes('<div class="message user earlier-msg">'), 'user 早先行必须复用落地页 message 行骨架')
+  assert.ok(html.includes('早前的问'), 'user 早先行文本必须在')
   assert.ok(html.includes('早前的答'), 'assistant 早先行文本必须在')
   // event 早先行：落地页是 span.earlier-event（带 data-role），不画旧 BOT 页的 bp-event。
   assert.match(html, /<span class="earlier-event" data-role="tool">/, 'event 早先行必须是 earlier-event[data-role]')
@@ -573,7 +574,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     const document = { body: { ...classes([]), dataset: {} } }
     const $ = (id) => (id === 'syncOverlay' ? syncOverlayEl : els[id]) || null
     const noop = () => {}
-    let activeSession = null, streamConnected = false, poll = null, streamEvents = [], olderEvents = []
+    let activeSession = null, streamConnected = false, poll = null, streamEvents = [], olderEvents = [], streamTrimmed = false
     let olderHasMore = false, olderExhausted = false, streamProjections = { values: {} }
     let sessionBlank = true, lastHistoryKey = '', subagentView = null
     let subagentCatalog = null, subagentExpanded = false, agentRunning = false, turnRunningOpen = false

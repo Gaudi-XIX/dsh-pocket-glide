@@ -356,8 +356,8 @@ function buildPaintWithEarlier(box) {
     extractFunction(js, 'renderOlderButton'),
     extractFunction(js, 'syncTurnStatus'),
     extractFunction(js, 'earlierItemHtml'),
+    extractFunction(js, 'earlierRowMessage'),
     extractFunction(js, 'earlierRowsHtml'),
-    extractFunction(js, 'earlierMoreRowHtml'),
     extractFunction(js, 'earlierPartsHtml'),
     extractFunction(js, 'paintEarlierFeed'),
     extractFunction(js, 'earlierEntryReady'),
@@ -410,10 +410,9 @@ test('R2 probe: an earlier page landing inside the window does not force a cover
   paint.paintMessages(box, SNAPSHOT, { sticky: false, sideEffects: true })
   const first = rows(box).slice()
   assert.equal(box.htmlSets, 1, 'the snapshot frame is the one covering assignment')
-  // C（2026-11-25）：feed 宿主从打开那一刻就在（带点击入口），页没到之前没有较早行。
+  // D7.2（2026-11-20）：feed 宿主只随较早行出现，打开帧不带空壳。
   const earlyHost = box.querySelectorAll(':scope > .earlier-feed')[0]
-  assert.ok(earlyHost, 'the feed host (with the click entry) exists from the open frame')
-  assert.equal(earlyHost.querySelectorAll('.earlier-msg').length, 0, 'no earlier rows before the page lands')
+  assert.equal(earlyHost, undefined, 'no feed host before an earlier page lands')
 
   // The earlier page lands exactly as fetchEarlierPage's finally does it: the host is
   // created at the head and filled, nothing about the row list changes.
@@ -443,7 +442,7 @@ test('R2 probe: an earlier page landing inside the window does not force a cover
     assert.equal(after[3].rawHtml, '<div class="message assistant">m4</div>', 'the catch-up row still lands at the tail')
     assert.equal(after[4].rawHtml, '<div class="message user">m5</div>', 'the second catch-up row still lands at the tail')
     assert.ok(box.children.indexOf(feeds[0]) < box.children.indexOf(after[0]), 'the earlier feed stays above the rows')
-    assert.equal(feeds[0].children.length, 3, 'the earlier feed keeps its more-button plus the two page rows (not duplicated)')
+    assert.equal(feeds[0].children.length, 2, 'the earlier feed keeps exactly the two page rows (D7.3 dropped the more row)')
   }
 })
 

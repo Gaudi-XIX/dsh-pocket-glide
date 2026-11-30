@@ -917,9 +917,9 @@ test('the pull gesture gates on the same condition as the button and the auto fi
   )
   assert.ok(!gesture.includes('if(!olderHasMore&&!olderEvents.length)return'), 'the old veto is gone')
   const row = between('function olderButtonHtml()', 'function paintMessages(')
-  assert.ok(row.includes('if(!olderHasMore&&!olderEvents.length&&transcriptHasContent())return'), 'same gate as the older row')
+  assert.ok(row.includes('if(!olderHasMore&&!olderEvents.length&&transcriptHasContent()&&!earlierMore&&!streamTrimmed)return\'\''), 'same gate as the older row')
   const fill = between('async function ensureTranscriptFilled()', 'function oldestEventSeq()')
-  assert.ok(fill.includes('if(!olderHasMore&&transcriptHasContent())return'), 'and the auto fill agrees')
+  assert.ok(fill.includes('if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'), 'and the auto fill agrees')
   assert.ok(fill.includes('(olderHasMore||!transcriptHasContent())'), 'the fill loop keeps running while nothing is painted')
 })
 
@@ -1032,7 +1032,7 @@ function buildStreamSandbox() {
     'world',
     `
     let activeSession='s1',sessionStream=null,tokenStream=null,streamConnected=false
-    let streamEvents=[],streamProjections=null,streamRevision=0,lastStreamFrameAt=0
+    let streamEvents=[],streamProjections=null,streamRevision=0,lastStreamFrameAt=0,streamTrimmed=false
     let pendingQuestion=null
     const STREAM_EVENTS_CAP=400
     function armStreamSnapshot(){}

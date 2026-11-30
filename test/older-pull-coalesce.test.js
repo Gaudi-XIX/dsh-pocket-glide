@@ -22,8 +22,8 @@
 //
 // (1) 循环里那两个 data-layer break 必须保留。`windowEvents().length===beforeRecords`
 //     的意思是「这一页一条新记录都没有 = 已经到对话开头了，不是一页可以重试的页」。
-//     没有它，拉到尽头的那一次点击会一路重试，最多打 8 个请求（每页一个，
-//     `pages<20` 就是上限）；读者看到的是一次点击、二十次网络往返，但只画一次。
+//     没有它，拉到尽头的那一次点击会一路重试到 12s 截止（D7.4 的 deadline）；
+//     读者看到的是一次点击、几十次网络往返，但只画一次。
 //
 // (2) 解锁必须无条件执行。画块里 `$('messages')` 取不到、`paintOlder` 抛、
 //     `paintMessages` 抛、`readTranscriptAnchor` 抛——任何一处抛错，排在它后面的
@@ -59,10 +59,11 @@ function between(source, from, to) {
 }
 
 // 真 loadOlder + 真 fetchOlderPage + 真 olderKey/paintOlder 同场，rpc 永远再给一页
-// （只给 assistant 记录，于是 olderUserCount() 不增长，循环能一直拉到 pages<20 的上限）。
+// （只给 assistant 记录，于是 olderUserCount() 不增长；HARNESS 在第 20 页报 hasMore:false，
+// 代替原先 pages<20 的硬上限，让测试仍只跑 20 页）。
 // `paints` 记整屏重画次数、`inserts` 记增量插入次数——现场那四次 ol 换来的就是 paints 的长度。
 const HARNESS = `
-  let olderBusy=false,olderRunBusy=false,olderHasMore=true,olderExhausted=false
+  let olderBusy=false,olderRunBusy=false,olderHasMore=true,olderExhausted=false,streamTrimmed=false
   let activeSession='s1',subagentView=null,skipAnchorOnce=false,transcriptAnchor=null
   let seq=9
   let olderEvents=[{event:{seq:9,type:'assistant',role:'assistant',_seq:9,text:'already painted'}}]
@@ -91,7 +92,10 @@ const HARNESS = `
   function probeMark(tag){probes.push(tag)}
   function paintMessages(){paints.push(box.scrollHeight)}
   function paintEarlierFeed(){}
+  let served=0
   function rpc(method,payload){
+    if(served>=20)return Promise.resolve({events:[],hasMore:false})
+    served+=1
     seq-=1
     return Promise.resolve({events:[{event:{seq,type:'assistant',role:'assistant',_seq:seq,text:'older'}}],hasMore:true})
   }

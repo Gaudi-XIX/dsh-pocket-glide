@@ -114,8 +114,9 @@ test('B9 the status clock is gone and no second chain was added', () => {
   assert.match(js, /\ncheckConnection\(\);\n/, 'boot still reads status once')
   assert.match(extractFunction(js, 'startListPoll'), /checkConnection\(\);/, 'the status read rides the existing 60s list chain')
   // The page keeps its other functional timers (stream keepalive, byte watchdog,
-  // subagent ticker, turn status, question countdown). HEAD shipped six including
-  // the 5s status interval; removing that one leaves five, with no new timer.
+  // subagent ticker, question countdown). HEAD shipped six including the 5s status
+  // interval; the status clock and the turn-status clock have since been retired,
+  // leaving four, with no new timer.
   const armed = js.match(/setInterval\(/g) || []
-  assert.equal(armed.length, 5, 'five timers, exactly the six the page had minus the status clock')
+  assert.equal(armed.length, 4, 'four timers, exactly the six the page had minus the status and turn-status clocks')
 })
