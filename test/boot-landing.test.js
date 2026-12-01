@@ -122,7 +122,9 @@ test('an unavailable boot payload degrades to a bare list document', async () =>
   const { markup } = await render(bridge)
 
   assert.doesNotMatch(markup, /<body class="chat-open">/)
-  assert.match(bridge.logs.join('\n'), /boot=none/, 'the log says the landing has no payload, not that it will open a chat')
+  // 2026-12-01 cold-open 卡 D4（design §2.4）：none 仍是最小初值，但不再是任何一趟的
+  // 对外终态——payload 没建出来时文档落成 boot=syncing（卡上有可见的 hostStarting 文案）。
+  assert.match(bridge.logs.join('\n'), /boot=syncing/, 'the log says the landing has no payload, not that it will open a chat')
 })
 
 // The phone picks its realtime transport on the FIRST openSession, before any

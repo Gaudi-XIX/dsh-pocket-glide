@@ -287,13 +287,41 @@ test('a phone cookie presented to the Host surface is not the inner credential',
   const host = await startFakeHost()
   const chain = await startRealChain(host.url)
   try {
+    // D1（2026-12-01 cold-open prewarm gate）：start() 的预热读在 startRealChain 返回后才落地，
+    // 与被测的未配对请求无关；压平退避收干后，Host 侧留下的是**预热那趟桥凭据读**——
+    // 不是手机的任何东西。判据因此拆成两半，两半都保住：
+    //   (a) Host 侧带 /api/ 的条目恰好是桥自己问的那几条（带桥的 inner 凭据）；
+    //   (b) 手机递来的那个 cookie 值，一次都没有以任何形态到达 Host。
+    chain.bridge.prewarmDelay = async () => {}
+    await chain.bridge._prewarmRun
     const rpc = await request(`${chain.base}/api/rpc`, {
       method: 'POST',
       headers: { cookie: 'dsh_mobile=not-a-real-session', 'content-type': 'application/json' },
     })
     assert.equal(rpc.status, 401, 'an unpaired handset gets refused by the bridge before any inner call')
-    const inner = host.inbound.filter((entry) => entry.path.startsWith('/api/'))
-    assert.deepEqual(inner, [], 'the Host was never asked to trust anything the phone presented')
+    // (a) Host 侧 /api 条目恰好是 D1 预热那趟的三条桥凭据读（session/list + settings/describe
+    // + modelCatalog，lib/bridge.js:9290-9301 的一次 Promise.all）。精确排除这三条——
+    // 不是把「Host 一条 /api 都没见过」降级成「手机那个 cookie 值没被转发」。
+    const apiEntries = host.inbound.filter((entry) => entry.path.startsWith('/api/'))
+    assert.equal(apiEntries.length, 3, 'the Host saw exactly the prewarm reads and nothing else: ' + JSON.stringify(apiEntries.map((entry) => entry.path)))
+    assert.deepEqual(
+      apiEntries.map((entry) => entry.path).sort(),
+      ['/api/session/list', '/api/session/modelCatalog', '/api/settings/describe'],
+      'the three Host reads are the prewarm ones, in full'
+    )
+    for (const entry of apiEntries) {
+      const cookie = String(entry.headers?.cookie ?? '')
+      assert.match(cookie, /dsh-auth-/, `${entry.path} must carry the bridge's own inner credential`)
+      assert.ok(cookie.includes(INNER_VALUE), `${entry.path} must carry the redeemed inner credential, not the phone's`)
+    }
+    // (b) 手机递来的那个 cookie 值，一次都没有到过 Host——换值的 cookie、别的头、别的形态
+    // 都一样。这半条不许退化成「只看 cookie 头」。
+    const phoneValue = 'not-a-real-session'
+    assert.deepEqual(
+      host.inbound.filter((entry) => JSON.stringify(entry.headers ?? {}).includes(phoneValue)),
+      [],
+      'the Host was never asked to trust anything the phone presented'
+    )
   } finally {
     await chain.stop()
     await host.stop()

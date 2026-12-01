@@ -521,6 +521,10 @@ test('B1: an unpaired request has no path to the Host RPC surface', async () => 
       { method: 'GET', path: '/api/session-attachment?sessionId=s&attachmentId=a', headers: { cookie: forged } },
       { method: 'GET', path: '/api/session-export?sessionId=s', headers: { cookie: forged } },
     ]
+    // D1（2026-12-01 cold-open prewarm gate）：start() 发出的预热读在 startBridge 返回后才落地，
+        // 会把宿主观测与本测试的请求窗搅在一起。压平退避后收干预热环，窗口里只剩被测路径。
+    t.bridge.prewarmDelay = async () => {}
+    await t.bridge._prewarmRun
     const before = t.harness.records.calls.length
     for (const attempt of attempts) {
       const res = await httpFetch(`${t.base}${attempt.path}`, {
@@ -1017,6 +1021,13 @@ test('B2 X4⑤: a business rejection proves the Host answered, so it never reads
     },
   })
   try {
+    // D1（2026-12-01 cold-open prewarm gate）：start() 发出的预热读在 startBridge 返回后才落地，
+        // 会把宿主观测与本测试的请求窗搅在一起。压平退避后收干预热环，窗口里只剩被测路径。
+    t.bridge.prewarmDelay = async () => {}
+    await t.bridge._prewarmRun
+    // cachedSettings 连失败答案一起缓 5s（lib/bridge.js:9245-9252）：清掉预热那趟留下的
+    // 拒绝，/api/status 才会自己去问 Host，观测量才是本测试要验的那一次。
+    t.bridge._settingsCache = undefined
     const cookie = await t.pairMobile('PocketStatus/1.0')
     // /api/status asks settings/describe on its own, so one request is enough:
     // the fake Host refuses that as a business error, and the observation it

@@ -563,6 +563,11 @@ test('notify poll: a live phone page never reads the catalogue, and forgets what
     bridgeOptions: notifyBridgeOptions(sent, [])
   })
   try {
+    // D1（2026-12-01 cold-open prewarm gate）：start() 的预热读以 /api/session/list 落在 reads 里，
+    // 与被测的 poll 无关；压平退避收干后清零，下面的计数只属于 poll 自己。
+    t.bridge.prewarmDelay = async () => {}
+    await t.bridge._prewarmRun
+    reads.length = 0
     // A page that authenticated within MOBILE_LIVE_FRESH_MS is "watching", and
     // sendNotice suppresses every push of such a tick — so the catalogue read
     // buys nothing. On 2026-10-22 the poll kept making it anyway, once per 30s,
@@ -605,6 +610,10 @@ test('notify poll: a failing Host is retried with a growing gap, not every 30s',
     bridgeOptions: notifyBridgeOptions(sent, [])
   })
   try {
+    // D1（2026-12-01 cold-open prewarm gate）：同上，先收干 start() 的预热读再清零计数。
+    t.bridge.prewarmDelay = async () => {}
+    await t.bridge._prewarmRun
+    reads = 0
     await t.bridge.pollNotifyRunning()
     assert.equal(reads, 1, 'the first tick reads the catalogue')
     assert.equal(t.bridge.notifyFailStreak, 1, 'a failed read is counted')

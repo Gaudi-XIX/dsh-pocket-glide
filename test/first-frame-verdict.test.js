@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
-import { mobilePageAssets, renderByePage, renderMobilePage } from '../lib/pages.js'
+import { mobilePageAssets, renderByePage, renderMobilePage, transitionCopy } from '../lib/pages.js'
 
 const BOOT = JSON.stringify({ ws: { items: [] }, sess: { items: [] } })
 const COLD_LINES = ['宿主正在重启', '微信会收到一条推送', '<b>任意回复</b>']
@@ -41,6 +41,7 @@ function runVerdict(html, options = {}) {
   const fetchCalls = []
   const box = makeEl('div')
   box.hidden = true // the document ships `<div id="firstFrameVerdict" hidden>`
+  const note = makeEl('p') // #bootNote — the visible syncing copy lands here (D4 branch)
   const docState = { rows: options.rows ?? 0 }
   const card = { hidden: false }
   const rows = () => (docState.rows
@@ -53,6 +54,7 @@ function runVerdict(html, options = {}) {
     querySelector(selector) { return selector.includes('.task-row') ? rows()[0] ?? null : null },
     getElementById(id) {
       if (id === 'firstFrameVerdict') return box
+      if (id === 'bootNote') return note
       if (id === 'bootOverlay' && options.card) return card
       return null
     },
@@ -87,7 +89,7 @@ function runVerdict(html, options = {}) {
   vm.runInNewContext(script, context, { filename: 'first-frame.js' })
   // The boot-fallback race timer (4.5 s) is registered before the verdict timer.
   const limitTimer = timers[timers.length - 1]
-  return { context, beacons, timers, limitTimer, box, docState, fetchCalls }
+  return { context, beacons, timers, limitTimer, box, note, docState, fetchCalls }
 }
 
 test('AC-P1 a thin document with no stash fetches /api/boot itself and settles painted', async () => {
@@ -267,5 +269,27 @@ test('AC-P8 six ready keys show the card; pending summaries keep it waiting with
     assert.match(pending.beacons[0].body, /verdict=card/, why + ' ⇒ 裁决仍记作卡在场')
     assert.match(pending.beacons[0].body, /card=pending\b/, why + ' ⇒ card 读数标 pending')
   }
+})
+
+// 2026-12-01 cold-open 卡 D4（lib/pages.js:812 的 syncing 分支）：这条分支此前全仓没有
+// 执行型用例——只有 test/cold-open-prewarm-gate.test.js 里两条「文档里存在这个字符串」的
+// 静态断言（它们断言的是文档形状，不是运行时行为）。把那段分支整段删掉，静态断言照样绿：
+// 可见降级态在仓内没有任何行为保护。这条用例把它跑起来。
+test('AC-P9 the syncing shape settles visibly: the host-starting copy lands and no failure face is written', () => {
+  const html = renderMobilePage({
+    locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'syncing',
+    assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
+  })
+  const run = runVerdict(html, { shape: 'syncing', rows: 0 })
+  run.limitTimer.fn()
+
+  assert.equal(run.beacons.length, 1, 'the syncing shape still reports one frame line')
+  assert.match(run.beacons[0].body, /"tag":"first frame"/)
+  assert.match(run.beacons[0].body, /verdict=syncing/, 'settle() took the syncing branch, not the failed one')
+  assert.equal(run.note.textContent, transitionCopy(true).hostStarting, 'the visible syncing copy landed on #bootNote')
+  // fail() 没被调用：失败面既没有显形，也没有写过一个字。
+  assert.equal(run.box.hidden, true, 'the syncing branch must not write a failure face')
+  assert.equal(run.box.textContent, '')
+  assert.equal(run.box.children.length, 0, 'the failure face wrote nothing')
 })
 

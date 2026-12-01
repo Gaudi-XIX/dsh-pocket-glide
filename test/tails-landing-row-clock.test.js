@@ -142,6 +142,9 @@ function sandbox({ rows, qp = true, tails = {}, withRowQueryAll = true } = {}) {
     const bootDrawn=Promise.resolve()
     const bootOv={hidden:false}
     const ovStopSlow=()=>{}
+    // D4 轮询 timer 的清理钩子（2026-12-01 cold-open 卡）：ovSettle / ovPendingSettle 现在
+    // 收卡时清它。沙箱里没有轮询，替身空转即可——但必须在场，否则真身函数引用它会 ReferenceError。
+    const bootPollStop=()=>{}
     const ovReady=()=>{rerenders.ready=(rerenders.ready||0)+1}
     ${body}
     ${extractArrow(SHIPPED, 'ovPendingSettle')}

@@ -349,8 +349,11 @@ test('AC-5 one payload builder: every cold-open route calls it bare', () => {
   // 不再有尾巴开关关掉的壳调用——所有文档都由同一段 buildMobileBoot 装配。
   assert.equal(source.match(/buildMobileBoot\(/g).length, 4,
     'one definition plus three call sites — never a second payload builder')
-  assert.equal(source.match(/buildMobileBoot\(\)/g).length, 3,
-    'every call site assembles it argument-free')
+  // 2026-12-01 cold-open 卡 D3（design §2.3）：/api/boot 与 renderMobilePage 两个调用点
+  // 改传唯一选项 { waitMs }（JSON 面不等待 0 / 文档面 POCKET_DOC_WAIT_MS），裸调用只剩
+  // takePairedBoot 一处；一条定义 + 三个调用点的总数不变。
+  assert.equal(source.match(/buildMobileBoot\(\)/g).length, 1,
+    'only takePairedBoot stays argument-free; the two cold-open faces pass { waitMs }')
   const tailsOffNeedle = ['tails:', ' false'].join('') + '\\b'
   assert.equal(source.match(new RegExp('buildMobileBoot\\(\\{ ' + tailsOffNeedle)), null,
     'no tails-off shape remains: shell route retired')
@@ -424,8 +427,17 @@ test('AC-7 the page side keeps exactly its handoff fetches and this file never f
   // 薄文档（boot=handoff）取不到 stash 时自取 /api/boot，否则只能等 RPC 腿（503/65 s）。
   // 2026-11-18 R1 起配对页验证 PIN 后立刻跳转、不再预取 /api/boot（等待搬到落地卡），
   // 写死点剩重连页与主页兜底两条，各自唯一，没有第四套拼装逻辑。
-  assert.equal(pages.match(/fetch\('\/api\/boot'/g).length, 1,
-    'reconnect page no longer fetches /api/boot after D4; only the document head bootstrap remains (main page)')
+  // 2026-12-01 cold-open 卡 D4（design §2.4）：boot=syncing 的文档在 bootstrap 里加了一条
+  // 有界自愈轮询（每 3s 拉 /api/boot，至多 40 次，耗尽落冷态回程三句）——fetch 点从 1 变 2。
+  // 仓内事实（2026-12-02 复核）：两处 /api/boot 取数都是带参调用——首帧后路（:821
+  // typeof fetch==='function'?…）与 D4 有界轮询（:4093 bootPollTick 体内）。锁钉两件事：
+  // 总数恰好 2，且各自按自己的唯一上下文各钉 1 处，不许出现第三套拼装。
+  assert.equal(pages.match(/fetch\('\/api\/boot'/g).length, 2,
+    'exactly two /api/boot fetches: the first-frame fallback and the D4 bounded self-heal poll')
+  assert.equal(pages.match(/typeof fetch==='function'\?fetch\('\/api\/boot',\{cache:'no-store'\}\)/g).length, 1,
+    'the first-frame fallback stays the single conditional /api/boot fetch')
+  assert.equal(pages.match(/bootPollN\+\+;\s*fetch\('\/api\/boot',\{cache:'no-store'\}\)/g).length, 1,
+    'the D4 bounded self-heal poll is the single polled /api/boot fetch')
   assert.equal(pages.match(/reconcileBoot|bootFromCache/g), null,
     'the second unconditional fetch stays deleted (card A removed it)')
   const self = readFileSync(join(HERE, 'handoff-boot-dedup.test.js'), 'utf8')

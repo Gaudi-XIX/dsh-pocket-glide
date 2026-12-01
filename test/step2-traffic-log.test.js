@@ -72,13 +72,14 @@ test('S2-0: list reads are counted by reason, and one Host read carries ms/rows/
     for (let i = 0; i < 4; i++) await rpc(t.base, cookie, 'session.list', {})
 
     const reads = lines.filter((line) => line.includes('list read '))
-    // Four entries: the first misses, the next three hit the 10s window. Each entry
-    // retires a bucket and each retire flushes one line, so four entries plus the one
-    // host read landing in its pinned bucket give exactly four lines here.
-    assert.equal(reads.length, 4, `one line per retired bucket, got:\n${reads.join('\n')}`)
-    assert.equal(sum(reads, /\bmiss=(\d+)/), 1, 'only the first entry paid a Host read')
-    assert.equal(sum(reads, /\bttl-hit=(\d+)/), 2, 'the calls inside the 10s window cost nothing')
-    assert.equal(sum(reads, /\bhost=(\d+)/), 1, 'exactly one real Host read for four page calls')
+    // 2026-12-01 cold-open 卡 D1（design §2.1）：start() 尾部的预热在配对完成前先读一趟
+    // 清单——miss 与 host=1 两行都出自这趟读（预热付掉了唯一那次真实 Host 读）；随后四次
+    // 页面 RPC 全落在 10s 窗口里，一次宿主都没碰（第四条所在的那个桶还没退役，所以只出
+    // 三行 ttl-hit）。每条入账各自退役一个桶各出一行，共五行。
+    assert.equal(reads.length, 5, `one line per retired bucket, got:\n${reads.join('\n')}`)
+    assert.equal(sum(reads, /\bmiss=(\d+)/), 1, 'the prewarm read is the one miss — and it is the read that reached the Host')
+    assert.equal(sum(reads, /\bttl-hit=(\d+)/), 3, 'the page calls inside the 10s window cost nothing')
+    assert.equal(sum(reads, /\bhost=(\d+)/), 1, 'the prewarm paid the only real Host read; the four page calls paid none')
     assert.equal(sum(reads, /\brows=(\d+)/), 1, 'and its row count')
     assert.ok(sum(reads, /\bbytes=(\d+)/) > 0, 'and the payload size it cost')
 

@@ -290,10 +290,12 @@ function extractArrow(source, name) {
 function settleRunner(box, { onSettled = () => {}, onReady = () => {} } = {}) {
   const src = extractArrow(SHIPPED, 'ovSettle')
   const fn = new Function(
-    'bootDrawn', 'visibleRowsReady', 'requestVisibleTails', '$', 'qp', 'ovBoot', 'ovPendingSettle', 'ovReady',
+    'bootDrawn', 'visibleRowsReady', 'requestVisibleTails', '$', 'qp', 'ovBoot', 'ovPendingSettle', 'ovReady', 'bootPollStop',
     `${src}\nreturn ovSettle`
   )
-  return () => fn(Promise.resolve(), box.ready, box.pull, () => box.doc, true, true, onSettled, onReady)()
+  // bootPollStop：D4 轮询 timer 的清理钩子（2026-12-01 cold-open 卡），ovSettle 收卡时调它。
+  // 沙箱里没有轮询，替身空转即可——但必须传进去，否则真身函数引用它会 ReferenceError。
+  return () => fn(Promise.resolve(), box.ready, box.pull, () => box.doc, true, true, onSettled, onReady, () => {})()
 }
 
 test('F-1 预算用完剩下没发包的行不许变永久 pending 僵尸：下一次调用必须重新候选', async () => {
