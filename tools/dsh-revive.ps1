@@ -32,6 +32,8 @@
 param(
   [switch]$SkipPush,
   [switch]$Rehearse,
+  # 跳过「投影缓存分批清理」这一步（正常重启不必给；排查/演练时用）。
+  [switch]$SkipProjCachePrune,
   [int]$GraceWaitSec = 5,
   [int]$KillWaitSec = 40,
   [int]$UpWaitSec = 180,
@@ -229,6 +231,42 @@ try {
   } catch {
     # 关闭阶段无论出什么错，都必须往下走到第 2 步的拉起。
     Log "[warn] 关闭阶段抛错，仍继续拉起：$($_.Exception.Message)"
+  }
+
+  # 1.5) 投影缓存分批清理（2026-12-01）
+  #     官方 dsh-storage-json 的 per-record loadAll 无并发上限：session_projcache
+  #     的记录数超过约 8000 时，宿主启动会同时开满 8192 个 fd 而 EMFILE/EBADF 崩溃。
+  #     这份缓存是派生数据（never an authority，fail-soft），所以趁宿主已停把它压到
+  #     「最近 100 个会话」的量级，其余每 100 个一批搬进固定备份目录；只搬 *.json，
+  #     不动 sessions 本体。任何失败只告警，绝不阻止下面的拉起。
+  if ($Rehearse) {
+    Log '[rehearse] 跳过投影缓存清理。'
+  } elseif ($SkipProjCachePrune) {
+    Log '跳过投影缓存清理（-SkipProjCachePrune）。'
+  } else {
+    try {
+      $pruneScript = Join-Path $selfDir 'dsh-projcache-prune.mjs'
+      if (-not (Test-Path -LiteralPath $pruneScript)) {
+        Log "[warn] 找不到 $pruneScript，跳过投影缓存清理。"
+      } elseif ((Get-DshPids).Count -gt 0) {
+        Log '[warn] 宿主仍有残留进程，跳过投影缓存清理（不在运行中搬它的缓存）。'
+      } else {
+        # 还原必须放 finally：& node 抛终止性异常（node 不在 PATH）时控制流直接跳
+        # 外层 catch，写在成功路径上的还原永不执行，后续「拉起桌面端」整段就会在
+        # ErrorActionPreference=Continue 下跑，真实错误被降级成不 Log 不终止的静默半成。
+        $prevPref = $ErrorActionPreference
+        try {
+          $ErrorActionPreference = 'Continue'
+          $pruneOut = (& node $pruneScript 2>&1) -join ' | '
+          $pruneExit = $LASTEXITCODE
+        } finally {
+          $ErrorActionPreference = $prevPref
+        }
+        Log "投影缓存清理结果：$pruneOut (exit=$pruneExit)"
+      }
+    } catch {
+      Log "[warn] 投影缓存清理抛错，仍继续拉起：$($_.Exception.Message)"
+    }
   }
 
   # 2) 拉起桌面端
