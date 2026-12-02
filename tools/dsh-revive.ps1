@@ -34,6 +34,9 @@ param(
   [switch]$Rehearse,
   # 跳过「投影缓存分批清理」这一步（正常重启不必给；排查/演练时用）。
   [switch]$SkipProjCachePrune,
+  # 跳过「@deepseek-ai/dsh-client-connection 补齐」这一步（宿主启动必需插件，
+  # 正常重启不必给；排查/演练时用）。
+  [switch]$SkipClientConnectionFallback,
   [int]$GraceWaitSec = 5,
   [int]$KillWaitSec = 40,
   [int]$UpWaitSec = 180,
@@ -266,6 +269,46 @@ try {
       }
     } catch {
       Log "[warn] 投影缓存清理抛错，仍继续拉起：$($_.Exception.Message)"
+    }
+  }
+
+  # 1.6) 补齐 @deepseek-ai/dsh-client-connection（2026-12-02）
+  #     该包在 profile 里已退役（package.json 不留任何依赖条目），但它是宿主启动必需：
+  #     解析不到就是 "1 required plugin did not activate" 的启动失败；而 pnpm 每次
+  #     install/update 都把它当孤儿移进 node_modules/.ignored。所以趁宿主已停，从官方
+  #     asar 现读版本再补齐——版本永远跟 asar 走，绝不写死成某个版本号。
+  #     失败只告警，绝不阻止下面的拉起。
+  if ($Rehearse) {
+    Log '[rehearse] 跳过 client-connection 补齐。'
+  } elseif ($SkipClientConnectionFallback) {
+    Log '跳过 client-connection 补齐（-SkipClientConnectionFallback）。'
+  } else {
+    try {
+      $fallbackScript = Join-Path $selfDir 'dsh-client-connection-fallback.mjs'
+      if (-not (Test-Path -LiteralPath $fallbackScript)) {
+        Log "[warn] 找不到 $fallbackScript，跳过 client-connection 补齐。"
+      } else {
+        $prevPref = $ErrorActionPreference
+        try {
+          $ErrorActionPreference = 'Continue'
+          # DSH_HOME 不保证被计划任务继承（setx 的变量只有新开的进程才看得到），
+          # 所以显式解析数据根再传 --profile，不靠环境继承——否则 profile 解析到
+          # %USERPROFILE%\.dsh 而静默 skip，包没补上、下次启动照样崩。
+          $dshDataRoot = $env:DSH_HOME
+          if (-not $dshDataRoot) { $dshDataRoot = [Environment]::GetEnvironmentVariable('DSH_HOME', 'User') }
+          if (-not $dshDataRoot) { $dshDataRoot = Join-Path $env:USERPROFILE '.dsh' }
+          $profileDir = Join-Path $dshDataRoot 'profiles\desktop'
+          $ccArgs = @($fallbackScript, '--profile', $profileDir, '--json')
+          if ($exePath) { $ccArgs += @('--host-exe', $exePath) }
+          $ccOut = (& node @ccArgs 2>&1) -join ' | '
+          $ccExit = $LASTEXITCODE
+        } finally {
+          $ErrorActionPreference = $prevPref
+        }
+        Log "client-connection 补齐结果 (exit=$ccExit): $ccOut"
+      }
+    } catch {
+      Log "[warn] client-connection 补齐抛错，仍继续拉起：$($_.Exception.Message)"
     }
   }
 
