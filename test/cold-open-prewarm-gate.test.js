@@ -404,8 +404,22 @@ test('guard: /api/boot stays 503 when the list never lands (waitMs: 0 face)', as
     t.bridge._sessionListValue = undefined
     t.bridge._sessionListCache = undefined
     t.bridge.invokeHarness = async () => { throw abortErr() }
+    // 没有 workspace 快照，buildMobileBoot 会在 lib/bridge.js:8263 早退，走不到 8264 的等待门。
+    t.bridge.workspaceSnapshot = { items: [] }
+    // 清单读要真失败：桥自己的 10s TTL 缓存与 60s floor 会不碰传输就答出预热留下的旧清单
+    // （lib/bridge.js:8821 与 :8869），只补丁 invokeHarness 拦不住这一路。
+    t.bridge.cachedSessionList = async () => ({ ok: false })
+    // 区分力守卫（本卡）：waitMs:0 的契约是「不等待」——buildMobileBoot 只允许在
+    // waitMs>0 分支内进 waitForSessionList（lib/bridge.js:8264 门）。实例级记录补丁
+    // 让「有人把 waitMs:0 改回等待形态」当场变红，不需要真实等待 20s。
+    let waitCalls = 0
+    t.bridge.waitForSessionList = async () => {
+      waitCalls++
+      throw new Error('guard: waitMs:0 must never wait on the session list')
+    }
     const response = await httpFetch(t.base + '/api/boot', { headers: { cookie } })
     assert.equal(response.status, 503, 'the JSON face never waits and never pretends')
+    assert.equal(waitCalls, 0, 'waitMs:0 must not reach waitForSessionList; it must never wait')
     const parsed = await response.json()
     assert.equal(parsed.error, 'Boot unavailable.')
   } finally { await t.stop() }
