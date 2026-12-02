@@ -196,6 +196,10 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
   过去那种「还有设备挂着就不许切」的拒绝已撤。
 - `/api/boot` 失败回 503 + 固定文案 `Boot failed.`（不再转写宿主内部错误原文）；导出/附件的宿主 5xx 同样泛化成 502。
 
+### 冷启动等待链（首读、等待窗与自愈）
+
+冷启动打开 `/` 时文档构建对会话目录的等待由 `POCKET_DOC_WAIT_MS`（现值 20s，`lib/constants.js`）约束。这条等待门**只封「首读失败之后」的窗口**：首读本身的时延由 harness 传输层超时兜底（实测约 30s——pocket.log 2026-12-01 04:04:01 读到 30,007ms），不在本门射程内。窗口内文档先以 syncing 形态（「宿主正在启动」的可见占位）返回、不吐空壳；页侧以固定周期轮询 `/api/boot` 自愈，宿主就绪后页面自行进入会话面。本节是这条语义边界的正本；`lib/constants.js` 注释只留一句指向。
+
 ## 环境变量
 
 > 插件跑在宿主进程内 ⇒ 改这些变量的**生效方式是重启 DeepSeek Harness**，不是刷新页面。
