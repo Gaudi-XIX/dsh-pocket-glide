@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LanMobileBridge, desktopCookieAttributes, pairingRateKey } from '../lib/bridge.js'
-import { PAIRING_PIN_DIGITS } from '../lib/constants.js'
+import { PAIR_CONFIRM_TTL_MS, PAIRING_PIN_DIGITS } from '../lib/constants.js'
 import { startBridge, httpFetch } from './helpers.js'
 
 test('unpaired GET /api/status is rejected with 401', async () => {
@@ -388,8 +388,9 @@ test('pairing state machine: an unanswered request expires with its TTL', async 
     const verified = await verifyPin(t, '123456')
     const { confirmId } = await verified.json()
     const desktop = await t.pairDesktop()
-    // Advance the bridge clock past the 60s confirm window.
-    t.bridge.now = () => Date.now() + 61_000
+    // Advance the bridge clock past the confirm window, which is derived from the
+    // single source rather than restated as a literal here.
+    t.bridge.now = () => Date.now() + PAIR_CONFIRM_TTL_MS + 1_000
     const poll = await t.pollPendingPairing(confirmId)
     assert.deepEqual(await poll.json(), { ok: false, reason: 'expired' })
     assert.equal(poll.headers.get('set-cookie'), null)

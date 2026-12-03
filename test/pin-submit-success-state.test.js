@@ -290,8 +290,9 @@ function reconnectHarness(mode = 'tunnel') {
     'document',
     'fetch',
     'rpc',
+    'showPairWaitHint',
     [
-      extractFn(source, 'function fail(msg){'),
+      extractFn(source, 'function fail(msg,opts){'),
       extractFn(source, 'function showPin(){'),
       extractFn(source, 'function showRescan(){'),
       extractFn(source, 'async function submitPin(event){'),
@@ -321,6 +322,7 @@ function reconnectHarness(mode = 'tunnel') {
       record.rpc += 1
       return Promise.resolve(null)
     },
+    () => {},
   )
 
   return {
@@ -443,7 +445,8 @@ test('D6 失败路径复原按钮，可见重试入口恒为一个（重连页�
     // 整块内容也被换掉，屏上不该留任何重试入口。
     { name: '密码过期需重新扫码', verify: async () => ({ ok: false, rescan: true }), rescan: true },
     { name: 'PIN 不匹配', verify: async () => ({ ok: false }), message: 'invalid' },
-    { name: '等桌面端确认超时', verify: async () => ({ ok: true, pending: true }), pair: async () => { throw new Error('timeout') }, message: 'timeout' },
+    // 2026-12-03：确认超时不再报「网络超时」，真实出口是 T.confirmExpired（电脑没点允许）。
+    { name: '等桌面端确认超时', verify: async () => ({ ok: true, pending: true }), pair: true, message: 'confirmExpired' },
     { name: '网络失败', verify: async () => { throw new Error('network') }, message: 'netFailed' },
     // 被顶掉这条先 showPin()（标题换成密码页文案）再 fail()，故标题按 pinHeading 断。
     { name: '会话被顶掉', verify: async () => { throw Object.assign(new Error('unauthorized'), { unauthorized: true }) }, message: 'superseded', cleared: true, heading: 'pinHeading' },
@@ -452,7 +455,7 @@ test('D6 失败路径复原按钮，可见重试入口恒为一个（重连页�
     await t.test(c.name, async () => {
       const h = reconnectHarness('lan')
       h.setVerify(c.verify)
-      if (c.pair) h.setAwait(c.pair)
+      if (c.pair) h.setAwait(async () => { throw Object.assign(new Error('confirmExpired'), { pinMessage: h.T.confirmExpired }) })
       await h.submit()
       await flush()
       assert.equal(h.dom.all.some((el) => el.id === 'retryAgain'), false, '页面上不存在 #retryAgain 节点')
@@ -470,7 +473,7 @@ test('D6 失败路径复原按钮，可见重试入口恒为一个（重连页�
       assert.equal(h.dom.submit.textContent, h.T.pinSubmit, '按钮标签回到输入态')
       assert.equal(h.dom.submit.classList.contains('is-waiting'), false, '转圈停下')
       assert.equal(h.dom.status.hidden, false, '错误亮出来')
-      const expected = { invalid: h.T.invalid, timeout: h.T.timeout, netFailed: h.T.netFailed, superseded: h.T.superseded }[c.message]
+      const expected = { invalid: h.T.invalid, confirmExpired: h.T.confirmExpired, netFailed: h.T.netFailed, superseded: h.T.superseded }[c.message]
       assert.equal(h.dom.status.textContent, expected, '错误文案对得上这一条路径')
       assert.equal(visibleRetries(h.dom), 1, '失败态可见重试入口恰一个（唯一产地是模板里的 #retryBtn）')
       if (c.cleared) assert.equal(h.dom.pin.value, '', '被顶掉时清空已输入的密码')
@@ -600,6 +603,7 @@ function pairingHarness() {
     'setTimeout',
     'document',
     'fetch',
+    'showPairWaitHint',
     [
       extractFn(source, 'async function submitPin(event){'),
       'return {submitPin}',
@@ -620,6 +624,7 @@ function pairingHarness() {
       record.fetch += 1
       return Promise.resolve({ ok: true })
     },
+    () => {},
   )
 
   return {
@@ -713,14 +718,14 @@ test('D6 失败路径复原按钮（配对页）', async (t) => {
   const cases = [
     { name: 'PIN 不匹配', verify: async () => ({ ok: false }), message: 'invalid' },
     { name: '密码过期需重新扫码', verify: async () => ({ ok: false, rescan: true }), message: 'expired' },
-    { name: '等桌面端确认超时', verify: async () => ({ ok: true, pending: true }), pair: async () => { throw new Error('timeout') }, message: 'timeout' },
+    { name: '等桌面端确认超时', verify: async () => ({ ok: true, pending: true }), pair: true, message: 'confirmExpired' },
     { name: '网络失败', verify: async () => { throw new Error('network') }, message: 'unavailable' },
   ]
   for (const c of cases) {
     await t.test(c.name, async () => {
       const h = pairingHarness()
       h.setVerify(c.verify)
-      if (c.pair) h.setAwait(c.pair)
+      if (c.pair) h.setAwait(async () => { throw Object.assign(new Error('confirmExpired'), { pinMessage: h.T.confirmExpired }) })
       await h.submit()
       await flush()
       assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态')

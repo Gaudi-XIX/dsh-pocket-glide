@@ -120,6 +120,7 @@ function extractDeviceRenderer() {
     devCredExpiry: '凭证到期', devLastSeen: '最后上线', devNeverSeen: '未记录',
     devPermBadge: '通道权限：{v}',
     devExtend: '延长30天',
+    devExpirySoon: '还剩 {n} 天到期',
     revoke: '吊销',
   }
   const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -127,7 +128,7 @@ function extractDeviceRenderer() {
     const d = new Date(v); const p = (n) => String(n).padStart(2, '0')
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes())
   }
-  const deviceCardHtml = new Function('T', 'escHtml', 'formatTimestamp', `${body}\nreturn deviceCardHtml`)(T, escHtml, formatTimestamp)
+  const deviceCardHtml = new Function('T', 'escHtml', 'formatTimestamp', 'expirySoonMs', `${body}\nreturn deviceCardHtml`)(T, escHtml, formatTimestamp, 7 * 86400000)
   return { deviceCardHtml, page, T }
 }
 

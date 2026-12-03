@@ -98,8 +98,14 @@ test('B the pairing requests are never behind the connection card', () => {
   const pending = page.indexOf('<div id="pendingPairings"')
   const pairing = page.indexOf('<div class="pairing-content"')
   assert.ok(card !== -1 && pending !== -1 && pairing !== -1, 'all three blocks are rendered')
-  assert.ok(card < pending, 'the pending host is emitted after the connection card, not under it')
+  // 2026-12-03: the card moved to the page head — above #connection, not after it.
+  // At phone width that is what puts it on the first screen for all three tabs; a
+  // pending pairing is the one thing on this page that waits on the human.
+  assert.ok(pending < card, 'the pending host is emitted before the connection card, at the page head')
   assert.ok(pending < pairing, 'and before the pairing block, so it is above the fold with two phones')
+  const banner = page.indexOf('<div id="expiryBanner"')
+  assert.ok(banner !== -1, 'the expiry banner host is rendered')
+  assert.ok(pending < banner && banner < card, 'the banner sits between the pending host and #connection')
   assert.match(page, /待确认接入/, 'the card copy still ships')
   assert.match(page, /data-action="pair-approve" data-id="p1"/, 'and the approve handle is tappable')
   // An empty list still emits the host: the page script fills it from /desktop/status

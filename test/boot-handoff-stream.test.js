@@ -19,8 +19,9 @@ import { countTailMessages, countVisibleMessageUnits, mobilePageAssets, preloadM
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(join(HERE, '..', 'lib', 'pages.js'), 'utf8')
 
-const WAIT_ZH = '正在与桌面端通信'
-const WAIT_EN = 'Talking to the desktop'
+// 2026-12-03（配对到期修复）：等待文案改成点名真实动作的一句话，两页同步。
+const WAIT_ZH = '等待电脑端确认…'
+const WAIT_EN = 'Waiting for approval on the computer…'
 
 test('R1 both submitPin paths enter the waiting state before their first await', () => {
   assert.equal(SOURCE.split('请在电脑上确认接入').length - 1, 0, 'the old waiting copy is gone from lib/')

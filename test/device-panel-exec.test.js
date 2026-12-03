@@ -117,7 +117,7 @@ function extractFunction(name) {
 // spliced functions are async.
 function spliced(names, env = {}) {
   const body = names.map(extractFunction).join('\n')
-  const sandbox = { ...env }
+  const sandbox = { expirySoonMs: 7 * 86400000, ...env }
   vm.createContext(sandbox)
   vm.runInContext(`(async function(){${body}\nglobalThis.__out = { ${names.join(',')} }\nreturn __out})()`, sandbox)
   // `__out` is set synchronously before the first await, so reading it here is
@@ -401,7 +401,7 @@ test('D the armed revoke state survives a poll() redraw cycle', async () => {
   const fn = spliced(['deviceNote', 'revokeDevice', 'poll'], {
     document: doc, T, fetch: revokeFetch,
     pollBusy: false, modeSwitching: false, tunnelActive: false, pairingUrl: 'http://x',
-    renderPendingPairings: () => {}, applyTunnelPayload: () => {}, syncModeControls: () => {},
+    renderPendingPairings: () => {}, renderExpiryBanner: () => {}, applyTunnelPayload: () => {}, syncModeControls: () => {},
     setTimeout: (fn, ms) => { timers.push(fn); return timers.length },
     clearTimeout: () => {},
   })

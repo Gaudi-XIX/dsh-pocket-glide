@@ -400,30 +400,37 @@ test('T5b a first-time phone is not told its connection was lost', () => {
   assert.match(returning, /<h1 id="heading">连接已断开<\/h1>/, 'a phone that did lose its session still gets the loss wording')
 })
 
-test('T5 fail() paints the /disconnected exit only in tunnel mode', () => {
+test('T5 fail() paints the /disconnected exit only in tunnel mode and only when the caller allows a rescan', () => {
   const tunnelHtml = renderMobileReconnectPage('zh', 'tunnel', {})
   const lanHtml = renderMobileReconnectPage('zh', 'lan', {})
-  const runFail = (html, tunnel) => {
+  const runFail = (html, tunnel, opts) => {
     const src = `
       let created = null
       const els = { status: { textContent: '', hidden: true, after(el) { created = el } }, retryBtn: ${tunnel} ? null : { hidden: true } }
       const T = { tunnelExit: '回电脑旁重新扫码' }
       const TUNNEL = ${tunnel}
       const $ = (id) => els[id]
-      const document = { createElement() { return { id: '', href: '', textContent: '', style: { cssText: '' } } } }
+      const showPairWaitHint = () => {}
+      const document = { createElement() { return { id: '', href: '', textContent: '', style: { cssText: '' } } }, getElementById: () => null }
       ${extractFunction(html, 'fail')}
-      fail('boom')
+      fail('boom', ${opts})
       return { status: els.status, btn: els.retryBtn, created }
     `
     return new Function(src)()
   }
-  const tunnelRun = runFail(tunnelHtml, true)
-  assert.equal(tunnelRun.created.href, '/disconnected', 'tunnel fail renders the exit link')
+  const tunnelRun = runFail(tunnelHtml, true, '{allowRescan:true}')
+  assert.equal(tunnelRun.created.href, '/disconnected', 'tunnel fail renders the exit link when the copy asks for a rescan')
   assert.equal(tunnelRun.created.textContent, '回电脑旁重新扫码')
   assert.equal(tunnelRun.created.id, 'tunnelExit')
   assert.equal(tunnelRun.status.textContent, 'boom', 'the red status line stays')
   assert.equal(tunnelRun.btn, null, 'tunnel has no retry button to show')
-  const lanRun = runFail(lanHtml, false)
+  // Confirmation failures (expired / denied) are not a reachability problem: the phone
+  // is still able to reach the desktop, so no "go back and rescan" link may appear.
+  assert.equal(runFail(tunnelHtml, true, '{}').created, null,
+    'a confirmation failure must not send the phone back to a fresh QR code')
+  assert.equal(runFail(tunnelHtml, true, '').created, null,
+    'calling fail() with no options keeps the link off')
+  const lanRun = runFail(lanHtml, false, '{allowRescan:true}')
   assert.equal(lanRun.created, null, 'lan fail must not render the exit link')
   assert.equal(lanRun.btn.hidden, false, 'lan fail still reveals the retry button')
 })

@@ -81,8 +81,8 @@ test('the PIN page knows the pending-pairing wait: copy keys and the polling org
     assert.match(html, /awaitPairConfirmation/, 'the shared wait organ must be in the page')
   }
   const zh = renderPairingPinPage('zh', null, {})
-  assert.match(zh, /正在与桌面端通信/)
-  assert.match(zh, /桌面端已拒绝接入/)
+  assert.match(zh, /等待电脑端确认…/)
+  assert.match(zh, /电脑端拒绝了这次接入/)
 })
 
 test('the reconnect page shares the pending-pairing wait organ (same /pair/verify contract)', () => {
