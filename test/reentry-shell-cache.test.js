@@ -383,19 +383,24 @@ async function heavyListBridge() {
 const shellBootOf = async (t, cookie) =>
   embeddedBoot(await (await httpFetch(t.base + '/?revalidate=1', { headers: { cookie } })).text())
 
-test('M1 every document ships the stale id lists, and no build mutates the shared snapshot', async () => {
+test('M1 no document ships the id lists: the boot payload defers them and the snapshot stays whole', async () => {
   const { t, cookie, fixture } = await heavyListBridge()
   try {
     const boot = await shellBootOf(t, cookie)
     assert.ok(boot, '七数门全绿 ⇒ 文档必须带 boot')
-    assert.deepEqual(boot.ws.archivedSessionIds, fixture.stale, 'revalidate 文档带全量 archivedSessionIds')
+    assert.equal('archivedSessionIds' in boot.ws, false, '首发包不再带全量 archivedSessionIds')
+    assert.equal('hiddenSessionIds' in boot.ws, false, '首发包不再带 hiddenSessionIds')
+    assert.equal(boot.ws.idListsDeferred, true, '名单按设计推迟：页面靠 workspace.list 按需取回')
+    const bootJson = JSON.stringify(boot)
+    assert.equal(bootJson.includes(fixture.stale[0]), false, '6,000 条陈旧 id 一条都不在文档里')
     assert.ok(Array.isArray(boot.ws.pinnedSessionIds), '置顶清单照旧随文档发行（卡序要用）')
     // 造文档不得回写桥内存里那份共享快照（capBootPayload 只裁 tails，不裁 ws）。
     assert.equal(t.bridge.workspaceSnapshot.archivedSessionIds.length, fixture.stale.length,
       '造文档不回写共享快照')
-    // 导航文档与 revalidate 同档同清单，页面靠这两个字段分「隐藏工作区」与「真无归属」。
+    // 导航文档与 revalidate 同档同标记：两处都走同一个 buildMobileBoot。
     const embedded = embeddedBoot(await (await httpFetch(t.base + '/', { headers: { cookie } })).text())
-    assert.deepEqual(embedded.ws.archivedSessionIds, fixture.stale, '导航文档也带全量 archivedSessionIds')
+    assert.equal(embedded.ws.idListsDeferred, true, '导航文档同样推迟名单')
+    assert.equal('archivedSessionIds' in embedded.ws, false, '导航文档也不带名单')
   } finally {
     await t.stop()
   }
@@ -438,8 +443,9 @@ test('M2/M3 every document keeps every card row: cards paint, three numbers stay
     const ungrouped = ids.filter((id) => !wsIds.includes(id) && !botIds.includes(id))
     assert.equal(wsIds.length + botIds.length + ungrouped.length, ids.length,
       '每张卡画的行数 + 未分组 = 行集总数')
-    assert.ok('archivedSessionIds' in boot.ws,
-      '清单照旧随完整文档发行：卡上有行不靠裁掉这两份清单换空间')
+    assert.equal('archivedSessionIds' in boot.ws, false,
+      '清单不随文档发行：首帧行集由桥侧滤好，名单按需读带回')
+    assert.equal(boot.ws.idListsDeferred, true, '名单推迟的标记在')
   } finally {
     await t.stop()
   }

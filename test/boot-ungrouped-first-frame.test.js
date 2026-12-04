@@ -118,9 +118,11 @@ test('没有未归属行时不补空卡', async () => {
   assert.deepEqual(dataFace(b).neither, [])
 })
 
-test('隐藏工作区成员未解析（hiddenSessionIds 在场且为空）时不补未分组卡', async () => {
+test('隐藏工作区成员未解析（名单推迟 + 声明在场）时不补未分组卡', async () => {
   const b = await boot({ hiddenId: 'hidden-ws' })
-  assert.deepEqual(b.ws.hiddenSessionIds, [], 'fail-closed 档的信号仍在')
+  assert.equal(b.ws.idListsDeferred, true, '名单按设计不随首发包')
+  assert.equal(b.ws.hiddenWsDeclared, true, '「有被屏蔽工作区」这一半信号仍在')
+  assert.equal('hiddenSessionIds' in b.ws, false, '成员 id 不再随首发包')
   assert.equal(dataFace(b).ungroupedItem, undefined,
     '页面 ungroupedCards() 在这一档早退，补进来的项会整张画出，绕过 Truth-Guard 2026-10-28 的判定')
 })

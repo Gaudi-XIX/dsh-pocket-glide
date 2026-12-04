@@ -130,11 +130,16 @@ test('T3-4 a reentry force read refreshes rows but never moves the floor', async
 // 收卡门/重进尾巴腿退役后，页面唯一的补拉点是 bootListPartial 那处裸调用；
 // reentry:true 的标记调用随壳分路一起消失。桥侧 session.list 的 reentry 选项
 // 仍保留（判据 6 不回退既有口径），但页面这一侧不再有第二趟并发腿。
-test('T3-5 the page has no marked reentry leg; only the partial-boot top-up stays', () => {
-  assert.equal(count(pageSource, 'fillListFromServer('), 2, 'one definition plus one unmarked call site')
+test('T3-5 the page has no marked reentry leg; the two unmarked top-ups stay', () => {
+  // 2026-12-04（fix-pocket-boot-payload-slim）：第二条补拉腿进场——首发包不再带
+  // 归档/隐藏 id 名单（ws.idListsDeferred），handoff 文档进主页后要补一趟
+  // fillListFromServer 把名单与全量行集拿回。两处都是裸调用，仍无 reentry 标记。
+  assert.equal(count(pageSource, 'fillListFromServer('), 3, 'one definition plus two unmarked call sites')
   assert.equal(count(pageSource, 'opts&&opts.reentry===true'), 1, 'the guard lives in fillListFromServer only')
   assert.equal(count(pageSource, 'reentry:true'), 0, 'no marked call remains after the shell arm retired')
-  assert.equal(count(pageSource, 'void fillListFromServer().then('), 1, 'the partial-boot top-up call stays unmarked, with a post-fill recheck appended')
+  assert.equal(count(pageSource, 'void fillListFromServer().then('), 2, 'partial-boot top-up + deferred id-list pull, both unmarked with a post-fill recheck')
+  assert.equal(count(pageSource, 'else if(boot&&boot.ws&&boot.ws.idListsDeferred===true)void fillListFromServer().then('), 1,
+    'the deferred id-list pull is the second leg and only fires when the boot said the lists are deferred')
   assert.equal(count(pageSource, "if(window.__POCKET_BOOT_STATE__==='shell')"), 0, 'the shell arm is gone')
 })
 

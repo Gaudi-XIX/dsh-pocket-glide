@@ -54,17 +54,17 @@ const twoWorkspaces = [
   { workspaceId: HIDDEN, title: 'DS Bot', path: 'F:\\DSBOT', sessionIds: ['bot1', 'bot2'] },
 ]
 
-test('the bridge hands over the hidden membership, so the page can tell hidden from orphaned', async () => {
+test('the bridge says a workspace is hidden without shipping its members', async () => {
   const now = Date.now()
   const items = [row('a', now - 1000), row('bot1', now - 1000), row('orphan', now - 1000)]
   const bridge = makeBridge({ items, workspaceItems: twoWorkspaces, hiddenId: HIDDEN })
   const boot = await bridge.buildMobileBoot()
 
-  assert.deepEqual(
-    boot.ws.hiddenSessionIds?.slice().sort(),
-    ['bot1', 'bot2'],
-    'both sessions of the hidden workspace travel as ids: the page cannot derive them (rows carry no workspaceId)',
-  )
+  assert.equal(boot.ws.hiddenWsDeclared, true,
+    'the「something is hidden」half still travels — a boolean, not 957 ids')
+  assert.equal('hiddenSessionIds' in boot.ws, false,
+    'the member list rides the on-demand workspace.list answer instead of the first packet')
+  assert.equal(boot.ws.idListsDeferred, true, 'and the document says so')
   assert.equal(
     boot.ws.items.some((item) => item.workspaceId === HIDDEN),
     false,
@@ -79,6 +79,7 @@ test('nothing hidden, no field: a bridge with no hidden workspace ships no empty
   const boot = await bridge.buildMobileBoot()
 
   assert.equal('hiddenSessionIds' in boot.ws, false, 'an empty set adds nothing to a 1.7 MB document')
+  assert.equal('hiddenWsDeclared' in boot.ws, false, 'nothing hidden, so not even the declaration rides')
 })
 
 // The other half of the same signal (Truth-Guard 2026-10-28 12:1x): a hidden
@@ -86,14 +87,15 @@ test('nothing hidden, no field: a bridge with no hidden workspace ships no empty
 // carrier has only just connected) must still ship the field — an empty list — so
 // the page knows something is hidden. Shipping nothing let those rows fall into
 // the bucket, which is the one boundary the user asked not to break.
-test('a hidden workspace with no resolved members yet ships an empty list, not nothing', async () => {
+test('a hidden workspace with no resolved members yet still declares the exclusion', async () => {
   const now = Date.now()
   const items = [row('a', now - 1000), row('orphan', now - 1000)]
   const bridge = makeBridge({ items, workspaceItems: [twoWorkspaces[0]], hiddenId: HIDDEN })
   const boot = await bridge.buildMobileBoot()
 
-  assert.deepEqual(boot.ws.hiddenSessionIds, [],
-    'the field says「something is hidden」; its emptiness says「not resolved yet」')
+  assert.equal(boot.ws.hiddenWsDeclared, true,
+    'the declaration says「something is hidden」; the deferred marker says「members are not in this packet」')
+  assert.equal('hiddenSessionIds' in boot.ws, false, 'and no member list rides along')
   assert.equal(boot.ws.items.some((item) => item.workspaceId === HIDDEN), false,
     'and the workspace itself is still not among the items')
 })
@@ -431,12 +433,17 @@ test('the F:\\DSBOT workspace stays hidden: its rows never leak in as ungrouped'
 test('the landing stores the hidden membership the bridge sends, and whether it was sent at all', () => {
   assert.match(
     js,
-    /hiddenWsListed=Array\.isArray\(ws\.hiddenSessionIds\)/,
-    'applyBootData is the one door every list answer comes through (boot, loadListData, fillListFromServer)',
+    /idDefer=ws\.idListsDeferred===true/,
+    'applyBootData is the one door every list answer comes through (boot, loadListData, fillListFromServer); a deferred boot is read as such',
   )
   assert.match(
     js,
-    /hiddenWsSessionIds=hiddenWsListed\?ws\.hiddenSessionIds\.filter/,
-    'presence is the signal: an empty list still means「something is hidden」',
+    /hiddenWsListed=idDefer\?true:Array\.isArray\(ws\.hiddenSessionIds\)/,
+    'deferred ⇒ fail closed: the page cannot tell hidden from orphaned, so the bucket stays unpainted',
+  )
+  assert.match(
+    js,
+    /hiddenWsSessionIds=idDefer\?hiddenWsSessionIds:\(hiddenWsListed\?ws\.hiddenSessionIds\.filter/,
+    'a deferred answer keeps the previous ids; a real one replaces them (presence is still the signal)',
   )
 })
