@@ -303,23 +303,18 @@ test('L1 第一、二行取本次 boot 摘要的行数，不取 payload 全量�
   const h = harness({ cards: 4, rows: 4, payloadWs: 4, payloadRows: 402 })
   try {
     assert.equal(h.overlay.hidden, false, '冷启动这一趟卡必须显形')
-    // 判据 R2：露卡那一帧不定稿任何一行——值先进 ovState，写文字的是阶梯一拍一行。
-    for (const slot of h.rows) assert.equal(slot.cell._final, false, '露卡那一帧没有哪一行被定稿')
-    // 判据 3a／1：第 0 行取 botSessions（bots 2 + rooms 1=3），不是 payload 全长。
-    h.tick(STEP_MS)
+    // 2026-12-05 复验 E3a：摘要齐的一趟四格一帧落屏（旧 R2/R3 的逐拍定稿在这趟作废）；
+    // 阶梯只负责末行「已就绪」与收卡节奏。
+    for (const slot of h.rows.slice(0, 4)) assert.equal(slot.cell._final, true, '露卡那一帧四格已定稿')
     assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群', '第 0 行＝三区画出行数合计（只读 botSessions 单键）')
-    assert.equal(h.rows[0].cell._final, true, '第 0 行第一拍定稿')
-    assert.equal(h.rows[1].cell._final, false, '同一帧不许把第 1 行一起定稿（判据 R2/R3）')
-    h.tick(STEP_MS)
     assert.equal(h.rows[1].cell.textContent, '4 个工作区', '第 1 行取摘要的工作区数')
-    h.tick(STEP_MS)
     assert.equal(h.rows[2].cell.textContent, '4 个会话', '第 2 行取摘要的会话数，不是 payload 的 402 行')
-    h.tick(STEP_MS)
     assert.equal(h.rows[3].cell.textContent, '3 条消息', '第 3 行取摘要的消息数')
     assert.equal(h.ovState[0], 3, '第 0 槽＝boot 摘要的 botSessions（bots 2 + rooms 1）')
     assert.equal(h.ovState[1], 4, '第 1 槽＝boot 摘要的 4 张 .ws-card')
     assert.equal(h.ovState[2], 4, '第 2 槽＝boot 摘要的 4 行 .task-row，不是 payload 的 402 行')
-    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '前四行刚定稿，末行还没写')
+    assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '四格已定稿，末行还没写')
+    advance(h, 4)
     h.ovReady()
     h.tick(STEP_MS)
     assert.equal(h.rows[4].cell.textContent, '已就绪')
@@ -333,25 +328,21 @@ test('L1 第一、二行取本次 boot 摘要的行数，不取 payload 全量�
 test('L2 逐行定稿、末格未就绪前不成值、fail-closed 收卡不补 0', () => {
   const h = harness({ cards: 2, rows: 6 })
   try {
-    // 判据 1／3a：门内有可用摘要 ⇒ 露卡；写法按 R2/R3 逐拍走，不在一帧里写满。
+    // 判据 1／3a + 2026-12-05 E3a：摘要齐 ⇒ 露卡且四格一帧落屏。
     assert.equal(h.overlay.hidden, false, '有可用摘要就露卡')
-    h.tick(STEP_MS)
     assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群')
-    assert.equal(h.rows[1].cell._final, false, '第 1 行还没轮到自己')
-    h.tick(STEP_MS)
     assert.equal(h.rows[1].cell.textContent, '4 个工作区')
-    h.tick(STEP_MS)
     assert.equal(h.rows[2].cell.textContent, '4 个会话')
+    assert.equal(h.rows[3].cell.textContent, '3 条消息')
     assert.equal(h.ovState[4], -1, '第 5 格（就绪文案）未就绪前不写')
     assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '末行不许写「已就绪」')
-    assert.equal(h.rows[3].cell.textContent, '', '第 3 行还没轮到自己，留白（不定稿成空白）')
-    // 纵深防御的 fail-closed 路（经过门内写数后公开路径已不可达，靠改写替身状态覆盖）：
-    // 第四格迟迟没有真值 ⇒ halt 收卡、不写「已就绪」、已定稿的读数不被补写成占位 0（判据 R15-5）。
+    // fail-closed 路（经过门内写数后公开路径已不可达，靠改写替身状态覆盖）：
+    // 缺一格真值 ⇒ halt 收卡、不写「已就绪」、已画出的读数不被补写成占位 0（判据 R15-5）。
     h.ovState[3] = -1
     h.ovReady()
     assert.equal(h.overlay.hidden, true, '还有行没读到真值 ⇒ halt 并收卡离场')
     assert.equal(h.rows[4].cell.textContent.includes('已就绪'), false, '末行不许写「已就绪」')
-    assert.equal(h.rows[3].cell.textContent, '', '缺值的那行保持留白，不写 0')
+    assert.equal(h.rows[3].cell.textContent, '3 条消息', '已画出的格保持原值，halt 不补写 0')
     assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群', '收口时不许改写已定稿的读数')
     assert.equal(h.rows[2].cell.textContent, '4 个会话', '已定稿的读数保持原值')
   } finally {
@@ -811,7 +802,7 @@ test('R6 数据真失败（ovFail）：留白收卡 + #listError 亮出网络自
     h.ovFail()
     assert.equal(h.overlay.hidden, true, '数据层失败就收卡（fail-closed，网络自己报的）')
     assert.equal(h.ovState[4], -1, '没收齐就不写「已就绪」')
-    assert.equal(h.rows[3].cell._final, false, '未定稿的格保持留白，不写假数')
+    assert.equal(h.rows[3].cell.textContent, '3 条消息', '已画出的读数保持原值，不补写假数 0')
   } finally {
     h.stop()
   }

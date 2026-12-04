@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
 import { LanMobileBridge } from '../lib/bridge.js'
 import { renderMobilePage } from '../lib/pages.js'
-import { POCKET_CLIENT_BOOT_POLL_MS, POCKET_CLIENT_POLL_MAX, POCKET_BOOT_TAIL_STALL_MS } from '../lib/constants.js'
+import { POCKET_CLIENT_BOOT_POLL_MS, POCKET_CLIENT_POLL_MAX, POCKET_BOOT_TAIL_STALL_MS, POCKET_DOC_PAIRED_BOOT_WAIT_MS } from '../lib/constants.js'
 import { BOOT_PAYLOAD_CAP_BYTES } from '../lib/bridge.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -88,6 +88,45 @@ test('t10: the payload cap may not eat the tails it cannot pay for', () => {
   }
   const trimmed = LanMobileBridge.prototype.capBootPayload.call({}, small)
   assert.ok(trimmed.bytes <= BOOT_PAYLOAD_CAP_BYTES, 'a payload the cap can reach is still trimmed')
+})
+
+test('t13: the document never waits a pending paired-boot flight', async () => {
+  // 2026-12-05 复验 E2c：flight 里可能正等整轮 host 清单读（pocket.log 实测 15.3 s／36.9 s），
+  // 文档等它就把 build 拖到 9–12 s。默认上限就是 POCKET_DOC_PAIRED_BOOT_WAIT_MS。
+  assert.equal(POCKET_DOC_PAIRED_BOOT_WAIT_MS, 300)
+  const bridge = Object.create(LanMobileBridge.prototype)
+  let released = 0
+  bridge._pairedBootFlight = new Promise((resolve) => { setTimeout(() => { released += 1; resolve({ ws: 1 }) }, 400) })
+  const t0 = Date.now()
+  const taken = await bridge.takePairedBoot()
+  assert.equal(taken, null, 'a pending paired boot must not hold the document')
+  assert.ok(Date.now() - t0 < 350, 'the wait is capped at POCKET_DOC_PAIRED_BOOT_WAIT_MS')
+  assert.notEqual(bridge._pairedBootFlight, null, 'the flight stays: it lands for the next document')
+  await new Promise((r) => setTimeout(r, 450))
+  assert.equal(released, 1, 'the prewarm leg still finished on its own')
+})
+
+test('t14: the doc leg takes the value in hand instead of the in-flight read', async () => {
+  const bridge = Object.create(LanMobileBridge.prototype)
+  bridge.noteSessionListRead = () => {}
+  bridge.fetchSessionListIntoCache = () => new Promise(() => {})
+  bridge._sessionListCache = { at: Date.now(), promise: new Promise(() => {}) }
+  bridge._sessionListValue = { at: Date.now() - 1000, result: { ok: true, value: { items: [{ sessionId: 's-1', updatedAt: Date.now() }] } } }
+  const got = await bridge.cachedSessionList(false, { staleOk: true, docFast: true })
+  assert.equal(got.ok, true, 'docFast answers from the catalogue already in hand')
+  assert.equal(got.value.items.length, 1)
+  bridge._sessionListValue = undefined
+  const none = await bridge.cachedSessionList(false, { staleOk: true, docFast: true })
+  assert.equal(none.ok, false, 'nothing in hand => the document degrades instead of waiting for the Host')
+})
+
+test('t15: the full-summary card paints all four cells before the ladder runs', () => {
+  const at = pageSrc.indexOf('}else if(bootOv&&ovSummary){')
+  assert.ok(at > 0, 'the full-summary branch is in the shipped card')
+  const seg = pageSrc.slice(at, at + 900)
+  const painted = seg.indexOf('ovPaint();')
+  const ladder = seg.indexOf('ladderRun(')
+  assert.ok(painted > 0 && ladder > painted, 'ovPaint writes the four cells in the reveal frame, before the ladder')
 })
 
 test('t11: the poll enters only on a full summary, after painting all four cells', () => {
