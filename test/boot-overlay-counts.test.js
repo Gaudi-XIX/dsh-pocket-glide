@@ -368,10 +368,10 @@ test('门不过的那一趟留卡等待、四格一格都不成假值（本次�
     ['ready 为 false（冷摘要）', { stageSummary: { ready: false, workspaces: 0, sessions: 0, messages: 0 } }],
     ['三格缺一', { stageSummary: { ready: true, syncReady: true, workspaces: 1, sessions: 2 } }],
     ['有一格不是数', { stageSummary: { ready: true, syncReady: true, workspaces: '1', sessions: 2, messages: 3 } }],
-    ['syncReady=false', { stageSummary: { ...SUMMARY, syncReady: false } }]
+    ['syncReady=false', { stageSummary: { ...SUMMARY, syncReady: false } }, [3, 4, 4, 3, -1]]
   ]
   const waitText = pageLabels().syncingMessages
-  for (const [why, bootPayload] of bad) {
+  for (const [why, bootPayload, expectedState] of bad) {
     const h = harness({ bootPayload })
     try {
       assert.equal(h.overlay.hidden, false, `${why}：卡留在场上等待，不藏卡放行`)
@@ -381,7 +381,7 @@ test('门不过的那一趟留卡等待、四格一格都不成假值（本次�
       // 这条只钉「确无新数据到达」：harness 没有触发 ovSettle/bootResettle，12s 档也没到。
       // 「数据真就位后必须收卡」由下面两条 B1 用例钉，二者合起来才是完整的留卡语义。
       assert.equal(h.overlay.hidden, false, `${why}：没有新数据、也没到收口判据时不自己收卡放行`)
-      assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], `${why}：五格一格都不许被写成读数`)
+      assert.deepEqual(h.ovState, expectedState || [-1, -1, -1, -1, -1], `${why}：只有真有数的格才写`)
     } finally {
       h.stop()
     }
@@ -398,7 +398,7 @@ test('B1-1 首份 syncReady=false 留卡 → 可见行真就位后必须收卡�
   try {
     assert.equal(h.overlay.hidden, false, '首份未就绪：留卡，不藏卡放行')
     assert.equal(h.ovLadder, null, '首份未就绪：不启数字阶梯')
-    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '首份未就绪：五格留白')
+    assert.deepEqual(h.ovState, [3, 4, 4, 3, -1], '判据 E3a：前三格为真值、末格留白')
     h.bootMark()
     await h.ovSettle()
     assert.equal(h.overlay.hidden, false, '可见行还没真就位时不收卡')
@@ -406,7 +406,7 @@ test('B1-1 首份 syncReady=false 留卡 → 可见行真就位后必须收卡�
     ready = true
     await h.ovSettle()
     assert.equal(h.overlay.hidden, true, '本次预载尾巴与可见行真就位后必须收卡')
-    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], 'pending 态收卡不带假读数')
+    assert.deepEqual(h.ovState, [3, 4, 4, 3, -1], 'pending 态写的是摘要真值，不补假读数')
   } finally {
     h.stop()
   }
@@ -428,7 +428,7 @@ test('Minor-2 首帧之后的补拉触发点在 pending 态也必须真的收卡
     // 让触发段自己发起的那趟 ovSettle 走完（不在这里替它调 ovSettle：那样变异就抓不到了）
     for (let i = 0; i < 8; i += 1) await Promise.resolve()
     assert.equal(h.overlay.hidden, true, 'pending 态 + 可见行就绪 ⇒ 触发点必须收卡')
-    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '收卡不带假读数')
+    assert.deepEqual(h.ovState, [3, 4, 4, 3, -1], '收卡只带摘要真值')
   } finally {
     h.stop()
   }
@@ -455,7 +455,7 @@ test('Minor-2 列表补拉回来的那一支同样要在 pending 态收卡（`.t
     release()
     for (let i = 0; i < 8; i += 1) await Promise.resolve()
     assert.equal(h.overlay.hidden, true, '补拉回来且可见行就绪 ⇒ `.then` 那支必须收卡')
-    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '收卡不带假读数')
+    assert.deepEqual(h.ovState, [3, 4, 4, 3, -1], '收卡只带摘要真值')
   } finally {
     h.stop()
   }
@@ -478,7 +478,7 @@ test('B1-2 首份 syncReady=false 留卡 → 数据层失败 fail-closed 收卡�
   try {
     assert.equal(h.overlay.hidden, true, 'pending 那趟数据层失败也必须 fail-closed 收卡')
     assert.equal(h.listError.textContent, '列表没读出来', '网络原文交给 #listError')
-    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], 'fail-closed 也不写假读数')
+    assert.deepEqual(h.ovState, [3, 4, 4, 3, -1], 'fail-closed 也不写假读数')
   } finally {
     h.stop()
   }
@@ -675,7 +675,7 @@ test('R2 messages 为 null（数不出来）留卡等待：显示门六格真值
     assert.equal(h.overlay.hidden, false, 'messages=null 留卡等待，不藏卡放行')
     assert.equal(h.ovLadder, null, '阶梯不启动')
     assert.equal(h.bootNote.textContent, pageLabels().syncingMessages, '只写同步等待文案')
-    assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '第四格空着不写假数')
+    assert.deepEqual(h.ovState, [3, 4, 4, -1, -1], '前三格真值照写，第四格空着不写假数')
   } finally {
     h.stop()
   }

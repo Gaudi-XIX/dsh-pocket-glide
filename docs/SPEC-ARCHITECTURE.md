@@ -198,7 +198,7 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 
 ### 冷启动等待链（首读、等待窗与自愈）
 
-冷启动打开 `/` 时文档构建对会话目录的等待由 `POCKET_DOC_WAIT_MS`（现值 20s，`lib/constants.js`）约束。这条等待门**只封「首读失败之后」的窗口**：首读本身的时延由 harness 传输层超时兜底（实测约 30s——pocket.log 2026-12-01 04:04:01 读到 30,007ms），不在本门射程内。窗口内文档先以 syncing 形态（「宿主正在启动」的可见占位）返回、不吐空壳；页侧以固定周期轮询 `/api/boot` 自愈，宿主就绪后页面自行进入会话面。本节是这条语义边界的正本；`lib/constants.js` 注释只留一句指向。
+2026-12-04 fix-pocket-entry-speed 后：文档不再为会话目录等满 20s。`POCKET_DOC_WAIT_MS` 已退役，换成 `POCKET_BOOT_TAIL_STALL_MS=4_500`（尾巴腿「多久没有新尾巴落地」的 stall 窗口）。`renderMobilePage()` 走 `buildMobileBoot({ docFast: true })`：清单已在手就带完整 boot 载荷出门；冷宿主则最多等一次有界首读（250ms），仍未落地即落 `boot=syncing` 立刻返回，并把真读交给 `prewarmMobileBoot('doc')`。页侧以 200ms 的快轮拉 `/api/boot?fast=1`（缓存只读、后台单飞预热），总数上限 600×200=120,000ms，与 `POCKET_COLD_PREWARM_BUDGET_MS` 同步结束。进主页仍要求六格真值与 `syncReady===true`，没有「到点强行放人」。尾巴缓存以 `(sessionId, updatedAt)` 记账，宿主重启后没有 `projections.asOfSeq` 的行也照记，故跨趟可复用；预算耗尽返回已到手部分和明确未齐。本节是这条语义边界的正本；`lib/constants.js` 注释给出读数出处。
 
 ## 环境变量
 

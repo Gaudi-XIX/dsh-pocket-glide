@@ -1200,7 +1200,11 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   实测 zh 308 947（css 50 808 + js 258 139）/ en 308 869（css 50 808 + js 258 061）。
 //   按台账公式 max(zh,en) + 8 192 = 317 139，向上取整到千位 ⇒ 318 000
 //   （余量 9 053 / 9 131，均 ≥ 8 000 硬底）。提额回执同上批，记入 handoff/ship-log.md。
-const ASSET_BUDGET_BYTES = 318_000
+// 2026-12-04 fix-pocket-entry-speed：过渡卡门拆成数字门/进主页门，并把轮询改成快轮，
+// 出货脚本因此增长；实测 zh 310 856 / en 310 75x（css 不变、js 含两门与快轮）。
+// 按台账公式 max + 8 192 = 319 048，向上取整到千位 ⇒ 320 000（余量 ≥ 9 000 B）。
+// 这是有意提额，回执记入本卡 ship-log / reflux。
+const ASSET_BUDGET_BYTES = 320_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //

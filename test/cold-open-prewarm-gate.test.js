@@ -40,7 +40,7 @@ function makeBridge() {
 
 /** 从发行 bootstrap 源里按大括号配平切出 D4 轮询块。 */
 function extractSyncingPollBlock(source) {
-  const start = source.indexOf("if(window.__POCKET_BOOT_STATE__==='syncing'){")
+  const start = source.indexOf('if(bootOv&&!bootOv.hidden){')
   assert.ok(start >= 0, 'the D4 polling block is in the shipped bootstrap')
   let depth = 0
   for (let i = start; i < source.length; i++) {
@@ -137,7 +137,7 @@ function runPollBlock(fixtures, options = {}) {
   return { timers, pagehide, ...api }
 }
 
-test('AC1a a slow Host list lands inside the doc wait as an embedded document', async () => {
+test('AC1a a slow Host list no longer holds the document — the card polls instead', async () => {
   const t = await startBridge({ harness: 'fake' })
   try {
     const cookie = await t.pairMobile()
@@ -181,10 +181,12 @@ test('AC1a a slow Host list lands inside the doc wait as an embedded document', 
     const response = await httpFetch(t.base + '/', { headers: { cookie } })
     assert.equal(response.status, 200)
     const body = await response.text()
-    assert.ok(body.length > 100000, 'the document carries the payload, bytes=' + body.length + ' logs=' + JSON.stringify(t.logs.map((l) => l.message ?? l)))
-    assert.match(body, /window\.__POCKET_BOOT__=/, 'the embedded payload rides the document')
-    assert.doesNotMatch(body, /__POCKET_BOOT_STATE__="syncing"/, 'no syncing shape')
-    assert.doesNotMatch(body, /宿主正在启动/, 'an embedded document carries no syncing copy')
+    // 判据 E2c：文档不再为清单等 20 s。慢读没落地时立刻落 syncing 形状，页面自己显示进度。
+    assert.ok(body.length < 100000, 'the document arrives without waiting for the slow payload, bytes=' + body.length)
+    assert.match(body, /__POCKET_BOOT_STATE__="syncing"/, 'syncing shape reaches the phone first')
+    assert.doesNotMatch(body, /window\.__POCKET_BOOT__=/, 'no fat payload embedded')
+    const build = /build=(\d+)/.exec(t.logs.map((l) => l.message ?? l).join(' '))
+    assert.ok(build && Number(build[1]) < 1000, 'the document build is not dominated by the catalogue read')
   } finally { await t.stop() }
 })
 
