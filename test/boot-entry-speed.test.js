@@ -7,6 +7,7 @@ import { join, dirname } from 'node:path'
 import { LanMobileBridge } from '../lib/bridge.js'
 import { renderMobilePage } from '../lib/pages.js'
 import { POCKET_CLIENT_BOOT_POLL_MS, POCKET_CLIENT_POLL_MAX, POCKET_BOOT_TAIL_STALL_MS } from '../lib/constants.js'
+import { BOOT_PAYLOAD_CAP_BYTES } from '../lib/bridge.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const bridgeSrc = readFileSync(join(HERE, '../lib/bridge.js'), 'utf8')
@@ -49,14 +50,105 @@ test('t4: cacheOnly never touches the host', async () => {
 
 test('t5: the numbers gate paints while the entry gate stays shut', () => {
   assert.match(pageSrc, /const ovNumbers=/)
-  assert.match(pageSrc, /if\(ovNumbers\(bootSummary\)\)ovData\(bootSummary\)/)
+  // 2026-12-04：分支 3 没有阶梯，ovData 只写 ovState，屏上仍是空白（验收 walk8 逐帧全空）。
+  // 数字门现在直接写格子。
+  assert.match(pageSrc, /if\(ovNumbers\(bootSummary\)\)ovPaint\(bootSummary\)/)
   assert.match(pageSrc, /else if\(bootOv&&ovSummary\)/)
+})
+
+test('t9: the poll stops when the card is dismissed, not on every ovSettle', () => {
+  // 2026-12-04 验收根因：ovSettle 在启动同一 tick 就跑，首句 bootPollStop 让 200ms 定时器
+  // 永不到点、页面 0 次 /api/boot。停止职责归收卡腿；ovSettle 不许再清。
+  assert.doesNotMatch(pageSrc, /const ovSettle=async\(\)=>\{bootPollStop\(\)/)
+  assert.match(pageSrc, /const ovEnter=\(\)=>\{ovStopSlow\(\);bootPollStop\(\)/)
+  assert.match(pageSrc, /const ovPendingSettle=\(\)=>\{[^\n]*bootPollStop\(\)/)
+  assert.match(pageSrc, /const ovFail=\(\)=>\{[^\n]*bootPollStop\(\)/)
+  // 轮询块自己：卡已收就停，且每次续挂都走同源常量。
+  assert.match(pageSrc, /if\(bootOv&&bootOv.hidden\)\{bootPollStop\(\);return\}/)
+})
+
+test('t10: the payload cap may not eat the tails it cannot pay for', () => {
+  // ws 单项就超上限时（实机 ws=367,055 B、上限 300,000 B），删尾巴降不进上限，却把
+  // syncReady/messages 打成 false。这一档必须原样保留尾巴。
+  const events = [{ event: { type: 'user/message', seq: 1, data: { text: 'hello' } } }]
+  const payload = {
+    ws: { items: [], blob: 'a'.repeat(BOOT_PAYLOAD_CAP_BYTES) },
+    sess: { items: [] },
+    tails: { 's-1': { updatedAt: 1, events, hasMore: false } },
+  }
+  const result = LanMobileBridge.prototype.capBootPayload.call({}, payload)
+  assert.equal(result.dropped, 0, 'trimming cannot reach the cap — nothing may be dropped')
+  assert.ok(payload.tails['s-1'], 'the tail survives')
+  assert.ok(result.bytes > BOOT_PAYLOAD_CAP_BYTES, 'the unattainable cap is reported honestly')
+  // 固定半截低于上限时照旧裁：这条防止上面的豁免变成「永不裁」。
+  const small = {
+    ws: { items: [] },
+    sess: { items: [] },
+    tails: { 's-1': { updatedAt: 1, events: [{ event: { type: 'user/message', seq: 1, data: { text: 'x'.repeat(BOOT_PAYLOAD_CAP_BYTES) } } }] } },
+  }
+  const trimmed = LanMobileBridge.prototype.capBootPayload.call({}, small)
+  assert.ok(trimmed.bytes <= BOOT_PAYLOAD_CAP_BYTES, 'a payload the cap can reach is still trimmed')
+})
+
+test('t11: the poll enters only on a full summary, after painting all four cells', () => {
+  assert.match(pageSrc, /if\(sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{ovPaint\(sm\);ovEnter\(\)\}/)
+  assert.match(pageSrc, /const ovPaint=\(s\)=>\{if\(s\)ovData\(s\)/)
 })
 
 test('t6: a full summary dismisses the card at once', () => {
   assert.match(pageSrc, /const ovEnter=/)
   assert.match(pageSrc, /ovEnter\(\)/)
   assert.match(pageSrc, /if\(bootOv&&ovSummary&&boot===cachedBoot\)\{bootOv\.hidden=true;\}/)
+})
+test('t12: the shipped poll asks /api/boot every 200ms until a full summary enters', async () => {
+  // 2026-12-04 验收：页面全程 0 次 /api/boot。这条把「出货文档里那段轮询真身」抠出来用真定时器
+  // 跑一遍，量的是请求次数与间隔，不是字符串。三个 partial（messages=null）之后来一份全摘要：
+  // 数字先上屏（ovPaint），再收卡（ovEnter）。
+  const partial = { ws: { items: [] }, sess: { items: [] }, stageSummary: { ready: true, workspaces: 4, sessions: 10, messages: null, bots: 6, botSessions: 6, rooms: 0, syncReady: false } }
+  const full = { ws: { items: [] }, sess: { items: [] }, stageSummary: { ready: true, workspaces: 4, sessions: 10, messages: 12, bots: 6, botSessions: 6, rooms: 0, syncReady: true } }
+  const html = renderMobilePage({ locale: 'zh', boot: JSON.stringify(partial) })
+  const start = html.indexOf('if(bootOv&&!bootOv.hidden){')
+  assert.ok(start >= 0, 'the shipped polling block is in the document')
+  let depth = 0
+  let end = -1
+  for (let i = start; i < html.length; i++) {
+    if (html[i] === '{') depth += 1
+    else if (html[i] === '}') { depth -= 1; if (depth === 0) { end = i + 1; break } }
+  }
+  assert.ok(end > start, 'the polling block is balanced')
+  const block = html.slice(start, end)
+  const sink = { at: [], painted: [], entered: 0, stopped: 0, answers: 0 }
+  const body = [
+    'var bootOv={hidden:false},boot=null,qy=false,bootPollTimer=null;',
+    'var bootPollStop=()=>{if(bootPollTimer){clearTimeout(bootPollTimer);bootPollTimer=null;sink.stopped+=1}};',
+    'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
+    'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',
+    'var ovPaint=(s)=>sink.painted.push({at:Date.now(),messages:s&&s.messages});',
+    'var ovEnter=()=>{sink.entered+=1;bootPollStop();bootOv.hidden=true};',
+    'var ovSettle=async()=>{};',
+    'var applyBootData=()=>{};',
+    'var $=()=>({textContent:\'\',innerHTML:\'\'});',
+    'var L={coldReturn:[\'one\'],hostStarting:\'host\'};',
+    'var window={__POCKET_BOOT_STATE__:\'syncing\',addEventListener(){}};',
+    block,
+  ].join('\n')
+  const run = new Function('sink', 'fetch', 'setTimeout', 'clearTimeout', body)
+  const payloads = [partial, partial, partial, full]
+  const fetchStub = async () => { sink.at.push(Date.now() - t0); const p = payloads[Math.min(sink.answers, payloads.length - 1)]; sink.answers += 1; return { ok: true, json: async () => p } }
+  const t0 = Date.now()
+  run(sink, fetchStub, setTimeout, clearTimeout)
+  const deadline = Date.now() + 4000
+  while (sink.entered === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25))
+  assert.equal(sink.answers, 4, 'the poll asks exactly until the full summary arrives')
+  assert.equal(sink.entered, 1, 'the full summary enters the landing')
+  assert.equal(sink.stopped, 1, 'entering stops the poll timer')
+  // 每一趟 partial 也上屏（有值的格先出数），最后一趟全摘要把第 4 格补上，再收卡。
+  assert.deepEqual(sink.painted.map((p) => p.messages), [null, null, null, 12], 'the full summary is painted before entering')
+  assert.ok(sink.at[0] >= 150, 'the first poll waits one interval, it does not fire in the same tick: ' + sink.at[0])
+  for (let i = 1; i < sink.at.length; i++) {
+    const gap = sink.at[i] - sink.at[i - 1]
+    assert.ok(gap >= 120 && gap <= 450, 'poll ' + i + ' gap must be the 200ms cadence, saw ' + gap)
+  }
 })
 
 test('t7: the fast poll and its budget are one source', () => {

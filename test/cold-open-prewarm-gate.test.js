@@ -69,7 +69,7 @@ function extractOuterPollTimer(source) {
 /** 切出三条收卡腿：fail-closed（ovFail）、pending 收卡（ovPendingSettle）与总腿（ovSettle）。 */
 function extractSettleLegs(source) {
   const legs = {}
-  for (const name of ['ovFail', 'ovPendingSettle']) {
+  for (const name of ['ovFail', 'ovPendingSettle', 'ovEnter']) {
     const at = source.indexOf('const ' + name + '=')
     assert.ok(at >= 0, name + ' is in the shipped bootstrap')
     legs[name] = source.slice(at, source.indexOf('\n', at))
@@ -123,7 +123,7 @@ function runPollBlock(fixtures, options = {}) {
       + 'const ovReady=()=>{bootOv.hidden=true};\n'
     : ''
   const tail = withLegs
-    ? legs.ovFail + '\n' + legs.ovPendingSettle + '\n' + legs.ovSettle + '\nreturn {ovFail,ovPendingSettle,ovSettle};\n'
+    ? legs.ovFail + '\n' + legs.ovPendingSettle + '\n' + legs.ovEnter + '\n' + legs.ovSettle + '\nreturn {ovFail,ovPendingSettle,ovEnter,ovSettle};\n'
     : ''
   const body = prelude + outer + '\n' + block + '\n' + tail
   const names = ['window', 'fetch', 'setTimeout', 'clearTimeout', 'applyBootData']
@@ -285,8 +285,9 @@ test('AC1c-c every settle leg and the page unload hook clear the poll timer', as
   unloadingRun.pagehide[0]()
   assert.equal(unloadingRun.timers.length, 0, 'the page unload hook clears the pending poll timer')
 
-  // 收卡总腿：ovSettle 自己就得清（qp=false ⇒ 这一趟不走 ovPendingSettle 那条腿，
-  // 于是能清掉它的只有 ovSettle 自己那一行——删掉那行，本用例红）。
+  // 收卡总腿（2026-12-04 验收改口径）：ovSettle 不再清轮询 timer。那条清理在启动同一
+  // tick 就执行，会把刚挂上的 200ms 定时器一起清掉，页面因此 0 次 /api/boot。停止职责
+  // 只归收卡腿（ovEnter／ovPendingSettle／ovFail）与页面卸载。
   const settling = fresh()
   const settlingRun = runPollBlock(settling.fixtures, { withLegs: true, qp: false })
   const tick = settlingRun.timers.shift()
@@ -294,8 +295,15 @@ test('AC1c-c every settle leg and the page unload hook clear the poll timer', as
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(settlingRun.timers.length, 1, 'the poll rescheduled itself after the Host stayed silent')
   await settlingRun.ovSettle()
-  assert.equal(settlingRun.timers.length, 0, 'ovSettle clears the pending poll timer')
+  assert.equal(settlingRun.timers.length, 1, 'ovSettle must not clear the pending poll timer')
   assert.equal(settling.bootOv.hidden, true, 'the card collapsed')
+
+  // 进主页那条腿（全门到达）：它自己清。
+  const entering = fresh()
+  const enteringRun = runPollBlock(entering.fixtures, { withLegs: true })
+  assert.equal(enteringRun.timers.length, 1, 'the entry leg starts from a scheduled tick')
+  enteringRun.ovEnter()
+  assert.equal(enteringRun.timers.length, 0, 'ovEnter clears the pending poll timer')
 
   // 收卡之后醒过来的那一趟不许再发 /api/boot——多打一次就是多一次宿主读。
   const fetchesBefore = fetches
