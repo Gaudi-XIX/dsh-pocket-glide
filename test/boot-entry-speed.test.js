@@ -260,3 +260,34 @@ test('t18: the document leg never waits the list read — measured', async () =>
   assert.ok(elapsed < 700, '文档腿吃掉 ' + elapsed + 'ms，越过 300+250 上界')
   assert.equal(prewarms, 2, '两次都交给预热腿去读，文档请求里不等')
 })
+
+test('t19: a catalogue older than the 60 s window never makes the document leg wait', async () => {
+  // 2026-12-06 复验（E2c）：清单 >60 s 旧、清单读又在飞且永不落地时，旧判定跳过 250 ms 短竞争、
+  // 落进 fetchSessionListIntoCache 等宿主（pocket.log 实测 build=9248 / 10550 / 10864 ms）。
+  // 修后：文档腿手里的值不分年龄直接用，build 与那次读无关。
+  const bridge = Object.create(LanMobileBridge.prototype)
+  bridge.logs = []
+  bridge.log = () => {}
+  bridge.locale = () => 'zh'
+  bridge.now = () => Date.now()
+  bridge.pendingQuestions = new Map()
+  bridge.workspaceSnapshot = { items: [] }
+  bridge.cachedSettings = async () => ({ ok: true, value: {} })
+  bridge.noteSavings = () => {}
+  bridge.noteSessionListRead = () => {}
+  bridge.botNamesForSessions = async () => ({})
+  bridge.sessionListPeek = () => ({ ok: true, value: { items: [] } })
+  let prewarms = 0
+  bridge.prewarmMobileBoot = () => { prewarms += 1 }
+  let kicked = false
+  bridge.fetchSessionListIntoCache = () => { kicked = true; return new Promise(() => {}) }
+  bridge._sessionListCache = { at: Date.now() - 70000, promise: new Promise(() => {}) }
+  bridge._sessionListValue = { at: Date.now() - 70000, result: { ok: true, value: { items: [{ sessionId: 'yesterday', updatedAt: 1, workspaceId: 'w-1' }] } } }
+  const t0 = Date.now()
+  const payload = await bridge.buildMobileBoot({ docFast: true })
+  const elapsed = Date.now() - t0
+  assert.ok(elapsed < 400, 'build 吃掉 ' + elapsed + 'ms，说明它等了那次清单读')
+  assert.ok(payload && Array.isArray(payload.sess.items), '旧清单在手里 ⇒ 文档带数发出，不落 syncing')
+  assert.equal(payload.sess.items[0].sessionId, 'yesterday', '返回值来自手里那份旧清单')
+  assert.equal(kicked, true, '旧值照旧踢一次后台刷新，但不等它（boot-list-stale 第 4 条）')
+})
