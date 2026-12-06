@@ -42,7 +42,7 @@ test('the rendered asset wires bot.earlier into the session open path', () => {
   const js = assets.zh.js
   assert.ok(js.includes("rpc('bot.earlier',{sessionId:sid,cursor:earlierCursor})"),
     'the bridge call carries the session and the page cursor')
-  assert.ok(js.includes('activeSession=id;resetEarlierParts();'),
+  assert.ok(js.includes("activeSession=id;resetEarlierParts();if(typeof partShown!=='undefined'&&partShown&&typeof partShown.add==='function')partShown.add(id);"),
     'opening a session clears the previous feed before the summary read')
   assert.ok(js.includes('startEarlierParts();'),
     'opening a session preloads the earlier feed')
