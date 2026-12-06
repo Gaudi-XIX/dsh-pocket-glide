@@ -228,7 +228,9 @@ test('REQ3 the handoff landing refills its short list like every other route', (
 test('REQ3 a completed refill clears the partial flag so the notice stops', () => {
   // Anchor followed to the new signature by change 2026-11-18-bugfix-pocket-glide-reentry-reconcile-freshness (T2 adds opts); assertion body unchanged.
   const fill = js.slice(js.indexOf('async function fillListFromServer(opts)'), js.indexOf('async function fillListFromServer(opts)') + 700)
-  assert.match(fill, /bootListPartial=false;renderWorkspaces\(\)/, 'the full table replaces the short one, so the「正在重试」notice must go with it')
+  // Card 2026-12-06-fix-pocket-listing-titles-on-demand: this leg now titles the rows it
+  // is about to paint, so the repaint is the same paint with titles already in hand.
+  assert.match(fill, /bootListPartial=false;await titlesWithin\(titleRowsOnScreen\(\)\);renderWorkspaces\(\)/, 'the full table replaces the short one, so the「正在重试」notice must go with it')
 })
 
 // ---------------------------------------------------------------------------

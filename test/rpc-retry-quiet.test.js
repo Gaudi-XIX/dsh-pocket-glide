@@ -111,10 +111,10 @@ test('a plain 400 business error is never retried or silenced', async () => {
   assert.equal(calls.length, 1, 'and only transport failures get retried')
 })
 
-test('RPC_READS names all 14 read methods; page/status stay off the rpc() path', () => {
+test('RPC_READS names all 15 read methods; page/status stay off the rpc() path', () => {
   const line = js.match(/const RPC_READS='[^']*'\.split\(' '\)/)[0]
   const reads = line.match(/'([^']*)'/)[1].split(' ')
-  const expected = ['session.list', 'session.history', 'session.tails', 'session.projections', 'session.models', 'agentPreset.list', 'workspace.list', 'bot.team', 'bot.earlier', 'settings.describe', 'commands.list', 'skills.list', 'permissionPresets.catalog', 'interaction.pending']
+  const expected = ['session.list', 'session.history', 'session.tails', 'session.titles', 'session.projections', 'session.models', 'agentPreset.list', 'workspace.list', 'bot.team', 'bot.earlier', 'settings.describe', 'commands.list', 'skills.list', 'permissionPresets.catalog', 'interaction.pending']
   assert.deepEqual(reads.sort(), expected.slice().sort())
   assert.ok(!reads.includes('session.page'), 'session.page is a bridge-side harness call, not an rpc() method')
   assert.ok(!reads.includes('api/status'), 'api/status is a plain fetch, not an rpc() method')

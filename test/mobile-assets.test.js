@@ -1204,9 +1204,14 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 // 出货脚本因此增长；实测 zh 310 856 / en 310 75x（css 不变、js 含两门与快轮）。
 // 按台账公式 max + 8 192 = 319 048，向上取整到千位 ⇒ 320 000（余量 ≥ 9 000 B）。
 // 这是有意提额，回执记入本卡 ship-log / reflux。
-// 2026-12-06 BOT/part 连续性（fix-pocket-bot-part-continuity）：实测 zh 316 550（css 50 303 + js 266 247）/ en 316 537。
-//   公式 max(zh,en) + 8 192 = 324 742，向上取整到千位 ⇒ 325 000（余量 8 450 / 8 463，均 ≥ 8 000 硬底）。提额回执见 changeRoot/handoff/apply-implementer-1.md。
-const ASSET_BUDGET_BYTES = 325_000
+// 2026-12-06 BOT/part 连续性（fix-pocket-bot-part-continuity）：实测 zh 316 472（css 50 303 + js 266 169）/ en 316 459。
+//   公式 max(zh,en) + 8 192 = 324 664，向上取整到千位 ⇒ 325 000（余量 8 528 / 8 541，均 ≥ 8 000 硬底）。提额回执见 changeRoot/handoff/apply-implementer-1.md。
+// 2026-12-06 列表标题按需（fix-pocket-listing-titles-on-demand）：页侧 titles 缓存/ensureTitles/
+//   cardTasks/titlesWithin 与列表各重绘入口（含 opened-at settle）的标题门使出货脚本增长；本卡终态实测
+//   zh 319 370（css 50 303 + js 269 067）/ en 319 357（js 269 054）。与上一笔 BOT/part 增长合计后按同一台账
+//   公式 max(zh,en) + 8 192 = 327 562，向上取整到千位 ⇒ 328 000（余量 8 630 / 8 643，均 ≥ 8 000 硬底）。
+//   提额回执见本卡 handoff/apply-summary.md 与 ship-log。
+const ASSET_BUDGET_BYTES = 328_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //

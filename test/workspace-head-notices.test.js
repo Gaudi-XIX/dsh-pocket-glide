@@ -80,7 +80,7 @@ const listRuntime = ({ summaries = [], ledger = {}, activeSession = null, lastMs
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
     ${[
       'visibleSessions', 'blankRowVisible', 'bootRangeCap', 'taskState', 'taskGlyph', 'pad2',
-      'formatMessageClock', 'timeFor', 'titleFor', 'renderWorkspaces', 'readOpenedMap', 'isSessionUnread',
+      'formatMessageClock', 'timeFor', 'titleFor', 'cardTasks', 'renderWorkspaces', 'readOpenedMap', 'isSessionUnread',
       // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属。
       'sessionOwnership',
       'isNoticeUnread',

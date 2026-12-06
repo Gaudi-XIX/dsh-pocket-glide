@@ -152,7 +152,7 @@ function paintLanding({ team, workspaces: baseCards, summaries, expanded = [] })
     'timeFor', 'titleFor', 'readOpenedMap', 'isSessionUnread', 'isNoticeUnread',
     'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf',
     'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
-    'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'renderWorkspaces',
+    'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'cardTasks', 'renderWorkspaces',
     'tailTextOf', 'normalizeSelection', 'fieldText',
     // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属（team 命中/BOT 分段/外部）。
     'sessionOwnership',
@@ -342,6 +342,12 @@ function clickEffects() {
     const renderWorkspaces=()=>effects.push('render')
     const togglePin=(id)=>effects.push('pin:'+id)
     const openSession=(id)=>effects.push('open:'+id)
+    // 标题补取与这组断言无关（它只判选择器与分支走的是同一条路），这里给同形替身：
+    // more 分支要 await 它才 repaint，替身立刻 resolve，等价于「这一屏没有缺标题的行」。
+    const titleRowsOnScreen=()=>[]
+    const titleMissing=()=>[]
+    const ensureTitles=()=>Promise.resolve()
+    const titlesWithin=()=>Promise.resolve()
     const onWorkspacesClick=(${sliceArrow(js, "$('workspaces').onclick=")})
     return (action, wsId, dataset, rows) => {
       const cardEl={ dataset:{ ws:wsId }, querySelectorAll:(sel)=>(sel==='.task-row'?Array.from({length:rows},()=>({})):[]) }

@@ -277,6 +277,7 @@ function buildRenderSandbox({ workspaces = [], summaries = [], expanded = null, 
     ${extractFunction(js, 'wsRunning')}
     ${extractFunction(js, 'wsGlyphOf')}
     ${extractFunction(js, 'wsHeadTimeAt')}
+    ${extractFunction(js, 'cardTasks')}
     // The ungrouped bucket (0.4.6x) is built by ungroupedCards(); these DOM tests own
     // the workspace cards only — the real bucket is covered by
     // test/ungrouped-heading.test.js, which extracts the real function.

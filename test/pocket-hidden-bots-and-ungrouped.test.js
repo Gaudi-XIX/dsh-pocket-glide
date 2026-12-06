@@ -63,7 +63,7 @@ const NAMES = [
   'isNoticeUnread', 'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml',
   'wsRunning', 'wsGlyphOf', 'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap',
   'noteSessionMessageAt', 'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank',
-  'wsHeadTimeAt', 'renderWorkspaces', 'tailTextOf', 'normalizeSelection', 'fieldText',
+  'wsHeadTimeAt', 'cardTasks', 'renderWorkspaces', 'tailTextOf', 'normalizeSelection', 'fieldText',
   // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属。
   'sessionOwnership',
 ]

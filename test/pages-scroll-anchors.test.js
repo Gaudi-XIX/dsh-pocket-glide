@@ -584,7 +584,7 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
   const js = assets.zh.js
   const body = [
     'visibleSessions', 'blankRowVisible', 'bootRangeCap', 'taskState', 'taskGlyph', 'pad2',
-    'formatMessageClock', 'timeFor', 'titleFor', 'renderWorkspaces', 'readOpenedMap', 'isSessionUnread',
+    'formatMessageClock', 'timeFor', 'titleFor', 'cardTasks', 'renderWorkspaces', 'readOpenedMap', 'isSessionUnread',
     'isNoticeUnread',
     'readLastMessageMap', 'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt',
     // T5: renderWorkspaces reads the tail line through tailTextOf — extract the real one.

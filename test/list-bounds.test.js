@@ -171,7 +171,7 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
     'timeFor', 'titleFor', 'readOpenedMap', 'isSessionUnread', 'isNoticeUnread',
     'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf',
     'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
-    'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'renderWorkspaces',
+    'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'cardTasks', 'renderWorkspaces',
     'tailTextOf', 'normalizeSelection', 'fieldText',
     // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属，沙箱必须带同一个纯函数。
     'sessionOwnership',
