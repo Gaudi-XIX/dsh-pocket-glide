@@ -5,7 +5,7 @@
 //   R2 按行定稿——第 i 行拿到自己的真值才定稿，第 i+1 行不许先定稿；没值的行停在那里继续滚，
 //      不跳过、不预填、不定稿成空白、不写 0；
 //   R3 行间节奏——两行不许同帧定稿，每行定稿到下一行动作之间 ≥180ms（这张卡 stepMs=200）；
-//   R4 末行守时——末行只在前四行全部定稿后出现，出现后停留 ≥400ms 才收卡；
+//   R4 末行守时——末行只在前四行全部定稿后出现，出现（已就绪）即收卡，不再停 400ms；
 //   R5 的边界——只是慢就继续等，不设人为上限。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -160,7 +160,7 @@ test('R2 没值的行停在那里继续滚：不跳过、不预填、不定稿�
   }
 })
 
-test('R4 末行守时：前四行没全定稿前不写末行；出现后停留 ≥400ms 才收卡', () => {
+test('R4 末行守时：前四行没全定稿前不写末行；末行（已就绪）出现即收卡', () => {
   const h = harness()
   try {
     // 第一行刚定稿就把「已就绪」交进去——阶梯必须把它扣住。
@@ -180,12 +180,9 @@ test('R4 末行守时：前四行没全定稿前不写末行；出现后停留 �
     const before = h.finalized.filter((f) => f.row < 4).map((f) => f.at)
     assert.equal(before.length, 4, '前四行都在末行之前定稿')
     assert.ok(Math.max(...before) <= lastFinal.at, '末行不早于任何前序行')
-    assert.equal(h.dones.length, 0, '末行刚出现时还不许收卡')
-    h.tick(499)
-    assert.equal(h.dones.length, 0, '停留不足 400ms 不许收卡')
-    h.tick(10)
-    assert.equal(h.dones.length, 1, '停留够了才收卡')
-    assert.ok(h.dones[0] - lastFinal.at >= 400, `末行出现到收卡 ${h.dones[0] - lastFinal.at}ms，不足 400ms`)
+    // 判据 E2b：末行就是「已就绪」，出现即收卡。2026-12-06 复验六趟 501–506ms 的停留已去掉。
+    assert.equal(h.dones.length, 1, '末行出现即收卡')
+    assert.ok(h.dones[0] - lastFinal.at <= 400, `末行出现到收卡 ${h.dones[0] - lastFinal.at}ms，超过 400ms`)
   } finally {
     h.stop()
   }

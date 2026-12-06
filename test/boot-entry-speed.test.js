@@ -137,7 +137,11 @@ test('t11: the poll enters only on a full summary, after painting all four cells
 test('t6: a full summary dismisses the card at once', () => {
   assert.match(pageSrc, /const ovEnter=/)
   assert.match(pageSrc, /ovEnter\(\)/)
-  assert.match(pageSrc, /if\(bootOv&&ovSummary&&boot===cachedBoot\)\{bootOv\.hidden=true;\}/)
+  // 2026-12-06 复验（E2a）：reload 后 window.__POCKET_BOOT__ 与 sessionStorage 里的 cachedBoot
+  // 是两个对象，`boot===cachedBoot` 恒假 ⇒ 卡必露 1,562ms。数据在不在手改按内容判。
+  assert.match(pageSrc, /const ovInHand=\(a,b\)=>/)
+  assert.match(pageSrc, /if\(bootOv&&ovSummary&&ovInHand\(boot,cachedBoot\)\)\{bootOv\.hidden=true;\}/)
+  assert.doesNotMatch(pageSrc, /bootOv&&ovSummary&&boot===cachedBoot/)
 })
 test('t12: the shipped poll asks /api/boot every 200ms until a full summary enters', async () => {
   // 2026-12-04 验收：页面全程 0 次 /api/boot。这条把「出货文档里那段轮询真身」抠出来用真定时器
@@ -202,4 +206,57 @@ test('t8: the document never waits the old budget', () => {
   assert.doesNotMatch(bridgeSrc, /buildMobileBoot\(\{ waitMs: POCKET_DOC_WAIT_MS \}\)/)
   assert.match(bridgeSrc, /buildMobileBoot\(\{ docFast: true \}\)/)
   assert.match(bridgeSrc, /this\.prewarmMobileBoot\('doc'\)/)
+})
+test('t16: reload 后「数据已在手」按内容判，不看对象身份', () => {
+  // 2026-12-06 复验（E2a）：reload 后 window.__POCKET_BOOT__ 与 sessionStorage 里的 cachedBoot
+  // 是两个对象（结构相同、引用不同），旧判据 boot===cachedBoot 恒假。抽真身跑矩阵。
+  const pick = (name) => {
+    const at = pageSrc.indexOf('const ' + name + '=')
+    assert.ok(at > 0, name + ' 不在出货页脚本里')
+    return pageSrc.slice(at, pageSrc.indexOf('\n', at))
+  }
+  const mod = new Function([pick('ovRowsKey'), pick('ovInHand'), pick('ovNumbers'), pick('ovFull'), 'return { ovInHand }'].join('\n'))()
+  const row = (sessionId, updatedAt) => ({ sessionId, updatedAt })
+  const make = (items, messages) => ({
+    sess: { items },
+    stageSummary: { ready: true, syncReady: true, workspaces: 4, sessions: 10, messages, bots: 6, botSessions: 6, rooms: 0 },
+  })
+  const inHand = [row('s-1', 100), row('s-2', 200)]
+  assert.equal(mod.ovInHand(make(inHand, 12), make(inHand.map((r) => ({ ...r })), 12)), true, '同一水位：数据已在手，reload 不露卡')
+  assert.equal(mod.ovInHand(make(inHand, 12), make([row('s-1', 999), row('s-2', 200)], 12)), false, '有会话更新过：水位变了，照常露卡')
+  assert.equal(mod.ovInHand(make(inHand, 12), make([row('s-3', 100)], 12)), false, '行集不同：照常露卡')
+  assert.equal(mod.ovInHand(make(inHand, 12), make(inHand, null)), false, '摘要不齐（消息格留白）：照常露卡')
+  assert.equal(mod.ovInHand(make([], 12), make([], 12)), false, '空行集不算「已在手」：照常露卡')
+  assert.equal(mod.ovInHand(make(inHand, 12), null), false, '没有缓存：照常露卡')
+})
+
+test('t18: the document leg never waits the list read — measured', async () => {
+  // 判据 E2c：清单读在飞 25–42 s 时，文档腿只该付「配对上界 300 ms ＋ 一次有界首读 250 ms」。
+  // 这里量真墙钟：文档腿的耗时与那次在飞的读无关。
+  const bridge = Object.create(LanMobileBridge.prototype)
+  bridge.now = () => Date.now()
+  bridge.noteSessionListRead = () => {}
+  bridge.fetchSessionListIntoCache = () => new Promise(() => {})
+  bridge._sessionListCache = { at: Date.now(), promise: new Promise(() => {}) }
+  bridge._sessionListValue = undefined
+  bridge.sessionListPeek = () => null
+  let prewarms = 0
+  bridge.prewarmMobileBoot = () => { prewarms += 1 }
+  const t1 = Date.now()
+  const alone = await bridge.buildMobileBoot({ docFast: true })
+  const buildMs = Date.now() - t1
+  assert.equal(alone, null, '清单没有旧值 ⇒ 文档落 syncing，不编载荷')
+  assert.ok(buildMs < 400, 'build 单独吃掉 ' + buildMs + 'ms')
+  bridge._pairedBootFlight = new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ws: { items: [] } }), 5000)
+    if (typeof timer?.unref === 'function') timer.unref()
+  })
+  const t0 = Date.now()
+  const prewarmed = await bridge.takePairedBoot()
+  const payload = prewarmed || await bridge.buildMobileBoot({ docFast: true })
+  const elapsed = Date.now() - t0
+  assert.equal(prewarmed, null, '在飞的配对预温不许扣住文档')
+  assert.equal(payload, null, '清单没有旧值 ⇒ 文档落 syncing')
+  assert.ok(elapsed < 700, '文档腿吃掉 ' + elapsed + 'ms，越过 300+250 上界')
+  assert.equal(prewarms, 2, '两次都交给预热腿去读，文档请求里不等')
 })
