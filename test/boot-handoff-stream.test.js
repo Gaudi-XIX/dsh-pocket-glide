@@ -20,28 +20,38 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(join(HERE, '..', 'lib', 'pages.js'), 'utf8')
 
 // 2026-12-03（配对到期修复）：等待文案改成点名真实动作的一句话，两页同步。
+// 2026-12-08：提交瞬间只说中性「正在连接…」，电脑端确认文案只在 pending 回包之后出现。
+const CONNECT_ZH = '正在连接…'
+const CONNECT_EN = 'Connecting…'
 const WAIT_ZH = '等待电脑端确认…'
 const WAIT_EN = 'Waiting for approval on the computer…'
 
-test('R1 both submitPin paths enter the waiting state before their first await', () => {
+test('R1 both submitPin paths enter the connecting state before their first await', () => {
   assert.equal(SOURCE.split('请在电脑上确认接入').length - 1, 0, 'the old waiting copy is gone from lib/')
-  // 恰好两处，且两处都是 `confirmWait:` 定义行（PIN 面一张、断线重连面一张）。
+  // 两张表各一行中性连接文案、一行电脑端确认文案。
+  for (const copy of [CONNECT_ZH, CONNECT_EN]) {
+    const lines = SOURCE.split(String.fromCharCode(10)).filter((line) => line.includes(copy))
+    assert.equal(lines.length, 2, `${copy} ships on exactly two definition lines`)
+    for (const line of lines) assert.ok(line.includes('connectWait:'), `only a connectWait definition carries it: ${line.trim()}`)
+  }
   for (const copy of [WAIT_ZH, WAIT_EN]) {
     const lines = SOURCE.split(String.fromCharCode(10)).filter((line) => line.includes(copy))
     assert.equal(lines.length, 2, `${copy} ships on exactly two definition lines`)
     for (const line of lines) assert.ok(line.includes('confirmWait:'), `only a confirmWait definition carries it: ${line.trim()}`)
   }
 
-  // 两处 submitPin：写等待态的语句必须早于第一个 await。
+  // 两处 submitPin：中性连接态早于第一个 await；电脑端确认态只在其后（pending 分支）。
   const starts = [...SOURCE.matchAll(/async function submitPin\(event\)\{/g)].map((m) => m.index)
   assert.equal(starts.length, 2, 'two submitPin paths: the pairing page and the reconnect page')
   for (const start of starts) {
     const body = SOURCE.slice(start, start + 4000)
-    const wait = body.indexOf('T.confirmWait')
+    const connect = body.indexOf('T.connectWait')
+    const confirm = body.indexOf('T.confirmWait')
     const firstAwait = body.indexOf('await ')
-    assert.ok(wait > 0, 'the waiting state is written on this path')
+    assert.ok(connect > 0, 'the connecting state is written on this path')
     assert.ok(firstAwait > 0, 'the path still awaits the desktop')
-    assert.ok(wait < firstAwait, `the waiting state lands before the first await (wait ${wait} < await ${firstAwait})`)
+    assert.ok(connect < firstAwait, `the connecting state lands before the first await (connect ${connect} < await ${firstAwait})`)
+    assert.ok(confirm > firstAwait, `the desktop-confirmation copy waits for the pending answer (confirm ${confirm} > await ${firstAwait})`)
     // 转圈会停：确认之后要撤掉等待标记，不能一路转到跳转。
     assert.ok(body.indexOf("classList.remove('is-waiting')") > 0, 'the waiting mark is cleared on this path')
   }
@@ -51,6 +61,7 @@ test('R1 both submitPin paths enter the waiting state before their first await',
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],
   ]) {
+    assert.ok(page.includes(CONNECT_ZH), `${name}: the neutral connecting copy ships in the page's own table`)
     assert.ok(page.includes(WAIT_ZH), `${name}: the waiting copy ships in the page's own table`)
     assert.ok(page.includes('is-waiting'), `${name}: the waiting element is marked for its spinner`)
     assert.ok(page.includes('@keyframes bspin'), `${name}: the spinner keyframes ship with the page`)
@@ -62,6 +73,7 @@ test('R1 both submitPin paths enter the waiting state before their first await',
     ['reconnect en', renderMobileReconnectPage('en', 'lan', {})],
     ['pairing en', renderPairingPinPage('en', null, {})],
   ]) {
+    assert.ok(page.includes(CONNECT_EN), `${name}: the English connecting copy ships`)
     assert.ok(page.includes(WAIT_EN), `${name}: the English waiting copy is the ruled one`)
   }
 })

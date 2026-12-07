@@ -53,7 +53,7 @@ test('R1 AC1 new path: the document arrives with rows and no second reconciliati
   assert.equal(count(bootBranch, 'applyBootData(boot)'), 1, 'the one reconciliation is the document itself')
   assert.equal(count(bootBranch, "rpc('session.list'"), 0, 'no direct rpc in the arm (synonym variant)')
   assert.equal(count(bootBranch, 'listPing'), 0, 'no listPing-style direct call (synonym variant)')
-  const firstFrame = bootBranch.indexOf('renderWorkspaces();')
+  const firstFrame = bootBranch.indexOf('await pt()')
   const poll = bootBranch.indexOf('startListPoll();')
   assert.ok(firstFrame !== -1 && poll !== -1 && poll < firstFrame, 'poll armed before the data leg')
   assert.equal(

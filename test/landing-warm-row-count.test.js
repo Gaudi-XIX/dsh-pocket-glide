@@ -611,7 +611,7 @@ test('the shell row set is the landing paint, id for id (bot cards, ungrouped, p
   // B：页面。卡集与 applyBootData 同一式（botStage 在前，工作区在后），并把 stub
   // 追加进同一份 rows——`projectSessionRows` 在 trailer 里读的就是这个数组。
   const pageRows = rows.slice()
-  const botCards = botStage(team, pageRows, { mainBot: '', otherBots: '', rooms: '' })
+  const botCards = botStage(team, pageRows, { bot: '', rooms: '' })
   const html = paintLanding({ workspaces: botCards.concat(items), rows: pageRows, pinned })
   const painted = [...html.matchAll(/class="task-row[^"]*"[^>]*data-id="([^"]*)"/g)].map((m) => m[1])
 

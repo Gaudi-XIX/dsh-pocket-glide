@@ -42,6 +42,8 @@ function runVerdict(html, options = {}) {
   const box = makeEl('div')
   box.hidden = true // the document ships `<div id="firstFrameVerdict" hidden>`
   const note = makeEl('p') // #bootNote — the visible syncing copy lands here (D4 branch)
+  const listeners = {}
+  const mutations = []
   const docState = { rows: options.rows ?? 0 }
   const card = { hidden: false }
   const rows = () => (docState.rows
@@ -59,7 +61,7 @@ function runVerdict(html, options = {}) {
       return null
     },
     createElement(tag) { return makeEl(tag) },
-    addEventListener() {},
+    addEventListener(type, fn) { listeners[type] = fn },
     elementFromPoint() { return rows()[0] ?? null }
   }
   const storage = new Map()
@@ -79,17 +81,22 @@ function runVerdict(html, options = {}) {
       if (options.fetch === 'reject') return Promise.reject(new Error('offline'))
       return Promise.resolve({ ok: true, json: async () => (options.payload ?? JSON.parse(BOOT)) })
     },
-    MutationObserver: class { observe() {} },
+    MutationObserver: class { constructor(fn) { mutations.push(fn) } observe() {} },
     setTimeout(fn, ms) { timers.push({ fn, ms }); return timers.length },
     Promise, JSON, Math, Object, Array, String, Number, Error
   }
   context.window = context
   if (options.shape) context.__POCKET_BOOT_STATE__ = options.shape
   if (options.payload !== undefined) context.__POCKET_BOOT__ = options.payload
+  if (options.saw) context.__d = 1
   vm.runInNewContext(script, context, { filename: 'first-frame.js' })
   // The boot-fallback race timer (4.5 s) is registered before the verdict timer.
   const limitTimer = timers[timers.length - 1]
-  return { context, beacons, timers, limitTimer, box, note, docState, fetchCalls }
+  return {
+    context, beacons, timers, limitTimer, box, note, docState, fetchCalls,
+    fireReady() { if (listeners.DOMContentLoaded) listeners.DOMContentLoaded() },
+    mutate() { for (const fn of mutations) fn() }
+  }
 }
 
 test('AC-P1 a thin document with no stash fetches /api/boot itself and settles painted', async () => {
@@ -130,6 +137,7 @@ test('AC-P2 a thin document with everything offline settles failed with a visibl
 
   assert.match(run.beacons[0].body, /"tag":"first frame"/)
   assert.match(run.beacons[0].body, /rows=0 verdict=failed mode=handoff ms=/)
+  assert.doesNotMatch(run.beacons[0].body, /verdict=painted/, 'no rows means no painted verdict')
   assert.match(run.beacons[0].body, /hit=none/)
   assert.equal(run.box.hidden, false, 'the failure face must be visible')
   assert.equal(run.box.children[0].textContent, '会话列表没有刷出来')
@@ -291,5 +299,29 @@ test('AC-P9 the syncing shape settles visibly: the host-starting copy lands and 
   assert.equal(run.box.hidden, true, 'the syncing branch must not write a failure face')
   assert.equal(run.box.textContent, '')
   assert.equal(run.box.children.length, 0, 'the failure face wrote nothing')
+})
+
+test('AC-P10 saw()=true with rows=0 emits no painted; maybe only settles on rows', () => {
+  const html = renderMobilePage({
+    locale: 'zh', boot: BOOT, icon: null, initialChat: false, bootState: 'embedded',
+    assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
+  })
+  const verdict = verdictScript(html)
+  assert.ok(verdict.includes('function maybe(){if(!settled&&rows()>0)settle()}'),
+    'maybe() only settles after rows exist')
+  assert.ok(verdict.includes('setTimeout(function(){settle(true)}'),
+    'the 6s timer is the forced fallback')
+
+  const run = runVerdict(html, { shape: 'embedded', rows: 0, saw: true, payload: JSON.parse(BOOT) })
+  run.fireReady()
+  run.mutate()
+  assert.equal(run.beacons.length, 0, 'data applied with no rows must not emit a painted verdict')
+  assert.equal(run.box.hidden, true, 'no failure face before the forced fallback')
+
+  run.limitTimer.fn()
+  assert.equal(run.beacons.length, 1, 'forced timer still reports the frame')
+  assert.match(run.beacons[0].body, /rows=0 verdict=failed /, 'forced fallback is failed, not painted')
+  assert.doesNotMatch(run.beacons[0].body, /verdict=painted/, 'rows=0 never paints')
+  assert.equal(run.box.hidden, false, 'forced fallback shows the failure face')
 })
 

@@ -224,7 +224,10 @@ function cardDom(spec) {
   form.appendChild(pin)
   form.appendChild(submit)
   const status = track(makeNode('div', 'status'))
+  const pairWaitHint = track(makeNode('p', 'pairWaitHint'))
   content.appendChild(status)
+  content.appendChild(pairWaitHint)
+  pairWaitHint.hidden = true
   let retryBtn = null
   if (spec.retry) {
     retryBtn = track(makeNode('button', 'retryBtn'))
@@ -240,7 +243,7 @@ function cardDom(spec) {
   status.hidden = true
   heading.textContent = spec.initialHeading
   guidance.textContent = spec.initialGuidance
-  return { all, track, card, content, heading, guidance, lanRisk, pinBox, form, pin, submit, status, retryBtn }
+  return { all, track, card, content, heading, guidance, lanRisk, pinBox, form, pin, submit, status, pairWaitHint, retryBtn }
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +325,9 @@ function reconnectHarness(mode = 'tunnel') {
       record.rpc += 1
       return Promise.resolve(null)
     },
-    () => {},
+    (on) => {
+      dom.pairWaitHint.hidden = !on
+    },
   )
 
   return {
@@ -359,9 +364,10 @@ test('D1 等待文案只在「连接」按钮一处（重连页）', async () =>
   h.setVerify(() => new Promise((resolve) => (release = resolve)))
   const running = h.submit()
   await flush()
-  const shown = h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.confirmWait)
-  assert.equal(shown.length, 1, '等待期屏幕上带等待文案的可见节点只能有一个')
+  const shown = h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.connectWait)
+  assert.equal(shown.length, 1, '连接中的屏幕上带中性连接文案的可见节点只能有一个')
   assert.equal(shown[0], h.dom.submit, '那一处必须是「连接」按钮本身')
+  assert.equal(h.dom.pairWaitHint.hidden, true, '提交瞬间不提示去电脑端确认')
   assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态文案')
   assert.equal(h.dom.status.hidden, true, '状态条不再同写等待文案')
   assert.equal(h.dom.status.textContent, '', '状态条在等待期是空的')
@@ -389,7 +395,7 @@ test('D2 等待期骨架不下塌、标题全程不改（重连页）', async ()
   assert.equal(h.dom.pinBox.hidden, false, '密码框等待期仍在屏上')
   assert.equal(h.dom.lanRisk.hidden, false, 'LAN 警告段等待期仍在屏上')
   assert.equal(h.dom.submit.disabled, true, '提交钮等待期禁用')
-  assert.equal(h.dom.submit.textContent, h.T.confirmWait, '按钮标签当场换成等待文案')
+  assert.equal(h.dom.submit.textContent, h.T.connectWait, '按钮标签当场换成中性连接文案')
   assert.equal(h.dom.submit.classList.contains('is-waiting'), true, '按钮内转圈已挂上')
   assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题不承担进度')
   assert.equal(h.dom.status.hidden, true, '状态条让位')
@@ -624,7 +630,9 @@ function pairingHarness() {
       record.fetch += 1
       return Promise.resolve({ ok: true })
     },
-    () => {},
+    (on) => {
+      dom.pairWaitHint.hidden = !on
+    },
   )
 
   return {
@@ -653,9 +661,10 @@ test('D1 等待文案只在「连接」按钮一处（配对页）', async () =>
   h.setVerify(() => new Promise((resolve) => (release = resolve)))
   const running = h.submit()
   await flush()
-  const shown = h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.confirmWait)
-  assert.equal(shown.length, 1, '等待期屏幕上带等待文案的可见节点只能有一个')
+  const shown = h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.connectWait)
+  assert.equal(shown.length, 1, '连接中的屏幕上带中性连接文案的可见节点只能有一个')
   assert.equal(shown[0], h.dom.submit, '那一处必须是提交钮本身')
+  assert.equal(h.dom.pairWaitHint.hidden, true, '提交瞬间不提示去电脑端确认')
   assert.equal(h.dom.heading.textContent, h.T.heading, '标题停在输入态文案')
   assert.equal(h.dom.status.hidden, true, '状态条不再同写等待文案')
   assert.equal(h.dom.status.textContent, '', '状态条在等待期是空的')
@@ -682,12 +691,47 @@ test('D2 等待期骨架不下塌、标题全程不改（配对页）', async ()
   assert.equal(h.dom.guidance.hidden, false, '说明文字等待期仍在屏上')
   assert.equal(h.dom.form.hidden, false, '密码框表单等待期仍在屏上')
   assert.equal(h.dom.submit.disabled, true, '提交钮等待期禁用')
-  assert.equal(h.dom.submit.textContent, h.T.confirmWait, '按钮标签当场换成等待文案')
+  assert.equal(h.dom.submit.textContent, h.T.connectWait, '按钮标签当场换成中性连接文案')
   assert.equal(h.dom.submit.classList.contains('is-waiting'), true, '按钮内转圈已挂上')
   assert.equal(h.dom.heading.classList.contains('is-waiting'), false, '标题不承担进度')
   assert.equal(h.dom.status.hidden, true, '状态条让位')
   assert.deepEqual(seen, [], '标题全程不改：一次都没被写过')
 })
+
+for (const [label, make] of [['重连页', reconnectHarness], ['配对页', pairingHarness]]) {
+  test(`D1b ${label}：提交瞬间只说正在连接，pending 才出现电脑端确认`, async () => {
+    const h = make()
+    let releaseVerify
+    h.setVerify(() => new Promise((resolve) => (releaseVerify = resolve)))
+    let releaseConfirm
+    h.setAwait(() => new Promise((resolve) => (releaseConfirm = resolve)))
+    const running = h.submit()
+    await flush()
+    assert.equal(h.dom.submit.textContent, h.T.connectWait, 'verify 未回包时只显示中性连接文案')
+    assert.equal(h.dom.pairWaitHint.hidden, true, '此时不提示去电脑端确认')
+    assert.equal(h.dom.status.textContent, '', '状态条不同写等待文案')
+    releaseVerify({ ok: true, pending: true })
+    await flush()
+    assert.equal(h.dom.submit.textContent, h.T.confirmWait, 'pending 回包后才切电脑端确认文案')
+    assert.equal(h.dom.pairWaitHint.hidden, false, 'pending 回包后才提示去电脑端确认')
+    releaseConfirm(true)
+    await running
+  })
+
+  test(`D1c ${label}：restored（pending:false）全程不出现电脑端确认`, async () => {
+    const h = make()
+    let release
+    h.setVerify(() => new Promise((resolve) => (release = resolve)))
+    const running = h.submit()
+    await flush()
+    assert.equal(h.dom.all.filter((el) => isVisible(el) && el.textContent.trim() === h.T.confirmWait).length, 0, '提交瞬间屏上没有电脑端确认文案')
+    assert.equal(h.dom.pairWaitHint.hidden, true, '提交瞬间屏上没有去电脑端确认的提示')
+    release({ ok: true })
+    await running
+    assert.equal(h.dom.all.filter((el) => el.textContent.trim() === h.T.confirmWait).length, 0, 'restored 成功路径全程没有电脑端确认文案')
+    assert.equal(h.dom.pairWaitHint.hidden, true, 'restored 成功路径全程没有去电脑端确认的提示')
+  })
+}
 
 test('D3 验证成功同步进主页，仅留 4 s 看门狗，窗口内零网络（配对页）', async () => {
   const h = pairingHarness()

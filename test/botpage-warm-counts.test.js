@@ -154,11 +154,11 @@ test('an empty landing says ready with nothing read, rather than lying about eit
 })
 
 // T6 单测 5：BOT 行的数字＝三区实际画出来的行数合计（判据 7）。
-//   bots       = 主 Bot 行 + 其他 Bot 行
+//   bots       = 所有 BOT 行（主 BOT 与其他 BOT 合并成一个板块）
 //   rooms      = 群行
 //   botSessions= bots + rooms（卡片只显示这一个数字）
-// 三份都从同一份 roster view 现算，页侧 botStage 喂同样的输入必须得同样三张卡。
-const ZONE_LABELS = { mainBot: '', otherBots: '', rooms: '', tagMain: '', tagNoModel: '' }
+// 三份都从同一份 roster view 现算，页侧 botStage 喂同样的输入必须得同两张卡。
+const ZONE_LABELS = { bot: '', rooms: '', tagMain: '', tagNoModel: '' }
 
 function teamView({ main = [], others = [], rooms = [] } = {}) {
   return {
@@ -168,7 +168,7 @@ function teamView({ main = [], others = [], rooms = [] } = {}) {
   }
 }
 
-test('单测 5：BOT 行的数字＝botStage 三卡 sessionIds 合计，bots+rooms=botSessions', () => {
+test('单测 5：BOT 行的数字＝botStage 两卡 sessionIds 合计，bots+rooms=botSessions', () => {
   const view = teamView({
     main: [{ id: 'b1', sessionId: 's-main' }],
     others: [
@@ -189,16 +189,16 @@ test('单测 5：BOT 行的数字＝botStage 三卡 sessionIds 合计，bots+roo
 
   const summary = bridge.pageWarmSummary('landing')
   const cards = botStage(view, [], ZONE_LABELS)
-  const ids = Object.fromEntries(['main', 'other', 'room'].map((section) => [
+  const ids = Object.fromEntries(['bot', 'room'].map((section) => [
     section,
     cards.find((card) => card.botSection === section)?.sessionIds ?? [],
   ]))
 
-  assert.equal(summary.bots, ids.main.length + ids.other.length, '主 Bot 行 + 其他 Bot 行 = bots')
+  assert.equal(summary.bots, ids.bot.length, 'BOT 板块行数 = bots')
   assert.equal(summary.rooms, ids.room.length, '群行 = rooms')
   assert.equal(summary.botSessions, summary.bots + summary.rooms, 'botSessions 是那两段之和，不是另数一遍')
-  assert.equal(summary.botSessions, ids.main.length + ids.other.length + ids.room.length,
-    '与页侧 botStage 同输入同结果：三卡 sessionIds 合计就是一个数字')
+  assert.equal(summary.botSessions, ids.bot.length + ids.room.length,
+    '与页侧 botStage 同输入同结果：两张卡 sessionIds 合计就是一个数字')
   assert.deepEqual(Object.keys(summary), LANDING_KEYS, '七键形状不变，只是后三键有了真值')
 })
 
@@ -302,7 +302,7 @@ test('FIX-1：统一形状文档的七数门在三键上给出真数字，roster
     assert.equal(typeof summary.bots, 'number', 'bots 必须是真数字，不是 null')
     assert.equal(typeof summary.botSessions, 'number', 'botSessions 必须是真数字')
     assert.equal(typeof summary.rooms, 'number', 'rooms 必须是真数字')
-    assert.equal(summary.bots, expectedBots, '主 Bot 行 + 其他 Bot 行 = 3，与 roster 在册数一致')
+    assert.equal(summary.bots, expectedBots, 'BOT 板块行数 = 3，与 roster 在册数一致')
     assert.equal(summary.rooms, expectedRooms, '群行 = 2，与 roster 在册数一致')
     assert.equal(summary.botSessions, summary.bots + summary.rooms, '不变量 botSessions === bots + rooms')
     assert.equal(summary.botSessions, expectedBots + expectedRooms, '与 roster 计数一致：3 + 2 = 5')

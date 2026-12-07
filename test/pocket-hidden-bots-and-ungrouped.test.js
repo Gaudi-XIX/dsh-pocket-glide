@@ -98,7 +98,7 @@ function paint({ workspaces, summaries, expanded = [], hiddenExpanded = false })
     let workspaces=fixture.workspaces
     const hiddenWsListed=false, hiddenWsSessionIds=[], archivedSessionIds=[]
     const expandedWsIds=new Set(fixture.expanded), revealedLists=new Map()
-    if(fixture.hiddenExpanded)revealedLists.set('bot:other#hidden',1)
+    if(fixture.hiddenExpanded)revealedLists.set('bot:bot#hidden',1)
     const pinnedSessionIds=[], activeSession=null
     const pinBusy=new Set()
     let openedAtLedgerReady=true
@@ -127,54 +127,50 @@ const team = (hiddenId = null) => ({
   rooms: [{ id: 'room-1', name: '群' }],
 })
 const teamSummaries = () => ['s-main', 's-a', 's-b', 's-c', 'room-1'].map((id) => sum(id))
-const expandedBotCards = ['bot:main', 'bot:other', 'bot:room']
+const expandedBotCards = ['bot:bot', 'bot:room']
 
-test('③(a) 全 hidden:false 且全超 24h：这些 BOT 全部出现在「其他 BOT」可见行', () => {
+test('③(a) 全 hidden:false 且全超 24h：这些 BOT 全部出现在「BOT」可见行', () => {
   const cards = botStage(team(), teamSummaries(), L)
-  const other = cards.find((c) => c.botSection === 'other')
-  assert.deepEqual(other.sessionIds, ['s-a', 's-b', 's-c'], '投影层先拿到三行')
-  assert.deepEqual(other.hiddenBots, [], '没有隐藏成员 ⇒ 折叠入口不该有数据')
+  const bot = cards.find((c) => c.botSection === 'bot')
+  assert.deepEqual(bot.sessionIds, ['s-main', 's-a', 's-b', 's-c'], '投影层拿到主 BOT 与三个成员共四行')
+  assert.deepEqual(bot.hiddenBots, [], '没有隐藏成员 ⇒ 折叠入口不该有数据')
 
   const html = paint({ workspaces: cards, summaries: teamSummaries(), expanded: expandedBotCards })
-  const otherHtml = cardHtml(html, 'bot:other')
-  assert.deepEqual(ROW_IDS(otherHtml), ['s-a', 's-b', 's-c'],
-    '删掉 cap 对 BOT 卡的放行，bootRangeCap 会把 24h 外的三行裁成「还留一个」')
-  assert.ok(!otherHtml.includes('data-hidden-toggle'), '无隐藏成员不画折叠入口')
-  assert.ok(!cardHtml(html, 'bot:main').includes('data-hidden-toggle'))
+  const botHtml = cardHtml(html, 'bot:bot')
+  assert.deepEqual(ROW_IDS(botHtml), ['s-main', 's-a', 's-b', 's-c'],
+    'BOT 卡不受 bootRangeCap 裁剪，24h 外的行也全部可见')
+  assert.ok(!botHtml.includes('data-hidden-toggle'), '无隐藏成员不画折叠入口')
   assert.ok(!cardHtml(html, 'bot:room').includes('data-hidden-toggle'))
 })
 
 test('③(b) 仅一个 hidden:true：只有它折进「显示 1 个隐藏 BOT」，其余照常可见', () => {
   const cards = botStage(team('b2'), teamSummaries(), L)
-  const other = cards.find((c) => c.botSection === 'other')
-  assert.deepEqual(other.hiddenBots.map((b) => b.sessionId), ['s-b'], '隐藏成员只挂在 other 卡')
-  assert.deepEqual(other.sessionIds, ['s-a', 's-c'], '隐藏 BOT 不占可见行')
-  assert.deepEqual(cards.filter((c) => c.botSection !== 'other').flatMap((c) => c.hiddenBots), [])
+  const bot = cards.find((c) => c.botSection === 'bot')
+  assert.deepEqual(bot.hiddenBots.map((b) => b.sessionId), ['s-b'], '隐藏成员只挂在 BOT 卡')
+  assert.deepEqual(bot.sessionIds, ['s-main', 's-a', 's-c'], '隐藏 BOT 不占可见行')
+  assert.deepEqual(cards.filter((c) => c.botSection !== 'bot').flatMap((c) => c.hiddenBots), [])
 
   const html = paint({ workspaces: cards, summaries: teamSummaries(), expanded: expandedBotCards })
-  const otherHtml = cardHtml(html, 'bot:other')
-  assert.ok(otherHtml.includes('data-hidden-toggle="1"'), '卡底恢复折叠入口')
-  assert.ok(otherHtml.includes('显示 1 个隐藏 BOT'), 'N=hidden===true 计数，不认时间窗')
-  assert.deepEqual(ROW_IDS(otherHtml), ['s-a', 's-c'], '只有 s-b 被折进去')
-  assert.ok(!cardHtml(html, 'bot:main').includes('data-hidden-toggle'))
+  const botHtml = cardHtml(html, 'bot:bot')
+  assert.ok(botHtml.includes('data-hidden-toggle="1"'), '卡底恢复折叠入口')
+  assert.ok(botHtml.includes('显示 1 个隐藏 BOT'), 'N=hidden===true 计数，不认时间窗')
+  assert.deepEqual(ROW_IDS(botHtml), ['s-main', 's-a', 's-c'], '只有 s-b 被折进去')
   assert.ok(!cardHtml(html, 'bot:room').includes('data-hidden-toggle'))
 
   const opened = paint({ workspaces: cards, summaries: teamSummaries(), expanded: expandedBotCards, hiddenExpanded: true })
-  const openedOther = cardHtml(opened, 'bot:other')
-  assert.ok(ROW_IDS(openedOther).includes('s-b'), '展开态把隐藏 BOT 的行放回来')
-  assert.ok(openedOther.includes('收起隐藏 BOT'), '同一按钮可收起')
+  const openedBot = cardHtml(opened, 'bot:bot')
+  assert.ok(ROW_IDS(openedBot).includes('s-b'), '展开态把隐藏 BOT 的行放回来')
+  assert.ok(openedBot.includes('收起隐藏 BOT'), '同一按钮可收起')
 })
 
-test('③(c) 主 BOT 区与群聊区在两例都不出现折叠入口', () => {
+test('③(c) 群聊区在两例都不出现折叠入口，整页至多一个且只在 BOT 卡', () => {
   for (const hiddenId of [null, 'b2']) {
     const cards = botStage(team(hiddenId), teamSummaries(), L)
     const html = paint({ workspaces: cards, summaries: teamSummaries(), expanded: expandedBotCards })
-    for (const section of ['bot:main', 'bot:room']) {
-      assert.ok(!cardHtml(html, section).includes('data-hidden-toggle'),
-        `hiddenId=${hiddenId}: ${section} 不许出现折叠入口`)
-    }
+    assert.ok(!cardHtml(html, 'bot:room').includes('data-hidden-toggle'),
+      `hiddenId=${hiddenId}: 群聊卡不许出现折叠入口`)
     assert.equal((html.match(/data-hidden-toggle/g) || []).length, hiddenId ? 1 : 0,
-      '整页至多一个折叠入口，且只在 other 卡')
+      '整页至多一个折叠入口，且只在 BOT 卡')
   }
 })
 

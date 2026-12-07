@@ -230,7 +230,8 @@ test('REQ3 a completed refill clears the partial flag so the notice stops', () =
   const fill = js.slice(js.indexOf('async function fillListFromServer(opts)'), js.indexOf('async function fillListFromServer(opts)') + 700)
   // Card 2026-12-06-fix-pocket-listing-titles-on-demand: this leg now titles the rows it
   // is about to paint, so the repaint is the same paint with titles already in hand.
-  assert.match(fill, /bootListPartial=false;await titlesWithin\(titleRowsOnScreen\(\)\);renderWorkspaces\(\)/, 'the full table replaces the short one, so the「正在重试」notice must go with it')
+  assert.match(fill, /bootListPartial=false;await pt\(\)/, 'the full table replaces the short one, so the「正在重试」notice must go with it')
+  assert.ok(js.includes('const pt=async()=>{await titlesWithin(titleRowsOnScreen());renderWorkspaces()}'), 'pt still titles before the repaint')
 })
 
 // ---------------------------------------------------------------------------
@@ -381,7 +382,7 @@ test('W the returning list repaints the current rows before the quiet resume', (
   const show = sliceTo('async function showSessionList()', 'function paintInstantHistory')
   assert.match(
     show,
-    /renderWorkspaces\(\);void resumeOnReturn\(true\);startListPoll\(\)/,
+    /rt\(listNow\);void resumeOnReturn\(true\);startListPoll\(\)/,
     'the exact statement the change applies',
   )
   assert.ok(
@@ -461,7 +462,7 @@ const syncOverlayWorld = (opts = {}) => {
     'closeSessionStream', 'resetEarlierParts', 'closeSessionSettings', 'activeSession',
     'subagentView', 'subagentCatalog', 'subagentExpanded', 'stopSubagentTicker',
     'resetOptimisticMessages', 'renderSubagentBar', 'syncPendingQuestion', 'streamDownNoticeShown',
-    'noteStreamRecovery', 'titleRowsOnScreen', 'titleMissing', 'titlesWithin', 'renderWorkspaces',
+    'noteStreamRecovery', 'titleRowsOnScreen', 'titleMissing', 'titlesWithin', 'renderWorkspaces', 'rt',
     'resumeOnReturn', 'startListPoll', 'syncOverlayHtml', 'setTimeout',
   ]
   const args = [
@@ -469,7 +470,7 @@ const syncOverlayWorld = (opts = {}) => {
     noop, noop, noop, 's1',
     null, null, false, noop,
     noop, noop, noop, false,
-    noop, () => [], () => [], () => Promise.resolve(), noop,
+    noop, () => [], () => [], () => Promise.resolve(), noop, noop,
     noop, noop, () => '<div class="boot-steps"></div>', clock.setTimeout,
   ]
   const body = [

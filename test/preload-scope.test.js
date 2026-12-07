@@ -158,7 +158,7 @@ test('B2 隐藏工作区的会话不进预载：过滤排在预载之前', async
 // T6 单测 1：窗与置顶的并集
 // ---------------------------------------------------------------------------
 
-const ZONES_EMPTY = { main: [], other: [], room: [] }
+const ZONES_EMPTY = { bot: [], room: [] }
 
 test('单测 1：置顶免窗全收，窗外未置顶一个不进，窗内未置顶按 updatedAt 倒序补满 cap', () => {
   const now = 5_000 * DAY
@@ -210,78 +210,70 @@ test('单测 1：只有 lastMessageAt 落在窗内的行不算——窗只认 up
 // T6 单测 2：三区次序与上限
 // ---------------------------------------------------------------------------
 
-test('单测 2：三区按 窗内主 Bot → 窗内群 → 其他按 updatedAt 倒序，合计不超过 cap', () => {
+test('单测 2：BOT 区全部在前，群区其次，两段都只收 24h 窗内', () => {
   const now = 5_000 * DAY
   const rows = [
-    row('main-in', now - 1000),
-    row('main-out', now - 3 * DAY),
+    row('bot-in', now - 1000),
+    row('bot-out', now - 3 * DAY),
     row('room-in', now - 2000),
     row('room-out', now - 4 * DAY),
-    row('other-a', now - 500),
-    row('other-b', now - 700),
-    row('other-c', now - 900),
-    row('other-d', now - 1100),
-    row('other-e', now - 1300),
-    row('other-f', now - 1500),
   ]
   const ids = bootPreloadIds({
     rows,
     pinnedIds: [],
     zones: {
-      main: ['main-in', 'main-out'],
+      bot: ['bot-in', 'bot-out'],
       room: ['room-in', 'room-out'],
-      other: ['other-f', 'other-c', 'other-a', 'other-e', 'other-b', 'other-d'],
     },
     ungroupedIds: [],
     hiddenIds: [],
     now,
     cap: 10,
   })
-  assert.deepEqual(ids, ['main-in', 'room-in', 'other-a', 'other-b', 'other-c', 'other-d', 'other-e', 'other-f'],
-    '三区段自己排序：主 Bot 全部在前，群其次，其他按 updatedAt 倒序；窗外的主 Bot 与群都被窗挡掉')
-  assert.equal(ids.includes('main-out'), false, '三区也不吃置顶、不吃例外：窗外就是窗外')
+  assert.deepEqual(ids, ['bot-in', 'room-in'],
+    'BOT 区全部在前，群其次；两部分都只收窗内行')
+  assert.equal(ids.includes('bot-out'), false, 'BOT 区也守 24h 窗：窗外就是窗外')
   assert.equal(ids.includes('room-out'), false, '群同理')
 })
 
-test('单测 2：主 BOT 不占 cap，room+other 合计受 cap 约束，24h 与既有过滤保留', () => {
+test('单测 2：合并后的 BOT 区不占 cap，room 合计受 cap 约束，24h 与既有过滤保留', () => {
   const now = 5_000 * DAY
   const rows = []
-  const main = []
+  const bots = []
   for (let i = 0; i < 12; i += 1) {
     rows.push(row(`m${i}`, now - (i + 1) * 1000))
-    main.push(`m${i}`)
+    bots.push(`m${i}`)
   }
-  rows.push(row('main-old', now - 3 * DAY))
+  rows.push(row('bot-old', now - 3 * DAY))
   rows.push(row('room-1', now - 100))
   rows.push(row('room-2', now - 200))
-  rows.push(row('hidden-main', now - 300))
-  rows.push({ ...row('sub-main', now - 400), origin: 'subagent' })
-  rows.push(row('loose-main', now - 500))
+  rows.push(row('hidden-bot', now - 300))
+  rows.push({ ...row('sub-bot', now - 400), origin: 'subagent' })
+  rows.push(row('loose-bot', now - 500))
   const ids = bootPreloadIds({
     rows,
     pinnedIds: [],
     zones: {
-      main: [...main, 'main-old', 'hidden-main', 'sub-main'],
+      bot: [...bots, 'bot-old', 'hidden-bot', 'sub-bot'],
       room: ['room-1', 'room-2'],
-      other: [],
     },
-    ungroupedIds: ['loose-main'],
-    hiddenIds: ['hidden-main'],
+    ungroupedIds: ['loose-bot'],
+    hiddenIds: ['hidden-bot'],
     now,
     cap: 10,
   })
   for (let i = 0; i < 12; i += 1) {
-    assert.ok(ids.includes(`m${i}`), `窗内主 BOT m${i} 全进：main 不占 cap`)
+    assert.ok(ids.includes(`m${i}`), `窗内 BOT 行 m${i} 全进：BOT 区不占 cap`)
   }
   assert.ok(ids.includes('room-1') && ids.includes('room-2'),
-    '12 个 main 之后 room 仍进：zoneCount 只数 room+other')
-  assert.equal(ids.length, 14, '12 main + 2 room，不受 cap=10 截断')
-  assert.equal(ids.includes('main-old'), false, '主 BOT 也守 24h 窗：窗外就是窗外')
-  assert.equal(ids.includes('hidden-main'), false, '隐藏行的 main 仍排除')
-  assert.equal(ids.includes('sub-main'), false, '子代理行的 main 仍排除')
-  assert.equal(ids.includes('loose-main'), false, '未归属行的 main 仍排除')
+    '12 个 BOT 行之后 room 仍进：cap 只数 room')
+  assert.equal(ids.length, 14, '12 BOT + 2 room，不受 cap=10 截断')
+  assert.equal(ids.includes('bot-old'), false, 'BOT 区也守 24h 窗：窗外就是窗外')
+  assert.equal(ids.includes('hidden-bot'), false, '隐藏行的 BOT 行仍排除')
+  assert.equal(ids.includes('sub-bot'), false, '子代理行仍排除')
+  assert.equal(ids.includes('loose-bot'), false, '未归属行仍排除')
 
-  // cap 仍约束 room+other：另造一组 12 个 room，连同 1 个 main 只放进 10 个 room。
+  // cap 仍约束 room：另造一组 12 个 room，连同 1 个 BOT 行只放进 10 个 room。
   const cappedRows = [row('m0', now - 1000)]
   const roomIds = []
   for (let i = 0; i < 12; i += 1) {
@@ -291,18 +283,18 @@ test('单测 2：主 BOT 不占 cap，room+other 合计受 cap 约束，24h 与�
   const capped = bootPreloadIds({
     rows: cappedRows,
     pinnedIds: [],
-    zones: { main: ['m0'], room: roomIds, other: [] },
+    zones: { bot: ['m0'], room: roomIds },
     ungroupedIds: [],
     hiddenIds: [],
     now,
     cap: 10,
   })
-  assert.equal(capped.length, 11, 'main 不占名额，room+other 合计仍被 cap=10 截断')
+  assert.equal(capped.length, 11, 'BOT 区不占名额，room 合计仍被 cap=10 截断')
   assert.deepEqual(capped, ['m0', ...roomIds.slice(0, 10)],
-    '主 BOT 先入但不计数，room 按原次序取满 10 个')
+    'BOT 行先入但不计数，room 按原次序取满 10 个')
 })
 
-test('单测 2：三区段不吃置顶——窗外未置顶的照样进不来，置顶行只由工作区段收一次', () => {
+test('单测 2：BOT/room 段不吃置顶——窗外未置顶的照样进不来，置顶行只由工作区段收一次', () => {
   const now = 5_000 * DAY
   const rows = [
     row('old-pinned', now - 5 * DAY),
@@ -312,7 +304,7 @@ test('单测 2：三区段不吃置顶——窗外未置顶的照样进不来，
   const ids = bootPreloadIds({
     rows,
     pinnedIds: ['old-pinned'],
-    zones: { main: [], room: [], other: ['old-pinned', 'fresh-other', 'stale-other'] },
+    zones: { bot: ['old-pinned', 'fresh-other', 'stale-other'], room: [] },
     ungroupedIds: [],
     hiddenIds: [],
     now,
@@ -492,7 +484,7 @@ test('单测 6b：三趟读没落地就一个 session.tails 都不发，落地�
     stageDone,
     stageItems: [row('s-1', Date.now() - 1000)],
     stageWorkspaces: [{ workspaceId: 'w1', sessionIds: ['s-1'] }],
-    stageZones: { main: [], room: [], other: [] },
+    stageZones: { bot: [], room: [] },
   })
 
   const pending = bgTails()
@@ -531,7 +523,7 @@ test('单测 6b：bot.team 被拒时 bgTails() 仍然 settle（不许把整页�
     stageDone,
     stageItems: [row('s-1', Date.now() - 1000)],
     stageWorkspaces: [{ workspaceId: 'w1', sessionIds: ['s-1'] }],
-    stageZones: { main: [], room: [], other: [] },
+    stageZones: { bot: [], room: [] },
   })
   stageDone.ws = true
   stageDone.sess = true
@@ -557,7 +549,7 @@ test('单测 6b：session.tails 自己失败时 bgTails() 也 resolve（尾巴�
     stageDone,
     stageItems: [row('s-1', Date.now() - 1000)],
     stageWorkspaces: [{ workspaceId: 'w1', sessionIds: ['s-1'] }],
-    stageZones: { main: [], room: [], other: [] },
+    stageZones: { bot: [], room: [] },
   })
   assert.equal(await bgTails(), null, '尾巴读失败退化成「没有尾包」，/api/boot 照常返回')
 })

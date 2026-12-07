@@ -86,11 +86,20 @@ const slugToWorkspace = (slug) => {
   return '--' + parts.join('-') + '--' === slug ? guess : null
 }
 
+/** 真机样本扫描按 home 与形状条件缓存，避免重复读同一批日志。 */
+const realTitleLogCache = new Map()
+const findRealTitleLog = (home, { onlySessionDir = false, requireSecondFrame = true } = {}) => {
+  const cacheKey = home + '\u0000' + (onlySessionDir ? '1' : '0') + (requireSecondFrame ? '1' : '0')
+  if (!realTitleLogCache.has(cacheKey)) realTitleLogCache.set(cacheKey, findRealTitleLogUncached(home, onlySessionDir, requireSecondFrame))
+  return realTitleLogCache.get(cacheKey)
+}
+
 /**
- * 找一个真机日志：至少两帧、切帧后能取到标题、而整文件解压取不到。
+ * 找一个真机日志：默认至少两帧、切帧后能取到标题、而整文件解压取不到。
+ * onlySessionDir 限定 `session-<id>/` 形状；requireSecondFrame=false 允许标题在首帧。
  * 找不到返回 null（机器上没有这样的会话日志时跳过硬性断言，不伪造样本）。
  */
-const findRealTitleLog = (home) => {
+const findRealTitleLogUncached = (home, onlySessionDir, requireSecondFrame) => {
   const sessions = join(home, 'sessions')
   let slugs
   try {
@@ -112,6 +121,7 @@ const findRealTitleLog = (home) => {
     }
     for (const idDir of ids) {
       if (!idDir.isDirectory()) continue
+      if (onlySessionDir && !idDir.name.startsWith('session-')) continue
       const file = join(sessions, slugDir.name, idDir.name, 'session.v4.jsonl.zstd')
       let size
       try {
@@ -127,7 +137,7 @@ const findRealTitleLog = (home) => {
       if (frameRanges(bytes).length < 2) continue
       const splitTitles = titlesIn(frameTexts(bytes).join('\n'))
       if (splitTitles.length === 0) continue
-      if (titlesIn(firstFrameText(bytes)).length !== 0) continue
+      if (requireSecondFrame && titlesIn(firstFrameText(bytes)).length !== 0) continue
       return {
         file,
         sessionId: idDir.name,
@@ -144,8 +154,9 @@ const findRealTitleLog = (home) => {
  * 里缓存根目录 5 分钟，同一个模块实例没法在测试中途换一个 $DSH_HOME；按 home 用不同 URL
  * 导入各拿一份模块实例，缓存互不串味。
  */
-async function startTitlesBridge(home) {
-  const moduleUrl = new URL('../lib/bridge.js?home=' + encodeURIComponent(home), import.meta.url).href
+async function startTitlesBridge(home, moduleKey = '', log = undefined) {
+  const suffix = moduleKey ? '&key=' + encodeURIComponent(moduleKey) : ''
+  const moduleUrl = new URL('../lib/bridge.js?home=' + encodeURIComponent(home) + suffix, import.meta.url).href
   const { LanMobileBridge } = await import(moduleUrl)
   process.env.DSH_HOME = home
   const bridge = new LanMobileBridge({
@@ -157,6 +168,7 @@ async function startTitlesBridge(home) {
     botWorkspaceStore: null,
     tunnelLog: () => {},
     eventHoldMs: 0,
+    log,
   })
   const snap = await bridge.start()
   const base = 'http://127.0.0.1:' + snap.port
@@ -229,6 +241,17 @@ mkdirSync(join(tmpHome, 'sessions', TMP_OTHER_SLUG, fallbackId), { recursive: tr
 mkdirSync(join(tmpHome, 'sessions', TMP_OTHER_SLUG, onlyId), { recursive: true })
 writeFileSync(fallbackFile, twoFrameBytes)
 writeFileSync(onlyIdFile, twoFrameBytes)
+
+// c' 形状：无 workspacePath 时按 `session-<id>/session.v4.jsonl.zstd` 兜底。
+// 再放一个错形状目录做负向守卫：里面虽有标题，也不许被 stat 路径枚举命中。
+const cPrimeId = 'sess-cprime-title'
+const cPrimeWrongId = 'sess-cprime-wrong-shape'
+const cPrimeDir = join(tmpHome, 'sessions', TMP_OTHER_SLUG, 'session-' + cPrimeId)
+const cPrimeWrongDir = join(tmpHome, 'sessions', TMP_OTHER_SLUG, 'session-' + cPrimeWrongId + '-bad')
+mkdirSync(cPrimeDir, { recursive: true })
+mkdirSync(cPrimeWrongDir, { recursive: true })
+writeFileSync(join(cPrimeDir, 'session.v4.jsonl.zstd'), twoFrameBytes)
+writeFileSync(join(cPrimeWrongDir, 'session.v4.jsonl.zstd'), twoFrameBytes)
 
 const tmpBridge = await startTitlesBridge(tmpHome)
 
@@ -401,7 +424,43 @@ test('⑨ 只给 sessionId：按目录集＋id 形状在磁盘上现找并现读
   ], '没进过缓存的新 id 也必须现读，source 不是 cache')
 })
 
-test('⑩ 兜底定位未命中：title:null、仍 ok:true，绝不造名字', async () => {
+test('⑩ 无 workspacePath 的 session- 目录兜底：命中真名；错形状目录必须不命中', async () => {
+  const real = findRealTitleLog(REAL_HOME, { onlySessionDir: true, requireSecondFrame: false })
+  if (real !== null) {
+    const logs = []
+    const bridge = await startTitlesBridge(REAL_HOME, 'cprime', (level, message) => logs.push({ level, message }))
+    try {
+      const hit = await bridge.titles([{ sessionId: real.sessionId }])
+      assert.equal(hit.status, 200)
+      assert.equal(hit.body.ok, true)
+      const row = hit.body.value.items[0]
+      assert.equal(row.sessionId, real.sessionId)
+      assert.equal(row.title, real.expected, '真实 session- 目录必须经无 workspacePath 兜底取到标题')
+      assert.equal(row.source, 'log', '无 workspacePath 且无缓存，必须现读日志')
+      const line = logs.find((entry) => entry.level === 'info' && entry.message.startsWith('session.titles items='))
+      assert.ok(line, '成功路径必须记一条 info 级 session.titles 计数')
+      assert.match(line.message, /^session\.titles items=1 found=1 ms=\d+$/, '日志只含短标量，不含标题')
+    } finally {
+      await bridge.stop()
+    }
+  } else {
+    const hit = await tmpBridge.titles([{ sessionId: cPrimeId }])
+    assert.equal(hit.status, 200)
+    assert.equal(hit.body.ok, true)
+    assert.deepEqual(hit.body.value.items, [
+      { sessionId: cPrimeId, title: '第二帧的标题', source: 'log' },
+    ], '临时 home 只放 session-<id> 形状，仍须经兜底取到标题')
+  }
+
+  const wrong = await tmpBridge.titles([{ sessionId: cPrimeWrongId }])
+  assert.equal(wrong.status, 200)
+  assert.equal(wrong.body.ok, true)
+  assert.deepEqual(wrong.body.value.items, [
+    { sessionId: cPrimeWrongId, title: null, source: 'log' },
+  ], '错形状目录里有标题也不能命中：stat 路径形状必须精确')
+})
+
+test('⑪ 兜底定位未命中：title:null、仍 ok:true，绝不造名字', async () => {
   const answer = await tmpBridge.titles([{ sessionId: 'no-such-fallback-id' }])
   assert.equal(answer.status, 200)
   assert.equal(answer.body.ok, true)

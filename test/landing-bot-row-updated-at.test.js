@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { botStage } from '../lib/pages.js'
 
-const LABELS = { mainBot: '主BOT', otherBots: '其他BOT', rooms: '群聊', tagMain: '', tagNoModel: '' }
+const LABELS = { bot: 'BOT', rooms: '群聊', tagMain: '', tagNoModel: '' }
 
 const TEAM = {
   mainBotIds: ['b1'],

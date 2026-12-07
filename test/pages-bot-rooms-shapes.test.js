@@ -63,7 +63,7 @@ function submitter(card, draft) {
   return { api, sent, errors }
 }
 
-const LABELS = { mainBot: '主 Bot', otherBots: '其他 Bot', rooms: '房间', tagMain: '主', tagNoModel: '无模型' }
+const LABELS = { bot: 'BOT', rooms: '房间', tagMain: '主', tagNoModel: '无模型' }
 
 /** Run the real builder and hand back its three cards plus the rows it folded in. */
 function stage(team) {
@@ -79,19 +79,16 @@ const roomOne = { id: 'room-1', name: '投标群', running: true }
 
 const questionOf = (item) => ({ questions: { count: 1, items: [item] } })
 
-test('AC2.1: each of the three sections resolves its own question, field by field', () => {
+test('AC2.1: each of the two sections resolves its own question, field by field', () => {
   const { cardOf } = stage({ bots: [botA, botB], rooms: [roomOne], mainBotIds: ['bot-a'] })
-  const main = cardOf('main')
-  const other = cardOf('other')
+  const bots = cardOf('bot')
   const room = cardOf('room')
-  assert.equal(main.sessionIds.length, 1)
-  assert.equal(main.sessionIds[0], 'sess-main', 'a main Bot row is filed under its sessionId')
-  assert.equal(other.sessionIds[0], 'sess-other')
+  assert.deepEqual(bots.sessionIds, ['sess-main', 'sess-other'], 'every Bot row is filed under its sessionId')
   assert.equal(room.sessionIds[0], 'room-1', 'a room row is filed under its room id')
 
   const cases = [
-    { section: 'main', id: 'sess-main', item: { botId: 'bot-a', sessionId: 'sess-main', questionId: 'q-main', question: 'Main?' } },
-    { section: 'other', id: 'sess-other', item: { botId: 'bot-b', sessionId: 'sess-other', questionId: 'q-other', question: 'Other?' } },
+    { section: 'bot', id: 'sess-main', item: { botId: 'bot-a', sessionId: 'sess-main', questionId: 'q-main', question: 'Main?' } },
+    { section: 'bot', id: 'sess-other', item: { botId: 'bot-b', sessionId: 'sess-other', questionId: 'q-other', question: 'Other?' } },
     { section: 'room', id: 'room-1', item: { botId: 'room-1', questionId: 'q-room', question: 'Room?' } },
   ]
   for (const { section, id, item } of cases) {
@@ -131,11 +128,11 @@ test('AC2.3: the room payload reaches bot.answer verbatim, and an empty draft di
   ], 'nothing chosen is a dismiss, and it carries only the sessionId')
 })
 
-test('AC2.4: with all three lists empty the three cards are still pushed', () => {
+test('AC2.4: with both lists empty the two cards are still pushed', () => {
   const { cards } = stage({ bots: [], rooms: [], mainBotIds: [] })
-  assert.deepEqual(cards.map((card) => card.botSection), ['main', 'other', 'room'])
-  assert.deepEqual(cards.map((card) => card.sessionIds), [[], [], []], 'an empty section still renders its card')
-  assert.deepEqual(cards.map((card) => card.workspaceId), ['bot:main', 'bot:other', 'bot:room'])
+  assert.deepEqual(cards.map((card) => card.botSection), ['bot', 'room'])
+  assert.deepEqual(cards.map((card) => card.sessionIds), [[], []], 'an empty section still renders its card')
+  assert.deepEqual(cards.map((card) => card.workspaceId), ['bot:bot', 'bot:room'])
 })
 
 test('AC2.6: the shape read is anchored in the builder the phone ships', () => {

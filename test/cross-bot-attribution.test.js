@@ -64,7 +64,7 @@ const MORE_ROWS = assetNumber(/MORE_ROWS=(\d+)/, 'MORE_ROWS')
 
 // L 表从壳里现取，不硬编码任何中文文案（改文案不该改红本文件）。
 const L = JSON.parse(js.match(/^const L=(\{.*\});/m)[1])
-for (const key of ['mainBot', 'otherBots', 'rooms', 'tagMain', 'tagNoModel', 'untitled', 'unknownSession']) {
+for (const key of ['bot', 'rooms', 'tagMain', 'tagNoModel', 'untitled', 'unknownSession']) {
   assert.equal(typeof L[key], 'string', `L.${key} 必须仍在壳里`)
 }
 const BOT_STAGE = new Function(`${extractFunction(js, 'botStage')}\nreturn botStage`)()
@@ -310,8 +310,8 @@ test('BOT 卡里没有摘要行的会话仍画成可点行，标题回退到 Bot
   // session.list 已剥离 Bot 工区行的真实形状：卡里有 id、行表里没有这一行。
   const team = { mainBotIds: ['b0'], bots: [{ id: 'b0', name: '设计 BOT', sessionId: 's-missing' }] }
   const summaries = []
-  const cards = [{ botSection: 'main', workspaceId: 'bot:main', title: L.mainBot, sessionIds: ['s-missing'] }]
-  const html = paintLanding({ team, cards, summaries, expanded: ['bot:main'] })
+  const cards = [{ botSection: 'bot', workspaceId: 'bot:bot', title: L.bot, sessionIds: ['s-missing'] }]
+  const html = paintLanding({ team, cards, summaries, expanded: ['bot:bot'] })
 
   const pairs = BOT_ATTRS(html)
   assert.deepEqual(pairs, [['s-missing', '设计 BOT']], 'placeholder 行必须留在渲染里，且 data-bot 取 Bot 名')

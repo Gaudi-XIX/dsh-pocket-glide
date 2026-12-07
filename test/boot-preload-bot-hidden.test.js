@@ -24,7 +24,7 @@ const STAMPS_MODE = 'boot'
 const NOW = 1795579000000
 const DAY = 24 * 60 * 60 * 1000
 const RESEARCH_ID = 'session-b91ea967-9209-4d79-8ba5-d417db093796'
-const LABELS = { mainBot: '', otherBots: '', rooms: '', tagMain: '', tagNoModel: '' }
+const LABELS = { bot: '', rooms: '', tagMain: '', tagNoModel: '' }
 
 const boot = JSON.parse(fs.readFileSync(path.join(HANDOFF, 'runtime-boot-before.json'), 'utf8'))
 const rpcBots = JSON.parse(fs.readFileSync(path.join(HANDOFF, 'rpc-bot-team.json'), 'utf8'))
@@ -37,14 +37,14 @@ function zonesOf(team) {
   return botStage(team, [], LABELS).reduce((zones, card) => {
     zones[card.botSection] = readArray(card.sessionIds)
     return zones
-  }, { main: [], other: [], room: [] })
+  }, { bot: [], room: [] })
 }
 
 function bootstrapScenario() {
   const teamBots = readArray(boot.team && boot.team.bots)
   const hiddenIds = readArray(boot.ws && boot.ws.hiddenSessionIds)
   const zones = zonesOf(boot.team)
-  const teamSessionIds = [...zones.main, ...zones.room, ...zones.other]
+  const teamSessionIds = [...zones.bot, ...zones.room]
   const stamps = new Map()
   for (const bot of teamBots) {
     if (bot && typeof bot.sessionId === 'string') stamps.set(bot.sessionId, bot.updatedAt)
@@ -56,7 +56,7 @@ function bootstrapScenario() {
     .map((row) => ({ ...row }))
   const subagentId = 'session-subagent-must-stay-out'
   rows.push({ sessionId: subagentId, updatedAt: NOW - 1000, origin: 'subagent' })
-  zones.other.push(subagentId)
+  zones.bot.push(subagentId)
   teamSessionIds.push(subagentId)
   stamps.set(subagentId, NOW - 1000)
   const botUpdatedAtById = STAMPS_MODE === 'empty' ? {} : stamps
@@ -109,24 +109,24 @@ test('BOT session in hidden set enters preload via boot team timestamps', () => 
   assert.equal(s.rows.some((row) => fixtureBotIds.includes(row.sessionId)), false, '落地行集仍不含 BOT 行')
 })
 
-test('24h 门与 cap 语义不变：调研超窗不进，main 不占 cap，room+other 不超 cap', () => {
+test('24h 门与 cap 语义不变：调研超窗不进，BOT 不占 cap，room 不超 cap', () => {
   const s = bootstrapScenario()
   assert.ok(!s.ids.includes(RESEARCH_ID), '调研 id 固定排除')
   const normalZones = zonesOf(boot.team)
   const botIds = s.teamBots.map((b) => b && b.sessionId).filter(Boolean)
-  const mainIds = readArray(normalZones.main)
-  const otherIds = [...readArray(normalZones.room), ...readArray(normalZones.other)]
-  const freshMain = mainIds.filter((id) => {
+  const botIdsInZone = readArray(normalZones.bot)
+  const roomIds = readArray(normalZones.room)
+  const freshBot = botIdsInZone.filter((id) => {
     const b = s.teamBots.find((x) => x.sessionId === id)
     return b && b.updatedAt >= NOW - DAY
   })
-  const freshOther = otherIds.filter((id) => {
+  const freshRoom = roomIds.filter((id) => {
     const b = s.teamBots.find((x) => x.sessionId === id)
     return b && b.updatedAt >= NOW - DAY
   })
-  for (const id of freshMain) assert.ok(s.ids.includes(id), 'main 区 BOT 不占 cap')
-  assert.ok(freshOther.length <= 10, 'room+other 合计不超过 cap=10')
-  assert.ok(s.ids.filter((id) => freshOther.includes(id)).length <= 10, '实际 room+other 入选不超 cap')
+  for (const id of freshBot) assert.ok(s.ids.includes(id), 'BOT 区不占 cap')
+  assert.ok(freshRoom.length <= 10, 'room 不超过 cap=10')
+  assert.ok(s.ids.filter((id) => freshRoom.includes(id)).length <= 10, '实际 room 入选不超 cap')
 })
 
 function lineAt(html, marker, stopAtNewline = true) {

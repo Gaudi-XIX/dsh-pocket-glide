@@ -133,46 +133,44 @@ test('botRowClock 四格：known 取 botLastMessageAt（0 抑制 updatedAt），
   assert.equal(s.sortAtOf(plain), 900)
 })
 
-const LABELS = { mainBot: '主 BOT', otherBots: '其他 BOT', rooms: '房间', tagMain: '主', tagNoModel: '', mainTag: '主' }
+const LABELS = { bot: 'BOT', rooms: '房间', tagMain: '主', tagNoModel: '', mainTag: '主' }
 
-test('botStage 把主 BOT 行自己的 part 名单按序补进 ids.main（含自身去重）', () => {
+test('botStage 每个 BOT 只出一行：part 名单不展开进会话卡', () => {
   const team = { bots: [{ id: 'b1', name: '设计', sessionId: 's1' }, { id: 'b2', name: '路由', sessionId: 's2' }], mainBotIds: ['b1'] }
   const summaries = [
     { sessionId: 's1', updatedAt: 300, partSessionIds: ['s1', 'p1', 'p2'], botClockKnown: true, botLastMessageAt: 500 },
     { sessionId: 's2', updatedAt: 100, partSessionIds: ['s2', 'q1'] },
   ]
   const cards = botStage(team, summaries, LABELS)
-  const main = cards.find((c) => c.botSection === 'main')
-  const other = cards.find((c) => c.botSection === 'other')
-  assert.deepEqual(main.sessionIds, ['s1', 'p1', 'p2'], '主 BOT 的姊妹 part 跟在自身 id 后，自身不重复')
-  assert.deepEqual(other.sessionIds, ['s2'], '非主 BOT 行不扩 part 名单')
-  assert.equal(main.sessionIds.length - 1, 2, 'main 段增量 = part 数 − 1')
+  const bot = cards.find((c) => c.botSection === 'bot')
+  assert.deepEqual(bot.sessionIds, ['s1', 's2'], '一个 BOT 恰好一行，part 只走会话内 bot.earlier')
+  assert.equal(cards.flatMap((c) => c.sessionIds).filter((id) => id === 'p1' || id === 'q1').length, 0,
+    '旧 part 不许平铺进任何卡')
 })
 
-test('botStage + bootPreloadIds：预载 id ⊆ 行集合，main 段全部进预载且增量 = part 数 − 1', () => {
+test('botStage + bootPreloadIds：预载 id ⊆ 行集合，BOT 段全部进预载且不扩 part', () => {
   const now = 1754567890123
-  const parts = ['s1', 'p1', 'p2']
   const team = { bots: [{ id: 'b2', name: '路由', sessionId: 's2' }, { id: 'b1', name: '设计', sessionId: 's1' }], mainBotIds: ['b1'] }
   const rows = [
-    { sessionId: 's1', updatedAt: now - 1000, partSessionIds: parts, botClockKnown: true, botLastMessageAt: now - 1000 },
+    { sessionId: 's1', updatedAt: now - 1000, partSessionIds: ['s1', 'p1', 'p2'], botClockKnown: true, botLastMessageAt: now - 1000 },
     { sessionId: 'p1', updatedAt: now - 2000 },
     { sessionId: 'p2', updatedAt: now - 3000 },
     { sessionId: 's2', updatedAt: now - 4000 },
     { sessionId: 's3', updatedAt: now - 5000 },
   ]
   const cards = botStage(team, rows, LABELS)
-  const zones = { main: [], other: [], room: [] }
+  const zones = { bot: [], room: [] }
   for (const c of cards) zones[c.botSection] = c.sessionIds.slice()
   const ids = bootPreloadIds({
     rows, zones,
-    teamSessionIds: [...zones.main, ...zones.other, ...zones.room],
+    teamSessionIds: [...zones.bot, ...zones.room],
     now, windowMs: 864e5, cap: 10,
   })
   const rowIds = new Set(rows.map((r) => r.sessionId))
-  for (const id of zones.main) assert.ok(rowIds.has(id), '预载主线里的每个 id 都必须在 session.list 行集合里：' + id)
+  for (const id of zones.bot) assert.ok(rowIds.has(id), '预载 BOT 段里的每个 id 都必须在 session.list 行集合里：' + id)
   for (const id of ids) assert.ok(rowIds.has(id), '预载结果不得含行集合外的 id：' + id)
-  for (const id of zones.main) assert.ok(ids.includes(id), 'main zone 不占 cap，全部进预载：' + id)
-  assert.equal(zones.main.length - 1, parts.length - 1, 'main 段增量 = part 数 − 1（不是绝对计数）')
+  for (const id of zones.bot) assert.ok(ids.includes(id), 'BOT zone 不占 cap，全部进预载：' + id)
+  assert.deepEqual(zones.bot, ['s2', 's1'], '每个 BOT 一行，不扩旧 part')
 })
 
 function buildUnreadSandbox() {

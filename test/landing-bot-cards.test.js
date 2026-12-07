@@ -99,7 +99,7 @@ const RECENT_WINDOW_MS = assetNumber(/RECENT_WINDOW_MS=(\d+)/, 'RECENT_WINDOW_MS
 
 // 页面自己的 L 表：现取，不照抄文案（改文案不该改红这个文件）。
 const L = JSON.parse(js.match(/^const L=(\{.*\});/m)[1])
-for (const key of ['mainBot', 'otherBots', 'rooms', 'tagMain', 'tagNoModel', 'emptySection']) {
+for (const key of ['bot', 'rooms', 'tagMain', 'tagNoModel', 'emptySection']) {
   assert.equal(typeof L[key], 'string', `L.${key} 必须仍在壳里（botStage 的段标题/小标签取这几个键）`)
 }
 const MORE_ROWS = assetNumber(/MORE_ROWS=(\d+)/, 'MORE_ROWS')
@@ -245,7 +245,7 @@ test('AC2.2：同一 sessionId 同时在 session.list 与 bot.team 时，行取 
 
   const room = summaries.find((r) => r.sessionId === 'room-1')
   assert.equal(room.updatedAt, 888888, 'AC2.2 群同理：补缺行接住 team 戳（红点输入），在表里的行才保宿主真值')
-  assert.deepEqual(cards.map((c) => c.botSection), ['main', 'other', 'room'], 'AC2.2 三个段都成卡')
+  assert.deepEqual(cards.map((c) => c.botSection), ['bot', 'room'], 'AC2.2 BOT 与群两个段都成卡')
 })
 
 // ---------------------------------------------------------------------------
@@ -281,7 +281,7 @@ test('AC2.3：bot.team 读失败时三张 BOT 卡一张不画，工作区卡与�
 // AC3.2 顺序不变量
 // ---------------------------------------------------------------------------
 
-test('AC3.2：卡片顺序恒为 [主 BOT, 其他 BOT, 群, …各工作区…]', () => {
+test('AC3.2：卡片顺序恒为 [BOT, 群, …各工作区…]', () => {
   // 沙箱里执行的就是生产那一句（不是复刻件）；它被改名或搬走就必须在这里现形。
   assert.ok(
     CONCAT_STMT,
@@ -307,22 +307,23 @@ test('AC3.2：卡片顺序恒为 [主 BOT, 其他 BOT, 群, …各工作区…]'
       sum('w1', ago(5 * MINUTE), 'a1'),
       sum('w2', ago(6 * MINUTE), 'b1'),
     ],
-    expanded: ['bot:main', 'bot:other', 'bot:room', 'ws-a', 'ws-b'],
+    expanded: ['bot:bot', 'bot:room', 'ws-a', 'ws-b'],
   })
 
   assert.deepEqual(
     CARD_IDS(html),
-    ['bot:main', 'bot:other', 'bot:room', 'ws-a', 'ws-b'],
-    'AC3.2 顺序必须是 主 BOT → 其他 BOT → 群 → 各工作区（读 #workspaces 里 article.ws-card 的 document order）',
+    ['bot:bot', 'bot:room', 'ws-a', 'ws-b'],
+    'AC3.2 顺序必须是 BOT → 群 → 各工作区（读 #workspaces 里 article.ws-card 的 document order）',
   )
-  assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:main')), ['s-main'], 'AC3.2 主 BOT 卡只装它自己那一行')
-  const mainCard = cardHtml(html, 'bot:main')
-  assert.equal((mainCard.match(/<span class="ws-status">/g) || []).length, 0, 'AC3.2 主 BOT 卡内没有行内 ws-status 装饰标签')
-  assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:other')), ['s-other'], 'AC3.2 其他 BOT 段')
+  assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:bot')), ['s-main', 's-other'],
+    'AC3.2 所有未隐藏 BOT 共用一个板块，每个 BOT 恰好一行')
+  const botCard = cardHtml(html, 'bot:bot')
+  const botOpenButtons = (botCard.match(/<button class="task-row[\s\S]*?<\/button>/g) || []).join('')
+  assert.equal((botOpenButtons.match(/ws-status is-/g) || []).length, 0, 'AC3.2 BOT 行内没有工作区状态装饰（ws-status 只承载 botTag）')
   assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:room')), ['room-1'], 'AC3.2 群段的行以群 id 为会话 id')
   assert.ok(
     !ROW_IDS(html).includes('s-hidden'),
-    'AC3.2 bot.hidden===true 的折叠语义照旧：那行不进任何卡（若进了，bot:main 就会有两行）',
+    'AC3.2 bot.hidden===true 的折叠语义照旧：那行不进任何卡',
   )
 })
 
@@ -348,6 +349,7 @@ function clickEffects() {
     const titleMissing=()=>[]
     const ensureTitles=()=>Promise.resolve()
     const titlesWithin=()=>Promise.resolve()
+    const rt=()=>renderWorkspaces()
     const onWorkspacesClick=(${sliceArrow(js, "$('workspaces').onclick=")})
     return (action, wsId, dataset, rows) => {
       const cardEl={ dataset:{ ws:wsId }, querySelectorAll:(sel)=>(sel==='.task-row'?Array.from({length:rows},()=>({})):[]) }
@@ -370,11 +372,11 @@ test('AC3.4：BOT 卡的 toggle/more/pin 与工作区卡走同一套选择器与
   const team = {
     mainBotIds: ['b-main'],
     bots: [
-      { id: 'b-main', sessionId: 's-main', name: '主 BOT' },
-      // 「其他 BOT」段放两个 bot：BOT 卡的一行＝一个 bot 的一个会话，所以只有
-      // 多 bot 的段才会出现「更多」（单行卡没有「更多」可点，那是对的）。
-      { id: 'b-o1', sessionId: 's-o1', name: '其他 BOT 一' },
-      { id: 'b-o2', sessionId: 's-o2', name: '其他 BOT 二' },
+      { id: 'b-main', sessionId: 's-main', name: 'BOT 一' },
+      // BOT 卡的一行＝一个 bot 的一个会话，所以只有多 bot 的板块才会出现「更多」
+      // （单行卡没有「更多」可点，那是对的）。
+      { id: 'b-o1', sessionId: 's-o1', name: 'BOT 二' },
+      { id: 'b-o2', sessionId: 's-o2', name: 'BOT 三' },
     ],
     rooms: [],
   }
@@ -383,11 +385,11 @@ test('AC3.4：BOT 卡的 toggle/more/pin 与工作区卡走同一套选择器与
     team,
     workspaces: [wsCard('ws-a', ['w1', 'w2', 'w3'], '工作区 A')],
     summaries,
-    expanded: ['bot:main', 'bot:other', 'ws-a'],
+    expanded: ['bot:bot', 'ws-a'],
   })
   assert.deepEqual(
     CARD_IDS(html),
-    ['bot:main', 'bot:other', 'bot:room', 'ws-a'],
+    ['bot:bot', 'bot:room', 'ws-a'],
     'AC3.4 相关卡都在（群段为空也画一张群聊卡：用户 m00236② 看不到群分组）',
   )
   // 判据 C4：真读成立就推三段卡；空段不是「不画」，而是一张带空态行的卡。
@@ -399,10 +401,8 @@ test('AC3.4：BOT 卡的 toggle/more/pin 与工作区卡走同一套选择器与
     cardHtml(html, 'bot:room').includes(L.rooms + L.emptySection.replace('{name}', '')),
     'AC3.4 空态行文案取 L.emptySection、段名取该卡标题',
   )
-  assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:other')), ['s-o1', 's-o2'],
-    'm00110 判据③/intent.md:50：其他 BOT 段两个未隐藏 bot 两行都画，未隐藏 BOT 不因 updatedAt 超 24h 被裁')
-  assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:main')), ['s-main'],
-    'm00110 判据③：主 BOT 同为 3 天前旧行、未标 hidden，就不因超 24h 被裁')
+  assert.deepEqual(ROW_IDS(cardHtml(html, 'bot:bot')), ['s-main', 's-o1', 's-o2'],
+    'm00110 判据③/intent.md:50：每个未隐藏 BOT 一行都画，不因 updatedAt 超 24h 被裁')
   // ③ 的另一半：hidden 折叠只认用户点过的 hidden===true，不拿 updatedAt 当尺。
   const withHidden = paintLanding({
     team: {
@@ -411,23 +411,23 @@ test('AC3.4：BOT 卡的 toggle/more/pin 与工作区卡走同一套选择器与
     },
     workspaces: [wsCard('ws-a', ['w1', 'w2', 'w3'], '工作区 A')],
     summaries: [...summaries, stale('s-hidden', 3)],
-    expanded: ['bot:main', 'bot:other', 'ws-a'],
+    expanded: ['bot:bot', 'ws-a'],
   })
   assert.equal(ROW_IDS(withHidden).includes('s-hidden'), false,
     'm00110 判据③：只有标了 hidden===true 的 BOT 行才折叠，不按 updatedAt 时间窗')
-  assert.deepEqual(ROW_IDS(cardHtml(withHidden, 'bot:other')), ['s-o1', 's-o2'],
-    'm00110 判据③：新增一个 hidden BOT 不改变两个未隐藏 BOT 的 3 天前旧行，仍各画一次')
+  assert.deepEqual(ROW_IDS(cardHtml(withHidden, 'bot:bot')), ['s-main', 's-o1', 's-o2'],
+    'm00110 判据③：新增一个 hidden BOT 不改变未隐藏 BOT 的 3 天前旧行，仍各画一次')
   assert.deepEqual(ROW_IDS(cardHtml(html, 'ws-a')), ['w1'], 'AC3.4 工作区卡同一把尺：窗内 1 行、其余在「更多」后')
-  for (const id of ['bot:other', 'ws-a']) {
+  for (const id of ['bot:bot', 'ws-a']) {
     const card = cardHtml(html, id)
     assert.ok(card.includes('class="ws-toggle" data-action="toggle"'), `${id} 的 toggle 与工作区卡同形`)
     assert.ok(card.includes('data-action="pin" data-pin="'), `${id} 的 pin 与工作区卡同形`)
   }
   assert.ok(cardHtml(html, 'ws-a').includes('class="older-row" data-action="more"'),
     'AC3.4 工作区卡仍套 24h 时间窗：1 行之外还有「更多」')
-  assert.equal(cardHtml(html, 'bot:other').includes('class="older-row" data-action="more"'), false,
-    'm00110 判据③：BOT 卡两行全画、不再套时间窗，因此没有「更多」可点')
-  assert.ok(!cardHtml(html, 'bot:main').includes('ws-new'), 'AC3.4 BOT 卡不画「+」（那颗只对工作区有意义）')
+  assert.equal(cardHtml(html, 'bot:bot').includes('class="older-row" data-action="more"'), false,
+    'm00110 判据③：BOT 卡三行全画、不再套时间窗，因此没有「更多」可点')
+  assert.ok(!cardHtml(html, 'bot:bot').includes('ws-new'), 'AC3.4 BOT 卡不画「+」（那颗只对工作区有意义）')
   assert.ok(cardHtml(html, 'ws-a').includes('class="ws-new"'), 'AC3.4 工作区卡照旧画「+」')
 
   // 第二段：行为面。两条通道各点同一组动作，记录到的效果必须同形——
@@ -456,11 +456,11 @@ test('AC3.4：BOT 卡的 toggle/more/pin 与工作区卡走同一套选择器与
     }
   }
 
-  const bot = drive('bot:other')
+  const bot = drive('bot:bot')
   const ws = drive('ws-a')
   assert.deepEqual(
     bot.effects,
-    ['render', 'render', 'render', 'pin:bot:other::row'],
+    ['render', 'render', 'render', 'pin:bot:bot::row'],
     'AC3.4 分支真的走到了：两次 toggle + 一次 more 各重画一次列表，pin 只把 id 交出去、不重画',
   )
   assert.deepEqual(ws.effects, ['render', 'render', 'render', 'pin:ws-a::row'], 'AC3.4 工作区卡同一串')
@@ -468,7 +468,7 @@ test('AC3.4：BOT 卡的 toggle/more/pin 与工作区卡走同一套选择器与
   assert.deepEqual(
     { a: bot.afterFirstToggle, b: bot.expandedAfterTwice, c: bot.revealedAfterMore - bot.rows, d: bot.revealedAfterPin - bot.rows },
     { a: ws.afterFirstToggle, b: ws.expandedAfterTwice, c: ws.revealedAfterMore - ws.rows, d: ws.revealedAfterPin - ws.rows },
-    'AC3.4 两类卡的状态迁移逐字相同（展开→收起、「更多」加行、pin 不动已披露行数）；③ 后 bot:other 画 2 行、ws-a 画 1 行，c/d 按各自增量对账',
+    'AC3.4 两类卡的状态迁移逐字相同（展开→收起、「更多」加行、pin 不动已披露行数）；③ 后 bot:bot 画 3 行、ws-a 画 1 行，c/d 按各自增量对账',
   )
   assert.equal(bot.afterFirstToggle, true, 'AC3.4 toggle 第一次展开')
   assert.equal(bot.expandedAfterTwice, false, 'AC3.4 toggle 第二次收起')

@@ -4,12 +4,14 @@
 //
 // 要钉的语义：
 //   ① 首帧（handoff）/ fillListFromServer / loadListData 三处都在 renderWorkspaces 之前
-//      await titlesWithin(titleRowsOnScreen())（= ensureTitles + 上界）；页面不许先渲染再补标题；
+//      await titlesWithin(titleRowsOnScreen())；ensureTitles 成功写回后自己再 render 一帧，
+//      让不在 sessionSummaries 里的临时 ph 行也拿到标题；
 //   ② more 分支先 reveal，再按「reveal 之后的可见行」取标题，且是 then 之后 render；
 //   ③ 一行的标签只由投影决定：titleFor = 投影 title > L.untitled（取回的标题经 paintTitle
 //      写回 row.projections.values.title，和宿主自己的投影同一个字段）；
-//   ④ 负向守卫：sessionTitleCache 只在 ensureTitles 里写、只在 titleMissing 里读，titleFor
-//      不读缓存也不发请求 —— 页面里不存在「先画未命名占位、fetch 回来再替换」的路径。
+//   ④ 负向守卫：sessionTitleCache 只在 ensureTitles 里写；读入口允许 cardTasks 播种临时 ph
+//      行和 titleMissing 排队；titleFor 不读缓存也不发请求。
+//   ⑤ titlesWithin 只保留 7500ms 安全上界；session.titles 读请求显式 7000ms。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
@@ -41,29 +43,40 @@ function moreBranch() {
   return SHIPPED.slice(at, end)
 }
 
+// toggle 分支的整条语句：从 action==='toggle' 到 action==='more'。
+function toggleBranch() {
+  const at = SHIPPED.indexOf("else if(action==='toggle')")
+  assert.notEqual(at, -1, 'toggle 分支必须存在')
+  const end = SHIPPED.indexOf("else if(action==='more')", at)
+  assert.notEqual(end, -1, 'toggle 分支必须以 more 分支收尾')
+  return SHIPPED.slice(at, end)
+}
+
 // ---------------------------------------------------------------------------
 // ① 首绘/列表重绘入口都先 await titlesWithin(titleRowsOnScreen())，再 renderWorkspaces
 // ---------------------------------------------------------------------------
 test('① 首帧/fillListFromServer/loadListData/refreshList/resumeOnReturn 五处都在 renderWorkspaces 之前 await titlesWithin', () => {
-  assert.equal(countOf('await titlesWithin(titleRowsOnScreen());renderWorkspaces()'), 5,
-    '五个 await 补齐点：fillListFromServer、首帧 handoff、loadListData、refreshList、resumeOnReturn')
+  assert.equal(countOf('await pt()'), 5,
+    '五个 await 补齐点经同一个 pt 助手：fillListFromServer、首帧 handoff、loadListData、refreshList、resumeOnReturn')
+  assert.ok(SHIPPED.includes('const pt=async()=>{await titlesWithin(titleRowsOnScreen());renderWorkspaces()}'),
+    'pt 助手本身仍先补齐再渲染')
 
   const fillList = extractFunction(SHIPPED, 'fillListFromServer')
-  assert.ok(fillList.includes('await titlesWithin(titleRowsOnScreen());renderWorkspaces()'),
+  assert.ok(fillList.includes('await pt()'),
     'fillListFromServer 必须先补齐再渲染')
-  assert.ok(fillList.indexOf('titlesWithin') < fillList.lastIndexOf('renderWorkspaces'),
+  assert.ok(fillList.includes('await pt()') && !/renderWorkspaces\(\)/.test(fillList),
     'fillListFromServer 里不存在「先渲染、后补标题」的顺序')
 
   const handoffAt = SHIPPED.indexOf('if(handoff){')
   assert.notEqual(handoffAt, -1, '首帧分支必须存在')
   const handoff = SHIPPED.slice(handoffAt, handoffAt + 400)
-  assert.ok(handoff.includes('await titlesWithin(titleRowsOnScreen());renderWorkspaces()'),
+  assert.ok(handoff.includes('await pt()'),
     '首帧路径必须先补齐再渲染')
 
   const loadListAt = SHIPPED.indexOf('await loadListData()', handoffAt)
   assert.notEqual(loadListAt, -1, 'else 分支必须走 loadListData')
   const loadListTail = SHIPPED.slice(loadListAt, loadListAt + 900)
-  assert.ok(loadListTail.includes('await titlesWithin(titleRowsOnScreen());renderWorkspaces()'),
+  assert.ok(loadListTail.includes('await pt()'),
     'loadListData 之后也必须先补齐再渲染')
 
   // 全页通用守卫：没有「先 paint、再 await 标题」的语句顺序。
@@ -126,36 +139,40 @@ test('③ titleFor 只按投影判标签：投影 title（含两种旧键）> L.
 // ---------------------------------------------------------------------------
 // ④ 负向守卫
 // ---------------------------------------------------------------------------
-test('④ 负向守卫：sessionTitleCache 只在 ensureTitles 里写、只在 titleMissing 里读；没有「先画占位再替换」的路径', () => {
+test('④ 负向守卫：sessionTitleCache 写入口唯一；ensureTitles 写完必须自己 renderWorkspaces', () => {
   assert.equal(countOf('sessionTitleCache.set('), 1, '写缓存的入口只能有一个')
-  assert.equal(countOf('sessionTitleCache.get('), 1, '读缓存的入口只能有一个')
+  assert.equal(countOf('sessionTitleCache.get('), 2,
+    '读缓存两个入口：cardTasks 播种临时 ph 行、titleMissing 排队')
 
   const ensureTitles = extractFunction(SHIPPED, 'ensureTitles')
   assert.ok(ensureTitles.includes('sessionTitleCache.set('), '唯一写入口在 ensureTitles 里')
   assert.equal(countOf('paintTitle(row,t)'), 1, '请求回来的标题只经一处写回投影')
 
   const titleMissing = extractFunction(SHIPPED, 'titleMissing')
-  assert.ok(titleMissing.includes('sessionTitleCache.get('), '唯一读入口在 titleMissing 里')
+  assert.ok(titleMissing.includes('sessionTitleCache.get('), 'titleMissing 仍从缓存跳过重复请求')
 
   assert.ok(ensureTitles.includes("typeof it.title==='string'?it.title.trim():''"),
     'null 标题落成空字符串：重绘不许再问一次')
   assert.ok(SHIPPED.includes('const TITLE_BATCH_MAX=12;'), '一屏一批，端点不变成目录扫描')
   assert.ok(ensureTitles.includes('titleFlight'), '并发合流：同步触发的多次补齐不会各发一批')
-  assert.doesNotMatch(ensureTitles, /renderWorkspaces\(/, 'ensureTitles 不自己渲染：渲染由调用点在 await 之后做')
+  assert.ok(/},7000\)/.test(ensureTitles), 'session.titles 读请求显式 7000ms')
+  assert.ok(/await titleFlight;renderWorkspaces\(\)/.test(ensureTitles),
+    '写完缓存与投影后自己渲染一帧：临时 ph 行在下一帧拿到真名')
+  assert.ok(ensureTitles.indexOf('sessionTitleCache.set(') < ensureTitles.indexOf('await titleFlight;renderWorkspaces()'),
+    '先写缓存，再重画')
 })
 
 // ---------------------------------------------------------------------------
 // ⑤ 补齐有上界：标题链路挂死时首屏不许被拖过 8s（V8）
 // ---------------------------------------------------------------------------
-test('⑤ titlesWithin 给补齐加上界，且上界远小于 V8 的 8s', () => {
+test('⑤ titlesWithin 等 ensureTitles 完成，只留 7500ms 安全上界；1200ms 抢跑必须变红', () => {
   const cap = extractFunction(SHIPPED, 'titlesWithin')
-  assert.ok(cap.includes('Promise.race('), '上界靠 race，不是把 ensureTitles 改成带超时参数的函数')
-  assert.ok(cap.includes('TITLE_FIRST_PAINT_WAIT_MS'), '上界是具名常量，不散落魔数')
+  assert.ok(cap.includes('ensureTitles(rows)'), '等待的是 ensureTitles 真正完成，不是先返回再补')
+  assert.ok(cap.includes('Promise.race('), '7500ms 只作安全上界，不是 1200ms 抢跑')
+  assert.ok(cap.includes('TITLE_FETCH_SAFE_CAP_MS'), '上界是具名常量，不散落魔数')
   assert.ok(cap.includes('clearTimeout('), '正常返回时要清掉定时器，不留悬挂 timer')
-  const m = /const TITLE_FIRST_PAINT_WAIT_MS=(\d+)/.exec(SHIPPED)
-  assert.ok(m, 'TITLE_FIRST_PAINT_WAIT_MS 必须有值')
-  const ms = Number(m[1])
-  assert.ok(ms > 0 && ms < 8000, '上界必须小于 V8 的 8s 无行红线，实测值 ' + ms + 'ms')
+  assert.ok(SHIPPED.includes('const TITLE_FETCH_SAFE_CAP_MS=7500;'), '安全上界固定 7500ms，且小于 8s')
+  assert.doesNotMatch(cap, /1200/, '1200ms 抢跑语义必须不存在')
   const ensureTitles = extractFunction(SHIPPED, 'ensureTitles')
   assert.ok(!/setTimeout/.test(ensureTitles), '超时只包在 titlesWithin 里，ensureTitles 本体不带定时器')
 })
@@ -166,11 +183,11 @@ test('⑤ titlesWithin 给补齐加上界，且上界远小于 V8 的 8s', () =>
 // ---------------------------------------------------------------------------
 test('⑥ 冷开时列表重绘入口先补齐再画：refreshList、resumeOnReturn、showSessionList 尾都有标题门', () => {
   const refresh = extractFunction(SHIPPED, 'refreshList')
-  assert.ok(refresh.includes('await titlesWithin(titleRowsOnScreen());renderWorkspaces()'),
+  assert.ok(refresh.includes('await pt()'),
     'refreshList 是轮询/回前台的重绘源，必须先补齐')
 
   const resume = extractFunction(SHIPPED, 'resumeOnReturn')
-  assert.ok(resume.includes('await titlesWithin(titleRowsOnScreen());renderWorkspaces()'),
+  assert.ok(resume.includes('await pt()'),
     'resumeOnReturn 在冷开尾被调用，必须先补齐')
 
   const showAt = SHIPPED.indexOf('async function showSessionList(')
@@ -178,9 +195,9 @@ test('⑥ 冷开时列表重绘入口先补齐再画：refreshList、resumeOnRet
   const tailAt = SHIPPED.indexOf('void resumeOnReturn(true);startListPoll()', showAt)
   assert.notEqual(tailAt, -1, 'showSessionList 尾必须起轮询')
   const tail = SHIPPED.slice(tailAt - 300, tailAt)
-  assert.ok(tail.includes('if(titleMissing(listNow).length)void titlesWithin(listNow).then(()=>renderWorkspaces())'),
+  assert.ok(tail.includes('rt(listNow)'),
     '先用 boot 缓存画行的那一处：缺标题时必须等补齐后再画')
-  assert.ok(tail.indexOf('else renderWorkspaces()') > tail.indexOf('titleMissing(listNow)'),
+  assert.ok(tail.indexOf('rt(listNow)') > tail.indexOf('listNow'),
     '只有一行都不缺时才同步画')
 
   // 通用守卫：列表数据到位后直接 render 即老路径（标题会晚一步到、屏幕跳字）。
@@ -194,10 +211,38 @@ test('⑥ 冷开时列表重绘入口先补齐再画：refreshList、resumeOnRet
 test('⑦ pullOpenedMapRemote 的 settle 重画先补齐标题，不把已带标题的行改回未命名会话', () => {
   const settle = extractFunction(SHIPPED, 'pullOpenedMapRemote')
   assert.ok(settle.includes('const so=titleRowsOnScreen()'), 'settle 用当前可见行算待补齐集合')
-  assert.ok(settle.includes('if(titleMissing(so).length)void titlesWithin(so).then(()=>renderWorkspaces());else renderWorkspaces()'),
+  assert.ok(settle.includes('rt(so)'),
     '缺标题时等补齐再画；已有时同步画')
   assert.ok(!settle.includes("classList.contains('chat-open'))renderWorkspaces()"),
     '旧的裸重画路径不许回来')
+})
+
+// ---------------------------------------------------------------------------
+// ⑧ cardTasks 的临时 ph 行：缓存命中用真名播种，空字符串不落投影
+// ---------------------------------------------------------------------------
+test('⑧ cardTasks 给临时 ph 行播种已缓存标题；空字符串保持不落投影', () => {
+  const cardTasks = extractFunction(SHIPPED, 'cardTasks')
+  assert.ok(cardTasks.includes("const c=typeof sessionTitleCache!=='undefined'&&sessionTitleCache.get(id)||''"),
+    '临时 ph 行必须先查 sessionTitleCache；渲染替身没有该常量时按空串走')
+  assert.ok(cardTasks.includes('if(c)ph.projections={values:{title:c}}'),
+    '非空缓存写进 ph.projections.values.title；空字符串不写')
+  assert.ok(cardTasks.indexOf('const c=') < cardTasks.indexOf('if(o.botName'),
+    '缓存真名优先于 botName 占位')
+  assert.doesNotMatch(cardTasks, /if\(!c\)ph\.projections/, '问过但无标题的行不许落空投影')
+})
+
+// ---------------------------------------------------------------------------
+// ⑨ toggle 展开：展开后才算可见行，缺标题时等补齐再 render
+// ---------------------------------------------------------------------------
+test('⑨ toggle 展开分支对展开后可见行走标题门，折叠分支仍直接 render', () => {
+  const branch = toggleBranch()
+  assert.ok(branch.includes('expandedWsIds.add(wsId)'), '展开分支必须存在')
+  assert.ok(branch.indexOf('expandedWsIds.add(wsId)') < branch.indexOf('titleRowsOnScreen()'),
+    '先展开，再算展开后可见行')
+  assert.ok(branch.includes('if(expandedWsIds.has(wsId))expandedWsIds.delete(wsId);else expandedWsIds.add(wsId);rt(titleRowsOnScreen())'),
+    '缺标题时等补齐再画；一行都不缺时同步画')
+  assert.ok(branch.includes('rt(titleRowsOnScreen())'),
+    '折叠/展开都走同一个补齐门')
 })
 
 

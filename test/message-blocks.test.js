@@ -639,7 +639,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
         overlayHidden: syncOverlayEl.hidden,
       }),
     }
-  `)({ summaries: [{ sessionId: 's-repo', blank: false }], ws: 'bot:main' })
+  `)({ summaries: [{ sessionId: 's-repo', blank: false }], ws: 'bot:bot' })
 
   channel.click({ dataset: { action: 'open', id: 's-repo' } })
   await flushMicrotasks()
