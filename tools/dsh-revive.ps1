@@ -240,7 +240,7 @@ try {
   #     官方 dsh-storage-json 的 per-record loadAll 无并发上限：session_projcache
   #     的记录数超过约 8000 时，宿主启动会同时开满 8192 个 fd 而 EMFILE/EBADF 崩溃。
   #     这份缓存是派生数据（never an authority，fail-soft），所以趁宿主已停把它压到
-  #     「最近 100 个会话」的量级，其余每 100 个一批搬进固定备份目录；只搬 *.json，
+  #     「最近 4000 个会话」的量级，其余每 100 个一批搬进固定备份目录；只搬 *.json，
   #     不动 sessions 本体。任何失败只告警，绝不阻止下面的拉起。
   if ($Rehearse) {
     Log '[rehearse] 跳过投影缓存清理。'
@@ -260,7 +260,7 @@ try {
         $prevPref = $ErrorActionPreference
         try {
           $ErrorActionPreference = 'Continue'
-          $pruneOut = (& node $pruneScript 2>&1) -join ' | '
+          $pruneOut = (& node $pruneScript --keep 4000 2>&1) -join ' | '
           $pruneExit = $LASTEXITCODE
         } finally {
           $ErrorActionPreference = $prevPref
