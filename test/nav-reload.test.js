@@ -297,7 +297,8 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // `if(!painted)$('messages').innerHTML=''`；本卡把两处空串改写为
   // `waitRowHtml()`（sessionBlank 时返回空串，blank 会话仍是空容器），
   // 断言随之钉新形态；「无骨架」与「无 loadingShell」两条继续钉。
-  assert.match(open, /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else showSyncOverlay\(\)/, 'an unpainted entry shows the centred sync overlay, not a skeleton')
+  // 2026-12-06 本卡：未上屏不再立即 show 遮罩，改为 arm（600ms 内补齐就撤，仍在补才露）。
+  assert.match(open, /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else armSyncOverlay\(id\)/, 'an unpainted entry arms the centred sync overlay, not a skeleton')
   assert.ok(!open.includes('loadingShell()'), 'and no skeleton is written on any path through openSession (R14-4.3)')
 })
 
@@ -367,8 +368,8 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
   )
   assert.match(
     open,
-    /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else showSyncOverlay\(\)/,
-    'an unpainted entry shows the centred sync overlay instead of an empty box',
+    /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else armSyncOverlay\(id\)/,
+    'an unpainted entry arms the centred sync overlay instead of leaving an empty box',
   )
   assert.ok(
     open.indexOf('let painted=poolFresh&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
@@ -394,3 +395,122 @@ test('W the removed refresh button has zero occurrences in lib/pages.js, file sc
   assert.equal((source.match(/#listRefresh/g) || []).length, 0, 'the CSS/selector hook: expected 0')
   assert.equal((source.match(/listRefresh/g) || []).length, 0, 'any trace of the identifier: expected 0')
 })
+// ---------------------------------------------------------------------------
+// W2 — the centred sync overlay runs on a 600ms arm/disarm clock. Two mutations
+// of this lifecycle used to stay green: SYNC_OVERLAY_DELAY_MS 600→0 (an overlay
+// that flashes on every entry) and a showSessionList that forgets
+// clearSyncOverlayArm() (a timer from the closed chat still in flight). Time is
+// advanced by a fake clock; nothing here sleeps.
+// ---------------------------------------------------------------------------
+
+const syncOverlayClock = () => {
+  let now = 0
+  let seq = 0
+  const timers = new Map()
+  return {
+    setTimeout: (fn, ms) => {
+      const id = ++seq
+      timers.set(id, { at: now + (Number(ms) || 0), fn })
+      return id
+    },
+    clearTimeout: (id) => {
+      timers.delete(id)
+    },
+    advance: (ms) => {
+      const target = now + ms
+      for (;;) {
+        let due = null
+        let dueAt = Infinity
+        for (const [id, timer] of timers) {
+          if (timer.at <= target && timer.at < dueAt) {
+            dueAt = timer.at
+            due = id
+          }
+        }
+        if (due === null) break
+        const timer = timers.get(due)
+        timers.delete(due)
+        now = dueAt
+        timer.fn()
+      }
+      now = target
+    },
+    pending: () => timers.size,
+  }
+}
+
+// The real showSessionList, armSyncOverlay, clearSyncOverlayArm, showSyncOverlay
+// and hideSyncOverlay run inside one new Function slice; only their page-side
+// neighbours are stubbed, so the timer bookkeeping under test is the shipped one.
+const syncOverlayWorld = (opts = {}) => {
+  const clock = syncOverlayClock()
+  const overlay = { hidden: true }
+  const nodes = {
+    syncOverlay: overlay,
+    messages: opts.messages === undefined ? { querySelector: () => null } : opts.messages,
+    chatView: { classList: { add() {}, remove() {} } },
+    sessionsView: { classList: { add() {}, remove() {} } },
+    subagentNote: { textContent: '', hidden: false },
+    subagentCancel: { hidden: false },
+  }
+  const $ = (id) => (id in nodes ? nodes[id] : null)
+  const document = { body: { dataset: {}, classList: { add() {}, remove() {} } } }
+  const noop = () => {}
+  const params = [
+    'openSeq', 'document', '$', 'closePlus', 'draftWorkspaceId', 'poll', 'clearTimeout',
+    'closeSessionStream', 'resetEarlierParts', 'closeSessionSettings', 'activeSession',
+    'subagentView', 'subagentCatalog', 'subagentExpanded', 'stopSubagentTicker',
+    'resetOptimisticMessages', 'renderSubagentBar', 'syncPendingQuestion', 'streamDownNoticeShown',
+    'noteStreamRecovery', 'titleRowsOnScreen', 'titleMissing', 'titlesWithin', 'renderWorkspaces',
+    'resumeOnReturn', 'startListPoll', 'syncOverlayHtml', 'setTimeout',
+  ]
+  const args = [
+    0, document, $, noop, null, null, clock.clearTimeout,
+    noop, noop, noop, 's1',
+    null, null, false, noop,
+    noop, noop, noop, false,
+    noop, () => [], () => [], () => Promise.resolve(), noop,
+    noop, noop, () => '<div class="boot-steps"></div>', clock.setTimeout,
+  ]
+  const body = [
+    sliceTo('async function showSessionList(){', 'function paintInstantHistory'),
+    sliceTo('function showSyncOverlay(){', 'async function openSession('),
+    'return { showSessionList, armSyncOverlay, clearSyncOverlayArm, showSyncOverlay, hideSyncOverlay, delay: SYNC_OVERLAY_DELAY_MS, arm: () => syncOverlayArm }',
+  ].join('\n')
+  const api = new Function(...params, body)(...args)
+  return { clock, overlay, api }
+}
+
+test('W2 the sync overlay appears only after its 600ms threshold', () => {
+  const { clock, overlay, api } = syncOverlayWorld()
+  assert.equal(api.delay, 600, 'the threshold stays 600ms: 2× the 231ms real-device first frame')
+  assert.equal(overlay.hidden, true, 'the overlay starts hidden')
+  api.armSyncOverlay('s1')
+  assert.equal(clock.pending(), 1, 'arming schedules exactly one timer')
+  clock.advance(1)
+  assert.equal(overlay.hidden, true, 'inside the window (1ms) the overlay must not appear')
+  clock.advance(598)
+  assert.equal(overlay.hidden, true, 'inside the window (599ms) the overlay must not appear')
+  clock.advance(1)
+  assert.equal(overlay.hidden, false, 'at 600ms the overlay lights up')
+  assert.match(overlay.innerHTML, /boot-steps/, 'the shipped-empty box is filled with the sync copy, never left blank')
+})
+
+test('W2 the overlay timer tolerates a missing #messages node', () => {
+  const { clock, overlay, api } = syncOverlayWorld({ messages: null })
+  api.armSyncOverlay('s1')
+  assert.doesNotThrow(() => clock.advance(600), 'a page without #messages must not throw out of the timer')
+  assert.equal(overlay.hidden, true, 'nothing to paint into, so nothing is painted')
+})
+
+test('W2 going back to the list disarms the pending overlay timer', async () => {
+  const { clock, overlay, api } = syncOverlayWorld()
+  api.armSyncOverlay('s1')
+  assert.equal(clock.pending(), 1, 'entering the chat armed a timer')
+  await api.showSessionList()
+  assert.equal(api.arm(), null, 'showSessionList clears the pending arm')
+  assert.equal(clock.pending(), 0, 'no timer from the closed chat survives the return')
+  clock.advance(2000)
+  assert.equal(overlay.hidden, true, 'a late timer can never light the overlay on the list')
+})
+

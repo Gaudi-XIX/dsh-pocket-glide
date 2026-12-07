@@ -218,6 +218,18 @@ const twoFrameBytes = Buffer.concat([
 writeFileSync(twoFrameFile, twoFrameBytes)
 writeFileSync(noTitleFile, zlib.zstdCompressSync(Buffer.from(NO_TITLE_TEXT + '\n', 'utf8')))
 
+// 2026-12-06 卡 T1：另起一个工作区 slug，标题文件只落在它目录下 —— 证明「没给路径」是按 id
+// 在 titleRootListing() 的目录集里兜底扫，不是退回 TMP_SLUG。
+const TMP_OTHER_SLUG = '--T-other--'
+const fallbackId = 'sess-fallback-title'
+const onlyId = 'sess-fallback-only-id'
+const fallbackFile = join(tmpHome, 'sessions', TMP_OTHER_SLUG, fallbackId, 'session.v4.jsonl.zstd')
+const onlyIdFile = join(tmpHome, 'sessions', TMP_OTHER_SLUG, onlyId, 'session.v4.jsonl.zstd')
+mkdirSync(join(tmpHome, 'sessions', TMP_OTHER_SLUG, fallbackId), { recursive: true })
+mkdirSync(join(tmpHome, 'sessions', TMP_OTHER_SLUG, onlyId), { recursive: true })
+writeFileSync(fallbackFile, twoFrameBytes)
+writeFileSync(onlyIdFile, twoFrameBytes)
+
 const tmpBridge = await startTitlesBridge(tmpHome)
 
 after(async () => {
@@ -358,4 +370,44 @@ test('⑥ 非法入参 → 400 + invalid-arguments；空 items 是空批次（ok
   assert.equal(empty.status, 200)
   assert.equal(empty.body.ok, true)
   assert.deepEqual(empty.body.value.items, [])
+})
+// ---------------------------------------------------------------------------
+// ⑦ 空串＝未提供：按 id 兜底定位（2026-12-06 卡 T1；旧壳发空串不许整批 400）
+// ---------------------------------------------------------------------------
+test('⑦ workspacePath 为空串按未提供处理：按 sessionId 在目录集兜底命中标题', async () => {
+  const blank = await tmpBridge.titles([{ sessionId: fallbackId, workspacePath: '' }])
+  assert.equal(blank.status, 200, '空串不是非法入参：旧壳还发空串，不许据此整批 400')
+  assert.equal(blank.body.ok, true)
+  assert.deepEqual(blank.body.value.items, [
+    { sessionId: fallbackId, title: '第二帧的标题', source: 'log' },
+  ], '标题文件在另一个 slug 目录下，兜底扫目录集才取得到')
+})
+
+test('⑧ 缺 workspacePath 键也按未提供处理：命中后由缓存给同一标题', async () => {
+  const absent = await tmpBridge.titles([{ sessionId: fallbackId }])
+  assert.equal(absent.status, 200)
+  assert.equal(absent.body.ok, true)
+  assert.equal(absent.body.value.items[0].sessionId, fallbackId)
+  assert.equal(absent.body.value.items[0].title, '第二帧的标题')
+  assert.equal(absent.body.value.items[0].source, 'cache', '第二次问同一个 id 走缓存')
+})
+
+test('⑨ 只给 sessionId：按目录集＋id 形状在磁盘上现找并现读', async () => {
+  const hit = await tmpBridge.titles([{ sessionId: onlyId }])
+  assert.equal(hit.status, 200)
+  assert.equal(hit.body.ok, true)
+  assert.deepEqual(hit.body.value.items, [
+    { sessionId: onlyId, title: '第二帧的标题', source: 'log' },
+  ], '没进过缓存的新 id 也必须现读，source 不是 cache')
+})
+
+test('⑩ 兜底定位未命中：title:null、仍 ok:true，绝不造名字', async () => {
+  const answer = await tmpBridge.titles([{ sessionId: 'no-such-fallback-id' }])
+  assert.equal(answer.status, 200)
+  assert.equal(answer.body.ok, true)
+  const rows = answer.body.value.items
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].sessionId, 'no-such-fallback-id')
+  assert.equal(rows[0].title, null)
+  assert.equal(rows[0].source, 'log')
 })

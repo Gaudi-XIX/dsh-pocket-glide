@@ -606,6 +606,11 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     // 下面的断言当场红（见 test/sync-overlay-injection.test.js 的回归用例）。
     const syncOverlayEl = { innerHTML: ${JSON.stringify(innerHtmlOf('syncOverlay'))}, hidden: true, querySelector: () => null }
     ${SYNC_OVERLAY_FNS}
+    // 2026-12-06 卡 T3：openSession 的未上屏分支改调 armSyncOverlay（600ms 后才 show），finally 先 clearSyncOverlayArm。
+    // 本档钉的是视图切换＋「遮罩文案真由出货函数写进 DOM」这一半，不钉延迟：真定时器会在用例结束后才回调，
+    // 所以给同步替身（直接 show）与空转清定时器桩；延迟语义由 test/nav-reload.test.js 钉。
+    const armSyncOverlay = () => { showSyncOverlay() }
+    const clearSyncOverlayArm = noop
     // waitRowHtml 是等待行的真实现依赖（esc/L/sessionBlank）；本测试只钉视图切换，
     // 不钉等待行内容（那归 test/nav-reload.test.js W1 / stream-watermark W 区），给空串桩。
     const waitRowHtml = () => ''
