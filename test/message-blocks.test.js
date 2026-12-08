@@ -464,6 +464,8 @@ const RPC_PRE = `
   let activeSession = null, teamState = null, pendingQuestion = null, approvalDone = new Set()
   let questionBusy = false, settingsBusy = false
   let earlierBusy = false, earlierDone = false, earlierCursor = null, earlierGen = 0
+  let earlierBotOwned = true, earlierProbePage = null, earlierProbePromise = null
+  const earlierBotSession = () => ({ kind: 'bot' })
   let lastHistoryKey = 'k'
   const esc = (v) => String(v == null ? '' : v)
   const L = { approvalTool: '审批', approvalPc: '请在电脑上处理', earlierMore: '载入更早', earlierPartsLoading: '载入中', settingsUpdated: '已更新', failed: '失败' }

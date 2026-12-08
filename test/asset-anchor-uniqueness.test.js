@@ -67,6 +67,8 @@ const ANCHORS = [
   ['function paintMessages(', 'test/error-visibility.test.js:847'],
   ['async function ensureTranscriptFilled()', 'test/error-visibility.test.js:849'],
   ['function oldestEventSeq()', 'test/error-visibility.test.js:849'],
+  ['async function probeEarlierParts(', 'test/earlier-gate-on-open.test.js:1'],
+  ['function earlierBotSession(', 'test/earlier-gate-on-open.test.js:1'],
   ['const STREAM_CODE_COPY=', 'test/error-visibility.test.js:119'],
   ['STREAM_DOWN_COOLDOWN_MS=', 'test/error-visibility.test.js:122'],
   ['STREAM_DOWN_STABLE_MS=', 'test/error-visibility.test.js:123'],

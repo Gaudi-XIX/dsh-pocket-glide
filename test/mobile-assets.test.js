@@ -1211,7 +1211,15 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   zh 319 370（css 50 303 + js 269 067）/ en 319 357（js 269 054）。与上一笔 BOT/part 增长合计后按同一台账
 //   公式 max(zh,en) + 8 192 = 327 562，向上取整到千位 ⇒ 328 000（余量 8 630 / 8 643，均 ≥ 8 000 硬底）。
 //   提额回执见本卡 handoff/apply-summary.md 与 ship-log。
-const ASSET_BUDGET_BYTES = 328_000
+// 2026-12-08 打开即探 earlier 页（fix-pocket-earlier-gate-on-open）：探测函数 + 归属闸使出货脚本净增 2 223 B，
+//   上一档 328 000 的余量在开工 HEAD 7d1b9b8 就只剩 8 001 B（实测 zh 319 999 = css 50 303 + js 269 696），
+//   本卡再增必撞 8 000 硬底。本卡终态实测 zh 322 222（css 50 303 + js 271 919）/ en 322 208（js 271 905）。
+//   公式 max(zh,en) + 8 192 = 330 414，向上取整到千位 ⇒ 331 000（余量 8 778 / 8 792，均 ≥ 8 000 硬底）。
+//   瘦不下来的具体原因：本卡增量＝探测函数与三处接线的最小实现（三条 provenance 守卫按既有文案逐字复用，
+//   余下无可再剥的死代码；注释已被 stripAssetComments 剥掉、不计出货字节，裁注释无效），再瘦只能删功能语义。
+//   审批人=LEAD 会话（用户派单常设授权「不许向用户弹审批卡、按 flow 全轨道自跑到 ship」，可回退＝单行常量
+//   git revert）；本笔已披露于 docs/earlier-gate-on-open-20261208.md 与 ship-log。
+const ASSET_BUDGET_BYTES = 331_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //

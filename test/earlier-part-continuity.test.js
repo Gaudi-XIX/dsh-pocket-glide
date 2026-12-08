@@ -44,6 +44,8 @@ function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages 
     let activeSession=init.session
     let earlierPages=init.pages,earlierCursor=init.cursor,earlierDone=init.done
     let earlierBusy=false,earlierStartedFor=null,earlierGen=0
+    let earlierBotOwned=true,earlierProbePage=null,earlierProbePromise=null
+    function earlierBotSession(){return {kind:'part'}}
     const instantPrior=new Set(init.prior),partShown=new Set()
     const calls=[],resolvers=[]
     function rpc(method,payload){calls.push({method,payload});return new Promise(r=>resolvers.push(r))}
@@ -211,6 +213,7 @@ test('整页都被 instantPrior 覆盖时 cursor 仍推进，页面留下空页�
 test('resetEarlierParts 同时清 instantPrior 与 partShown', () => {
   const s = new Function(`
     let earlierPages=[],earlierCursor=null,earlierDone=false,earlierBusy=false,earlierStartedFor=null,earlierGen=0
+    let earlierBotOwned=false,earlierProbePage=null,earlierProbePromise=null
     const instantPrior=new Set([7]),partShown=new Set(['p1'])
     function paintEarlierFeed(){}
     ${extractFunction(assets.zh.js, 'resetEarlierParts')}

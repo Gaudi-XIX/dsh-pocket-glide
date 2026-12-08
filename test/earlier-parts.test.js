@@ -169,6 +169,9 @@ function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages 
     let earlierBusy=false
     let earlierStartedFor=null
     let earlierGen=0
+    let earlierBotOwned=true,earlierProbePage=null,earlierProbePromise=null
+    function earlierBotSession(){return {kind:'bot'}}
+    function probeEarlierParts(){}
     let olderHasMore=false,olderBusy=false,olderRunBusy=false,olderExhausted=true,streamEvents=[],olderEvents=[]
     const calls=[]
     const resolvers=[]
@@ -184,7 +187,9 @@ function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages 
     return {
       run:fetchEarlierPage,
       start:startEarlierParts,
-      reset:resetEarlierParts,
+      // 替身直连 fetchEarlierPage（不经 startEarlierParts），复位后仍按 BOT 会话算：
+      // 归属闸的语义在 test/earlier-gate-on-open.test.js 里另测，这里只保既有断言。
+      reset(){resetEarlierParts();earlierBotOwned=true},
       setCursorBusy(o){earlierCursor=o.cursor;earlierDone=o.done;earlierBusy=!!o.busy},
       setRound(o){olderHasMore=!!o.hasMore;olderBusy=!!o.busy;olderRunBusy=!!o.runBusy;olderExhausted=!!o.exhausted;streamEvents=o.stream||[];olderEvents=o.older||[]},
       setSession(id){activeSession=id},
@@ -550,6 +555,9 @@ test('startEarlierParts primes the fill entry once per session', async () => {
   const src = extractFunction(js, 'startEarlierParts')
   const s0 = new Function('init', `
     let activeSession=init.session, earlierPages=[], earlierCursor=null, earlierDone=false, earlierStartedFor=null, earlierGen=0
+    let earlierBotOwned=false,earlierProbePage=null,earlierProbePromise=null
+    function earlierBotSession(){return false}
+    function probeEarlierParts(){calls.push('probe')}
     const calls=[]
     async function ensureTranscriptFilled(){calls.push('fill');await fetchEarlierPage()}
     function fetchEarlierPage(){calls.push('fetch');return Promise.resolve(true)}
@@ -565,6 +573,7 @@ test('startEarlierParts primes the fill entry once per session', async () => {
   s0.start()
   await Promise.resolve()
   assert.equal(s0.calls.filter((c) => c === 'fill').length, 1, 'a second open of the same session does not re-enter')
+  assert.equal(s0.calls.filter((c) => c === 'probe').length, 0, '普通工作区会话打开不探测；BOT 会话才探（见 test/earlier-gate-on-open.test.js）')
 })
 
 test('a real session switch drops the feed, so the next session never inherits it', () => {
