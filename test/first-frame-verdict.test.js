@@ -71,7 +71,10 @@ function runVerdict(html, options = {}) {
       connection: { effectiveType: options.effectiveType ?? '4g' },
       sendBeacon(url, body) { beacons.push({ url, body: String(body) }); return true }
     },
-    performance: { now: () => options.now ?? 5 },
+    performance: {
+      now: () => options.now ?? 5,
+      getEntriesByType: (t) => (t === 'navigation' ? [{ startTime: 0, responseStart: options.responseStart ?? 0, responseEnd: options.responseEnd ?? 0 }] : [])
+    },
     sessionStorage: {
       getItem(key) { return storage.has(key) ? storage.get(key) : null },
       setItem(key, value) { storage.set(key, String(value)) }
@@ -116,6 +119,18 @@ test('AC-P1 a thin document with no stash fetches /api/boot itself and settles p
   assert.match(run.beacons[0].body, /"tag":"first frame"/)
   assert.match(run.beacons[0].body, /rows=3 verdict=painted mode=handoff ms=5 hit=inRow/)
   assert.equal(run.box.hidden, true, 'a painted frame shows no failure face')
+})
+
+test('AC-P11 the painted beacon carries the entry reading it measured against navigation timing', () => {
+  const html = renderMobilePage({
+    locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'handoff',
+    assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
+  })
+  const run = runVerdict(html, { shape: 'handoff', rows: 3, now: 5, responseStart: 3 })
+  run.limitTimer.fn()
+  assert.equal(run.beacons.length, 1)
+  assert.match(run.beacons[0].body, /ms=5 hit=inRow r=3 f=5 sess=0 team=0/)
+  assert.equal(run.context.__f, 5, 'the first-frame moment is kept for the titles reading')
 })
 
 test('AC-P1b the shell prefers the fallback promise over the RPC leg', () => {

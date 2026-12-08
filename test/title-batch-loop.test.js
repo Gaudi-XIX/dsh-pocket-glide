@@ -30,6 +30,7 @@ function harness(rows, answer) {
   const body = [
     'const TITLE_BATCH_MAX=12;',
     'let titleFlight=null;',
+    'let b=0;',
     'const L={untitled:"未命名会话"};',
     'let rendered=[];',
     extract(SHIPPED, 'paintTitle'),
@@ -37,7 +38,7 @@ function harness(rows, answer) {
     extract(SHIPPED, 'titleFor'),
     'const renderWorkspaces=()=>{rendered=rows.map(r=>titleFor(r))};',
     extract(SHIPPED, 'ensureTitles'),
-    'return {ensureTitles,titleMissing,titleFor,renderWorkspaces,rendered:()=>rendered};',
+    'return {ensureTitles,titleMissing,titleFor,renderWorkspaces,rendered:()=>rendered,b:()=>b};',
   ].join('\n')
   const rpc = async (method, payload, timeout) => {
     calls.push({ method, items: payload.items, timeout })
