@@ -1,14 +1,15 @@
-// The cold-open document pays for two /api/bot round trips before it can paint
-// (refreshBotWorkspaceId then botRoster, both inline). Measured with the real
-// bridge in one process against a stubbed host: 120 ms bot answer -> build
-// 153-180 ms, 900 ms -> 915-960 ms, a hanging bot endpoint -> 32 029-32 054 ms
-// (refresh 2 002 + botRoster 30 007). The document leg now starts both reads
-// alongside session.list/settings and bounds them, so what this file pins is:
-// the budget is what reaches invokeBotEndpoint, nothing waits past it, and the
-// payload a healthy host produces is byte-identical to the awaited boot.
+// The cold-open document and its workspace probe share one /api/bot round trip:
+// startBootBotLegs starts the fresh roster first and refreshBotWorkspaceId reuses
+// that flight instead of paying a second state read. Measured with the real
+// bridge in one process against a stubbed host, the old shape paid two reads
+// (refresh then roster) and a hanging endpoint held the document for tens of
+// seconds. The document leg now starts the roster alongside session.list/settings
+// and bounds it, so what this file pins is: the budget is what reaches
+// invokeBotEndpoint, nothing waits past it, and the payload a healthy host
+// produces is byte-identical to the awaited boot.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LanMobileBridge, POCKET_DOC_BOOT_BOT_BUDGET_MS } from '../lib/bridge.js'
+import { LanMobileBridge } from '../lib/bridge.js'
 
 function makeBridge(overrides = {}) {
   const logs = []
@@ -19,6 +20,7 @@ function makeBridge(overrides = {}) {
   bridge.iconDataUri = null
   bridge.now = () => Date.now()
   bridge.pendingQuestions = new Map()
+  bridge.botQuestionSeen = new Set()
   bridge.workspaceSnapshot = { items: [] }
   bridge.cachedSettings = async () => ({ ok: true, value: {} })
   bridge.cachedSessionList = async () => ({ ok: true, value: { items: overrides.items ?? [] } })
@@ -56,8 +58,9 @@ test('the document leg gives both /api/bot reads the budget, and waits no longer
   const elapsed = Date.now() - started
 
   assert.ok(elapsed < 1_500, `the document leg must not wait out the bot endpoint, took ${elapsed} ms`)
-  assert.deepEqual(budgets, [POCKET_DOC_BOOT_BOT_BUDGET_MS], 'only the bounded probe runs; a failed refresh must not pay a second roster read')
+  assert.deepEqual(budgets, [2000], 'the workspace probe shares the roster flight, so one open pays one state read')
   assert.equal(payload.team, null, 'a failed probe ships no roster view')
+  assert.equal(payload.botPending, true, 'a pending read is marked pending instead of carrying an old view')
   assert.ok(payload.stageSummary.syncReady === true || payload.stageSummary.syncReady === false, 'the payload still carries its readiness bit')
 })
 
@@ -79,5 +82,9 @@ test('the document leg still ships every visible row', async () => {
     items.map((row) => row.sessionId).sort(),
     'every visible row is still preloaded: pins, the 24h window and one row per card are chosen by bootPreloadIds, which this change does not touch',
   )
-  assert.ok(payload.team && payload.team.bots.length === 0, 'the roster view still rides along')
+  assert.equal(payload.botPending, payload.team === null, 'a pending snapshot carries no roster; a settled one carries this trip view')
+  assert.equal(payload.stageSummary.bots, payload.team ? 0 : null, 'BOT keys follow the roster snapshot')
+  assert.equal(payload.stageSummary.botSessions, payload.team ? 0 : null, 'BOT keys follow the roster snapshot')
+  assert.equal(payload.stageSummary.rooms, payload.team ? 0 : null, 'BOT keys follow the roster snapshot')
+  if (payload.team) assert.equal(payload.team.bots.length, 0, 'the roster view is still the one this trip read')
 })

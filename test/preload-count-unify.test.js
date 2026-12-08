@@ -271,8 +271,8 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
   )
   const api = make(
     $, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub,
-    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), {},
-    () => bootPayload, null, () => new Promise(() => {}),
+    new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), { __POCKET_BOOT__: bootPayload },
+    () => null, null, () => new Promise(() => {}),
     (id, error) => {
       const box = documentStub.getElementById(id)
       if (box) box.textContent = String((error && error.message) || '')
@@ -341,10 +341,9 @@ test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
   }
 })
 
-test('T6.2b __fB 后路取回带完整摘要的 boot ⇒ 出卡（锚露卡同步块的 bootOv.hidden=false）', () => {
-  // 同 boot-overlay-counts 的重显形锚：无 stash 那趟六键门同步收卡（替身 hidden=true），
-  // __fB 后路取回带六键真值的 boot，产品代码必须自己把 bootOv.hidden 翻回 false——
-  // 删掉 bootOv.hidden=false 这行时本断言恰红，替身自证的出生态救不了它。
+test('T6.2b __fB 后路不是本趟产物：剥 BOT、不出卡、不写旧数', () => {
+  // design:146：__fB 与 stash／cachedBoot 同类，来源早于本次进页，不能证明是本趟读数。
+  // 旧契约让这张卡按 __fB 的摘要重新显形，等于把上一趟的读数画进首帧；本卡判据①禁止。
   globalThis.__fB = {
     ws: 'w',
     sess: 's',
@@ -353,10 +352,9 @@ test('T6.2b __fB 后路取回带完整摘要的 boot ⇒ 出卡（锚露卡同�
   try {
     const h = harness({ bootPayload: null, keepFallback: true })
     try {
-      assert.equal(h.overlay.hidden, false, '__fB 后路取回带六键真值的 boot ⇒ 卡重新显形')
-      assert.notEqual(h.ovLadder, null, '露卡同步块把阶梯一起启动了')
+      assert.equal(h.ovLadder, null, '__fB 的摘要不许起阶梯')
       advance(h)
-      assert.equal(h.rows[3].cell.textContent, '5 条消息', '重显形那一帧读的就是后路 boot 的摘要')
+      assert.equal(h.rows[3].cell.textContent, '', '__fB 的 5 条消息不是本趟读数，不画')
     } finally {
       h.stop()
     }

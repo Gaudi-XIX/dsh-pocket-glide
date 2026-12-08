@@ -617,7 +617,7 @@ test('the shell row set is the landing paint, id for id (bot cards, ungrouped, p
 
   // A：桥。同一份 rows、同一张快照、同一个时刻（`bridge.now()` 就是 NOW）。
   const bridge = makeBridge({ rows, items, pinnedSessionIds: pinned, hidden: null, team })
-  const shell = bridge.landingSummary(rows, bridge.workspaceSnapshot, NOW)
+  const shell = bridge.landingSummary(rows, bridge.workspaceSnapshot, NOW, team)
   const shipped = shell.rows.map((row) => row.sessionId)
 
   // 2026-11-11 取代（intent §3.1 D1–D3，apply T4.3 授权）：未分组桶重新落地成卡，

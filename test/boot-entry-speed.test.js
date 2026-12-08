@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
 import { LanMobileBridge } from '../lib/bridge.js'
 import { renderMobilePage } from '../lib/pages.js'
-import { POCKET_CLIENT_BOOT_POLL_MS, POCKET_CLIENT_POLL_MAX, POCKET_BOOT_TAIL_STALL_MS, POCKET_DOC_PAIRED_BOOT_WAIT_MS } from '../lib/constants.js'
+import { POCKET_BOOT_TAIL_STALL_MS, POCKET_DOC_PAIRED_BOOT_WAIT_MS } from '../lib/constants.js'
 import { BOOT_PAYLOAD_CAP_BYTES } from '../lib/bridge.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -129,8 +129,8 @@ test('t15: the full-summary card paints all four cells before the ladder runs', 
   assert.ok(painted > 0 && ladder > painted, 'ovPaint writes the four cells in the reveal frame, before the ladder')
 })
 
-test('t11: the poll enters only on a full summary, after painting all four cells', () => {
-  assert.match(pageSrc, /if\(sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{ovPaint\(sm\);ovEnter\(\)\}/)
+test('t11: the fast reconcile enters only on team + full summary, after painting the cells', () => {
+  assert.match(pageSrc, /if\(b\.team&&typeof b\.team==='object'&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{applyBootData\(b\);boot=b;ovPaint\(sm\);ovEnter\(\);return\}/)
   assert.match(pageSrc, /const ovPaint=\(s\)=>\{if\(s\)ovData\(s\)/)
 })
 
@@ -143,12 +143,11 @@ test('t6: a full summary dismisses the card at once', () => {
   assert.match(pageSrc, /if\(bootOv&&ovSummary&&ovInHand\(boot,cachedBoot\)\)\{bootOv\.hidden=true;\}/)
   assert.doesNotMatch(pageSrc, /bootOv&&ovSummary&&boot===cachedBoot/)
 })
-test('t12: the shipped poll asks /api/boot every 200ms until a full summary enters', async () => {
-  // 2026-12-04 验收：页面全程 0 次 /api/boot。这条把「出货文档里那段轮询真身」抠出来用真定时器
-  // 跑一遍，量的是请求次数与间隔，不是字符串。三个 partial（messages=null）之后来一份全摘要：
-  // 数字先上屏（ovPaint），再收卡（ovEnter）。
-  const partial = { ws: { items: [] }, sess: { items: [] }, stageSummary: { ready: true, workspaces: 4, sessions: 10, messages: null, bots: 6, botSessions: 6, rooms: 0, syncReady: false } }
-  const full = { ws: { items: [] }, sess: { items: [] }, stageSummary: { ready: true, workspaces: 4, sessions: 10, messages: 12, bots: 6, botSessions: 6, rooms: 0, syncReady: true } }
+test('t12: the shipped reconcile is one shot — one /api/boot?fast=1, then stop', async () => {
+  // 2026-12-09（本卡）：补位只剩一拍。首拍 0 ms、成功（team+全摘要）或落空都不再拉第二次；
+  // 旧契约「每 200 ms 一拍、直到全摘要到达」会让挂死端点无限起读，已废弃。
+  const full = { ws: { items: [] }, sess: { items: [] }, team: { updatedAt: 1 }, stageSummary: { ready: true, workspaces: 4, sessions: 10, messages: 12, bots: 6, botSessions: 6, rooms: 0, syncReady: true } }
+  const partial = { ws: { items: [] }, sess: { items: [] }, stageSummary: { ready: true, workspaces: 4, sessions: 10, messages: null, bots: 6, botSessions: 6, rooms: 0, syncReady: true } }
   const html = renderMobilePage({ locale: 'zh', boot: JSON.stringify(partial) })
   const start = html.indexOf('if(bootOv&&!bootOv.hidden){')
   assert.ok(start >= 0, 'the shipped polling block is in the document')
@@ -160,46 +159,57 @@ test('t12: the shipped poll asks /api/boot every 200ms until a full summary ente
   }
   assert.ok(end > start, 'the polling block is balanced')
   const block = html.slice(start, end)
-  const sink = { at: [], painted: [], entered: 0, stopped: 0, answers: 0 }
-  const body = [
-    'var bootOv={hidden:false},boot=null,qy=false,bootPollTimer=null;',
-    'var bootPollStop=()=>{if(bootPollTimer){clearTimeout(bootPollTimer);bootPollTimer=null;sink.stopped+=1}};',
-    'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
-    'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',
-    'var ovPaint=(s)=>sink.painted.push({at:Date.now(),messages:s&&s.messages});',
-    'var ovEnter=()=>{sink.entered+=1;bootPollStop();bootOv.hidden=true};',
-    'var ovSettle=async()=>{};',
-    'var applyBootData=()=>{};',
-    'var $=()=>({textContent:\'\',innerHTML:\'\'});',
-    'var L={coldReturn:[\'one\'],hostStarting:\'host\'};',
-    'var window={__POCKET_BOOT_STATE__:\'syncing\',addEventListener(){}};',
-    block,
-  ].join('\n')
-  const run = new Function('sink', 'fetch', 'setTimeout', 'clearTimeout', body)
-  const payloads = [partial, partial, partial, full]
-  const fetchStub = async () => { sink.at.push(Date.now() - t0); const p = payloads[Math.min(sink.answers, payloads.length - 1)]; sink.answers += 1; return { ok: true, json: async () => p } }
-  const t0 = Date.now()
-  run(sink, fetchStub, setTimeout, clearTimeout)
-  const deadline = Date.now() + 4000
-  while (sink.entered === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25))
-  assert.equal(sink.answers, 4, 'the poll asks exactly until the full summary arrives')
-  assert.equal(sink.entered, 1, 'the full summary enters the landing')
-  assert.equal(sink.stopped, 1, 'entering stops the poll timer')
-  // 每一趟 partial 也上屏（有值的格先出数），最后一趟全摘要把第 4 格补上，再收卡。
-  assert.deepEqual(sink.painted.map((p) => p.messages), [null, null, null, 12], 'the full summary is painted before entering')
-  assert.ok(sink.at[0] >= 150, 'the first poll waits one interval, it does not fire in the same tick: ' + sink.at[0])
-  for (let i = 1; i < sink.at.length; i++) {
-    const gap = sink.at[i] - sink.at[i - 1]
-    assert.ok(gap >= 120 && gap <= 450, 'poll ' + i + ' gap must be the 200ms cadence, saw ' + gap)
+  const makeRunner = () => {
+    const sink = { at: [], painted: [], entered: 0, stopped: 0, answers: 0, pending: 0 }
+    const body = [
+      'var bootOv={hidden:false},boot=null,qy=false,bootPollTimer=null;',
+      'var bootPollStop=()=>{if(bootPollTimer){clearTimeout(bootPollTimer);bootPollTimer=null;sink.stopped+=1}};',
+      'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
+      'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',
+      'var ovPaint=(s)=>sink.painted.push({at:Date.now(),messages:s&&s.messages});',
+      'var ovEnter=()=>{sink.entered+=1;bootPollStop();bootOv.hidden=true};',
+      'var ovPendingSettle=()=>{sink.pending+=1;bootPollStop();bootOv.hidden=true};',
+      'var applyBootData=()=>{};',
+      'var $=()=>({textContent:\'\',innerHTML:\'\'});',
+      'var L={coldReturn:[\'one\'],hostStarting:\'host\'};',
+      'var window={__POCKET_BOOT_STATE__:\'syncing\',addEventListener(){}};',
+      'var document={querySelectorAll:()=>[]};',
+      'var syncRowClock=()=>{},refreshUnreadBadges=()=>{};',
+      block,
+    ].join('\n')
+    const run = new Function('sink', 'fetch', 'setTimeout', 'clearTimeout', body)
+    return { sink, run }
   }
+
+  const fullRun = makeRunner()
+  const fullFetch = async () => { fullRun.sink.answers += 1; fullRun.sink.at.push(Date.now() - tFull0); return { ok: true, json: async () => full } }
+  const tFull0 = Date.now()
+  fullRun.run(fullRun.sink, fullFetch, setTimeout, clearTimeout)
+  const deadline = Date.now() + 2000
+  while (fullRun.sink.entered === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+  assert.equal(fullRun.sink.answers, 1, 'exactly one request, not a cadence')
+  assert.equal(fullRun.sink.entered, 1, 'the trustworthy payload enters the landing')
+  assert.equal(fullRun.sink.pending, 0, 'no pending exit after a full payload')
+  assert.deepEqual(fullRun.sink.painted.map((p) => p.messages), [12], 'the full summary is painted before entering')
+  assert.ok(fullRun.sink.at[0] < 100, 'the one shot fires on the next turn: ' + fullRun.sink.at[0])
+
+  const partialRun = makeRunner()
+  const partialFetch = async () => { partialRun.sink.answers += 1; return { ok: true, json: async () => partial } }
+  partialRun.run(partialRun.sink, partialFetch, setTimeout, clearTimeout)
+  const settleBy = Date.now() + 2000
+  while (partialRun.sink.pending === 0 && Date.now() < settleBy) await new Promise((r) => setTimeout(r, 10))
+  await new Promise((r) => setTimeout(r, 400))
+  assert.equal(partialRun.sink.answers, 1, 'a team-less payload triggers no second request')
+  assert.equal(partialRun.sink.pending, 1, 'the pending exit closes the card')
+  assert.equal(partialRun.sink.entered, 0, 'no entry without team')
+  assert.equal(partialRun.sink.painted.length, 1, 'the numbers that exist are painted once')
 })
 
-test('t7: the fast poll and its budget are one source', () => {
-  assert.equal(POCKET_CLIENT_BOOT_POLL_MS, 200)
-  assert.equal(POCKET_CLIENT_POLL_MAX, 600)
-  assert.equal(POCKET_CLIENT_POLL_MAX * POCKET_CLIENT_BOOT_POLL_MS, 120000)
+test('t7: the fast reconcile is one shot — 0 ms first beat, no cadence in the shipped page', () => {
   const shipped = renderMobilePage({ locale: 'zh', boot: null })
-  assert.match(shipped, /setTimeout\(bootPollTick,200\)/)
+  assert.match(shipped, /setTimeout\(bootPollTick,0\)/, 'the one shot fires on the next turn')
+  assert.doesNotMatch(shipped, /setTimeout\(bootPollTick,200\)/, 'the old 200 ms cadence is gone')
+
 })
 
 test('t8: the document never waits the old budget', () => {

@@ -1,7 +1,7 @@
 // 2026-12-01 cold-open prewarm gate（flow 卡 2026-12-01-fix-pocket-cold-open-prewarm-gate）。
 // 覆盖 design §7 的 AC1a/AC1b/AC1c/AC2a/AC2b/AC2c/AC3 与 §8 的负向守卫。
-// 常量出处：POCKET_DOC_WAIT_MS=20_000 / POCKET_CLIENT_BOOT_POLL_MS=3_000 /
-// POCKET_CLIENT_POLL_MAX=40 / POCKET_COLD_PREWARM_BUDGET_MS=120_000，均见 lib/constants.js
+// 常量出处：POCKET_DOC_WAIT_MS=20_000 / POCKET_COLD_PREWARM_BUDGET_MS=120_000，见 lib/constants.js。
+// 页侧 BOT 补位自 2026-12-09 起是单拍（无节拍常量），本文件不再引用轮询间隔/上限。
 // 及其注释里的 pocket.log 2026-12-01 04:14 读数。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { LanMobileBridge } from '../lib/bridge.js'
-import { POCKET_CLIENT_BOOT_POLL_MS, POCKET_CLIENT_POLL_MAX, POCKET_COLD_PREWARM_BUDGET_MS, POCKET_PREWARM_RETRY_DELAYS_MS } from '../lib/constants.js'
+import { POCKET_COLD_PREWARM_BUDGET_MS, POCKET_PREWARM_RETRY_DELAYS_MS } from '../lib/constants.js'
 import { startBridge, httpFetch } from './helpers.js'
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..')
@@ -66,26 +66,12 @@ function extractOuterPollTimer(source) {
   return source.slice(start, source.indexOf('\n', stopAt))
 }
 
-/** 切出三条收卡腿：fail-closed（ovFail）、pending 收卡（ovPendingSettle）与总腿（ovSettle）。 */
-function extractSettleLegs(source) {
-  const legs = {}
-  for (const name of ['ovFail', 'ovPendingSettle', 'ovEnter']) {
-    const at = source.indexOf('const ' + name + '=')
-    assert.ok(at >= 0, name + ' is in the shipped bootstrap')
-    legs[name] = source.slice(at, source.indexOf('\n', at))
-  }
-  const settleAt = source.indexOf('let ovBoot=true;const ovSettle=async()=>')
-  assert.ok(settleAt >= 0, 'ovSettle is in the shipped bootstrap')
-  legs.ovSettle = source.slice(settleAt, source.indexOf('\n', settleAt))
-  return legs
-}
-
 /**
- * 把 D4 轮询块（和可选的三条收卡腿）一起跑起来：轮询块与收卡腿共用同一个
- * bootPollTimer，所以本页侧 timer 的三处清理（收卡 / 页面卸载 / 达到
- * POCKET_CLIENT_POLL_MAX）都能被这一支夹具观测到。
+ * 把 D4 的「单次补位」块抠出来跑真身。2026-12-09 起补位只有一拍（design D4／D10b）：
+ * 首拍 0 ms、块内不插值任何轮询节拍或次数上限，落定即停；块与页面其它腿共用
+ * bootPollTimer／bootPollStop，所以页面卸载钩子和「拍到自己清句柄」都在这支夹具里可观测。
  */
-function runPollBlock(fixtures, options = {}) {
+function runPollBlock(fixtures) {
   const timers = []
   const pagehide = []
   let seq = 0
@@ -99,42 +85,31 @@ function runPollBlock(fixtures, options = {}) {
     clearTimeout: (id) => { const at = timers.findIndex((entry) => entry.id === id); if (at >= 0) timers.splice(at, 1) },
     applyBootData: fixtures.applyBootData,
     bootOv: fixtures.bootOv,
+    document: { querySelectorAll: () => [] },
+    syncRowClock: () => {},
+    refreshUnreadBadges: () => {},
     L: { coldReturn: ['one', 'two'], hostStarting: '宿主正在启动，正在同步会话清单…（会自动继续）' },
     $: (id) => (id === 'bootNote' ? fixtures.note : null),
+    sink: fixtures.sink,
   }
   const raw = extractSyncingPollBlock(pagesSource)
-  // 节奏与次数只许一个真值来源：源码必须插值 lib/constants.js（2026-12-02 LEAD 复核），
-  // 执行时才把两个数代回块内——块文本本身不许再出现裸的 3000/40。
-  assert.match(raw, /\$\{POCKET_CLIENT_BOOT_POLL_MS\}/, 'poll interval must interpolate the shared constant')
-  assert.match(raw, /\$\{POCKET_CLIENT_POLL_MAX\}/, 'poll budget must interpolate the shared constant')
-  const block = raw
-    .replaceAll('${POCKET_CLIENT_BOOT_POLL_MS}', String(POCKET_CLIENT_BOOT_POLL_MS))
-    .replaceAll('${POCKET_CLIENT_POLL_MAX}', String(POCKET_CLIENT_POLL_MAX))
+  // 单拍契约：旧 3 s×40 的节拍常量不许再出现在块里——预算回答「等多久」，不回答「用不用旧值」。
+  assert.doesNotMatch(raw, /POCKET_CLIENT_BOOT_POLL_MS|POCKET_CLIENT_POLL_MAX/, 'the one-shot block carries no poll cadence or budget')
   const outer = extractOuterPollTimer(pagesSource)
-  const withLegs = options.withLegs === true
-  const legs = withLegs ? extractSettleLegs(pagesSource) : null
-  // 收卡腿那一支要真跑 ovSettle / ovPendingSettle / ovFail，所以它们与轮询块共用一个函数体；
-  // ovSettle 也不能再当参数传（同名 const 会与参数重名）。
-  const prelude = withLegs
-    ? 'var qy=false,qp=' + (options.qp === false ? 'false' : 'true')
-      + ';\nvar ovLadder=null;\nconst ovStopSlow=()=>{};\nconst bootDrawn=Promise.resolve();\n'
-    // ovReady 用替身：这一支要验的是「ovSettle 自己清 timer」，与末格阶梯写什么无关
-    // （真 ovReady 那行带着 ${scriptJson(tx.ready)} 插值，搬不进 new Function）。
-      + 'const ovReady=()=>{bootOv.hidden=true};\n'
-    : ''
-  const tail = withLegs
-    ? legs.ovFail + '\n' + legs.ovPendingSettle + '\n' + legs.ovEnter + '\n' + legs.ovSettle + '\nreturn {ovFail,ovPendingSettle,ovEnter,ovSettle};\n'
-    : ''
-  const body = prelude + outer + '\n' + block + '\n' + tail
-  const names = ['window', 'fetch', 'setTimeout', 'clearTimeout', 'applyBootData']
-  if (!withLegs) names.push('ovSettle')
-  names.push('bootOv', 'L', '$')
-  const args = [scope.window, scope.fetch, scope.setTimeout, scope.clearTimeout, scope.applyBootData]
-  if (!withLegs) args.push(fixtures.ovSettle)
-  args.push(scope.bootOv, scope.L, scope.$)
+  const body = [
+    'var qy=false,qp=true;',
+    'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
+    'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',
+    'var ovPaint=(s)=>{sink.paint(s)};',
+    'var ovEnter=()=>{sink.enter();bootOv.hidden=true};',
+    'var ovPendingSettle=()=>{sink.pending();bootOv.hidden=true};',
+    outer,
+    raw,
+  ].join('\n')
+  const names = ['window', 'fetch', 'setTimeout', 'clearTimeout', 'applyBootData', 'bootOv', 'document', 'syncRowClock', 'refreshUnreadBadges', 'L', '$', 'sink']
   const run = new Function(...names, body)
-  const api = run(...args)
-  return { timers, pagehide, ...api }
+  run(scope.window, scope.fetch, scope.setTimeout, scope.clearTimeout, scope.applyBootData, scope.bootOv, scope.document, scope.syncRowClock, scope.refreshUnreadBadges, scope.L, scope.$, scope.sink)
+  return { timers, pagehide }
 }
 
 test('AC1a a slow Host list no longer holds the document — the card polls instead', async () => {
@@ -214,116 +189,102 @@ test('AC1b a Host that never answers degrades to the visible syncing document', 
   } finally { await t.stop() }
 })
 
-test('AC1c the page poll self-heals: one full /api/boot payload settles the card', async () => {
+test('AC1c the page self-heals: one trustworthy fast payload settles the card', async () => {
   const note = {}
   const bootOv = { hidden: false }
   const applied = []
-  let settled = false
-  const ovSettle = async () => { settled = true; bootOv.hidden = true }
+  const painted = []
+  let entered = 0
+  let pending = 0
   const fixtures = {
-    fetch: async () => ({ ok: true, json: async () => ({ ws: { items: [] }, sess: { items: [] } }) }),
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ws: { items: [] }, sess: { items: [] }, team: { updatedAt: 1 },
+        stageSummary: { ready: true, syncReady: true, workspaces: 1, sessions: 2, bots: 1, botSessions: 1, rooms: 0, messages: 3 },
+      }),
+    }),
     applyBootData: (b) => applied.push(b),
-    ovSettle, bootOv, note,
+    bootOv, note,
+    sink: { paint: (s) => painted.push(s), enter: () => { entered += 1 }, pending: () => { pending += 1 } },
   }
-  const hostCopy = '宿主正在启动，正在同步会话清单…（会自动继续）'
-  fixtures.L = { coldReturn: ['one', 'two'], hostStarting: hostCopy }
   const { timers } = runPollBlock(fixtures)
-  assert.equal(timers.length, 1, 'the first poll tick is scheduled at POCKET_CLIENT_BOOT_POLL_MS')
-  assert.equal(timers[0].at, POCKET_CLIENT_BOOT_POLL_MS)
+  assert.equal(timers.length, 1, 'exactly one reconcile is armed')
+  assert.equal(timers[0].at, 0, 'the one shot fires on the next turn, not after a cadence')
+  const tick = timers.shift()
+  tick.fn()
+  assert.equal(timers.length, 0, 'the tick clears its own handle before the request')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(applied.length, 1, 'a payload with team + full summary reaches applyBootData')
+  assert.equal(entered, 1, 'the full payload enters the landing')
+  assert.equal(pending, 0, 'no pending exit when the trustworthy payload arrived')
+  assert.equal(bootOv.hidden, true)
+  assert.equal(note.textContent, '宿主正在启动，正在同步会话清单…（会自动继续）', 'the syncing copy opens on the card')
+})
+
+test('AC1c-b one shot only: a team-less fast payload paints numbers, settles pending, stops', async () => {
+  const note = {}
+  const bootOv = { hidden: false }
+  const painted = []
+  let fetches = 0
+  let entered = 0
+  let pending = 0
+  const fixtures = {
+    fetch: async () => {
+      fetches += 1
+      return {
+        ok: true,
+        json: async () => ({
+          ws: { items: [] }, sess: { items: [] },
+          stageSummary: { ready: true, syncReady: true, workspaces: 4, sessions: 10, bots: 6, botSessions: 6, rooms: 0, messages: null },
+        }),
+      }
+    },
+    applyBootData: () => { throw new Error('a team-less payload must not reach applyBootData') },
+    bootOv, note,
+    sink: { paint: (s) => painted.push(s), enter: () => { entered += 1 }, pending: () => { pending += 1 } },
+  }
+  const { timers } = runPollBlock(fixtures)
+  assert.equal(timers.length, 1, 'one shot, not a cadence')
   const tick = timers.shift()
   await tick.fn()
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(applied.length, 1, 'the payload reached applyBootData')
-  assert.equal(settled, true, 'ovSettle collapsed the card')
-  assert.equal(bootOv.hidden, true)
-  assert.equal(note.textContent, hostCopy, 'the syncing copy opens on the card')
+  assert.equal(fetches, 1, 'exactly one /api/boot?fast=1')
+  assert.equal(painted.length, 1, 'the numbers that really exist get painted')
+  assert.equal(pending, 1, 'no team means the pending exit, not a fake entry')
+  assert.equal(entered, 0, 'no entry on a team-less payload')
+  assert.equal(timers.length, 0, 'nothing is rescheduled after the one shot')
+  assert.equal(note.innerHTML, undefined, 'the one-shot block writes no cold-return copy')
 })
 
-test('AC1c-b exhausting the poll writes the cold-return copy and stops', async () => {
+test('AC1c-c the unload hook and the one-shot tick both clear the poll timer', async () => {
+  // 单拍后 timer 的生命周期只剩两段：挂上（0 ms 首拍）→ 拍到自己清 / 页面卸载清。
   const note = {}
   const bootOv = { hidden: false }
-  const applied = []
-  const fixtures = {
+  const mk = () => ({
     fetch: async () => ({ ok: true, json: async () => null }),
-    applyBootData: (b) => applied.push(b),
-    ovSettle: async () => {}, bootOv, note,
-  }
-  const { timers } = runPollBlock(fixtures)
-  for (let i = 0; i < POCKET_CLIENT_POLL_MAX; i++) {
-    const tick = timers.shift()
-    assert.equal(tick.at, POCKET_CLIENT_BOOT_POLL_MS, 'each retry waits one poll interval')
-    await tick.fn()
-    await new Promise((resolve) => setImmediate(resolve))
-  }
-  assert.equal(timers.length, 0, 'the poll is bounded by POCKET_CLIENT_POLL_MAX — no timer left')
-  assert.equal(applied.length, 0, 'nothing to apply — the Host never answered')
-  assert.match(note.innerHTML, /one/, 'the cold-return copy landed on the card')
-})
+    applyBootData: () => {},
+    bootOv, note,
+    sink: { paint: () => {}, enter: () => {}, pending: () => {} },
+  })
 
-test('AC1c-c every settle leg and the page unload hook clear the poll timer', async () => {
-  // 每一段用自己的卡与计数器：上一段收卡后 bootOv.hidden 变 true，那会让下一段的
-  // 收卡腿早退（ovPendingSettle 的第一行就是 `if(!qp||bootOv.hidden)return`）。
+  // 卸载腿：文档开始离开时，待醒的那一拍必须落地（design §13 定案 2 的第二处）。
+  const unloading = runPollBlock(mk())
+  assert.equal(unloading.timers.length, 1, 'the one shot is armed')
+  assert.equal(unloading.pagehide.length, 1, 'the syncing document registers one page unload hook')
+  unloading.pagehide[0]()
+  assert.equal(unloading.timers.length, 0, 'the page unload hook clears the pending one shot')
+
+  // 拍到自己清：句柄在发请求之前就清掉，不会因为弱网留下一枚「醒过来再打一次」的定时器。
   let fetches = 0
-  const fresh = () => {
-    const note = {}
-    const bootOv = { hidden: false }
-    return {
-      note, bootOv,
-      fixtures: {
-        fetch: async () => { fetches++; return { ok: true, json: async () => null } },
-        applyBootData: () => {},
-        ovSettle: async () => {}, bootOv, note,
-      },
-    }
-  }
-
-  // 卸载腿：文档开始离开时，待醒的那一个 timer 必须落地（design §13 定案 2 的第二处）。
-  const unloading = fresh()
-  const unloadingRun = runPollBlock(unloading.fixtures, { withLegs: true })
-  assert.equal(unloadingRun.timers.length, 1, 'the first poll tick is scheduled')
-  assert.equal(unloadingRun.pagehide.length, 1, 'the syncing document registers one page unload hook')
-  unloadingRun.pagehide[0]()
-  assert.equal(unloadingRun.timers.length, 0, 'the page unload hook clears the pending poll timer')
-
-  // 收卡总腿（2026-12-04 验收改口径）：ovSettle 不再清轮询 timer。那条清理在启动同一
-  // tick 就执行，会把刚挂上的 200ms 定时器一起清掉，页面因此 0 次 /api/boot。停止职责
-  // 只归收卡腿（ovEnter／ovPendingSettle／ovFail）与页面卸载。
-  const settling = fresh()
-  const settlingRun = runPollBlock(settling.fixtures, { withLegs: true, qp: false })
-  const tick = settlingRun.timers.shift()
-  await tick.fn()
+  const ticking = mk()
+  ticking.fetch = async () => { fetches += 1; return { ok: true, json: async () => null } }
+  const run = runPollBlock(ticking)
+  const tick = run.timers.shift()
+  tick.fn()
+  assert.equal(run.timers.length, 0, 'the tick clears its own handle before the request resolves')
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(settlingRun.timers.length, 1, 'the poll rescheduled itself after the Host stayed silent')
-  await settlingRun.ovSettle()
-  assert.equal(settlingRun.timers.length, 1, 'ovSettle must not clear the pending poll timer')
-  assert.equal(settling.bootOv.hidden, true, 'the card collapsed')
-
-  // 进主页那条腿（全门到达）：它自己清。
-  const entering = fresh()
-  const enteringRun = runPollBlock(entering.fixtures, { withLegs: true })
-  assert.equal(enteringRun.timers.length, 1, 'the entry leg starts from a scheduled tick')
-  enteringRun.ovEnter()
-  assert.equal(enteringRun.timers.length, 0, 'ovEnter clears the pending poll timer')
-
-  // 收卡之后醒过来的那一趟不许再发 /api/boot——多打一次就是多一次宿主读。
-  const fetchesBefore = fetches
-  await tick.fn()
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(fetches, fetchesBefore, 'a settled card must not trigger another /api/boot')
-
-  // pending 收卡腿（数据真就位那条）：它自己也要清。
-  const pending = fresh()
-  const pendingRun = runPollBlock(pending.fixtures, { withLegs: true })
-  assert.equal(pendingRun.timers.length, 1, 'the pending leg starts from a scheduled tick')
-  pendingRun.ovPendingSettle()
-  assert.equal(pendingRun.timers.length, 0, 'ovPendingSettle clears the pending poll timer')
-
-  // fail-closed 腿（数据层失败）同样要清：它也是收卡路。
-  const failing = fresh()
-  const failingRun = runPollBlock(failing.fixtures, { withLegs: true })
-  assert.equal(failingRun.timers.length, 1, 'the failing leg starts from a scheduled tick')
-  failingRun.ovFail()
-  assert.equal(failingRun.timers.length, 0, 'ovFail clears the pending poll timer')
+  assert.equal(fetches, 1, 'a silent answer triggers no second request')
 })
 
 

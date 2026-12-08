@@ -242,8 +242,8 @@ function harness({
     documentStub,
     new Array(payloadWs).fill({}),
     new Array(payloadRows).fill({ botName: 'x' }),
-    {},
-    () => bootPayload,
+    { __POCKET_BOOT__: bootPayload },
+    () => null,
     null,
     requestVisibleTailsStub,
     // 真页面里 showError(id,error) 把 error.message 写进容器；替身照做，别处不用它。
@@ -475,18 +475,16 @@ test('B1-2 首份 syncReady=false 留卡 → 数据层失败 fail-closed 收卡�
   }
 })
 
-test('__fB 后路取回带完整摘要的 boot ⇒ 卡重新显形（锚露卡同步块的 bootOv.hidden=false）', () => {
-  // 2026-11-19 fix-pocket-link-entry-frame-removal 审查 Major-1：本卡把 harness 出生态改成
-  // hidden:false 并复制六键门后，「卡必须显形」类断言变自证（替身自己把 hidden 初始化成 false，
-  // 删掉产品行的 bootOv.hidden=false 也绿）。这里换一条真锚：无 stash 那趟六键门同步收卡
-  // （替身把 hidden 收成 true），__fB 后路取回带六键真值的 boot，露卡同步块必须自己把
-  // bootOv.hidden 翻回 false——翻不动这条断言就红，替身救不了它。
+test('__fB 后路不是本趟产物：剥 BOT、不露旧值，卡留 pending 等 fast 补位', () => {
+  // design:146 —— window.__fB 与 stash／cachedBoot 同类：来源早于本次进页，证不了是本趟读数。
+  // 旧契约「__fB 取回带六键的 boot ⇒ 卡重新显形」会把这些旧值画进首帧，本卡判据①不允许；
+  // 现在这条腿的义务是：剥掉 BOT 三键、置 botPending，等 /api/boot?fast=1 用本趟值补位。
   globalThis.__fB = { ws: 'w', sess: 's', stageSummary: SUMMARY }
   try {
     const h = harness({ bootPayload: null, keepFallback: true })
     try {
-      assert.equal(h.overlay.hidden, false, '__fB 后路取回带六键真值的 boot ⇒ 卡重新显形')
-      assert.notEqual(h.ovLadder, null, '露卡同步块把阶梯一起启动了')
+      assert.equal(h.ovLadder, null, '__fB 不是本趟产物 ⇒ 不按它的摘要起阶梯')
+      assert.deepEqual(h.ovState, [-1, -1, -1, -1, -1], '不写任何旧读数')
     } finally {
       h.stop()
     }

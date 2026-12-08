@@ -4,9 +4,6 @@
 // “BOT session in hidden set enters preload via boot team timestamps” 必须转红。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { LanMobileBridge } from '../lib/bridge.js'
 import {
   bootPreloadIds,
@@ -16,18 +13,44 @@ import {
   renderMobilePage,
 } from '../lib/pages.js'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-// change 目录归档后移入 archive/<日期>-<名>/；fixture 随归档走，路径跟着指。
-const CHANGE_ROOT = path.resolve(HERE, '../../.agents/flow/changes/archive/2026-11-25-fix-pocket-preload-bot-sessions')
-const HANDOFF = path.join(CHANGE_ROOT, 'handoff')
 const STAMPS_MODE = 'boot'
 const NOW = 1795579000000
 const DAY = 24 * 60 * 60 * 1000
 const RESEARCH_ID = 'session-b91ea967-9209-4d79-8ba5-d417db093796'
 const LABELS = { bot: '', rooms: '', tagMain: '', tagNoModel: '' }
-
-const boot = JSON.parse(fs.readFileSync(path.join(HANDOFF, 'runtime-boot-before.json'), 'utf8'))
-const rpcBots = JSON.parse(fs.readFileSync(path.join(HANDOFF, 'rpc-bot-team.json'), 'utf8'))
+const FRESH_BOT_IDS = [
+  'session-bot-1',
+  'session-bot-2',
+  'session-bot-3',
+  'session-bot-4',
+  'session-bot-5',
+  'session-bot-6',
+]
+const ALL_BOT_IDS = [...FRESH_BOT_IDS, RESEARCH_ID]
+const boot = {
+  team: {
+    bots: [
+      ...FRESH_BOT_IDS.map((sessionId, i) => ({
+        id: 'bot-' + (i + 1),
+        sessionId,
+        name: 'Bot ' + (i + 1),
+        updatedAt: NOW - (i + 1) * 60000,
+      })),
+      { id: 'bot-research', sessionId: RESEARCH_ID, name: 'Research', updatedAt: NOW - 3 * DAY },
+    ],
+    rooms: [],
+    mainBotIds: ['bot-1'],
+  },
+  ws: {
+    items: [{ workspaceId: 'ws-1', sessionIds: ['session-normal-1'] }],
+    hiddenSessionIds: [...ALL_BOT_IDS],
+    archivedSessionIds: [],
+  },
+  sess: {
+    items: [{ sessionId: 'session-normal-1', updatedAt: NOW - 1000, projections: { asOfSeq: 1 } }],
+  },
+}
+const rpcBots = { value: { bots: ALL_BOT_IDS.map((sessionId) => ({ sessionId, updatedAt: 0 })) } }
 
 function readArray(value) {
   return Array.isArray(value) ? value : []
@@ -139,7 +162,7 @@ function lineAt(html, marker, stopAtNewline = true) {
 test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 key 与形状，首屏可画且不自动拉 earlier', () => {
   const html = renderMobilePage({ locale: 'zh', boot: null })
   assert.ok(html.includes('if(b.tails)applyBootTails(b.tails)'), 'embedded 文档到达时 applyBootData 把尾巴写进 tailCache（统一形状，不再靠尾巴腿）')
-  assert.ok(html.includes('const jd=tailCache.get(activeSession)'), 'paintInstantSession 读同一个 tailCache')
+  assert.ok(html.includes('let jd=tailCache.get(activeSession)'), 'paintInstantSession 读同一个 tailCache')
   assert.ok(html.includes('const poolHit=!!(tv&&tv.filled&&Array.isArray(tv.pack)&&tv.pack.length);'),
     'a filled one-screen pack is the pool hit — no fillTail, no earlier pull')
 

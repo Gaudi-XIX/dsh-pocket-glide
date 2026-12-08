@@ -181,10 +181,19 @@ test('AC-4 one cold open pays for one payload: one boot build, one payload size'
 
     assert.equal(matches(t, /^boot bytes=\d+ ms=\d+$/).length, 1,
       'exactly one /api/boot build in this cold open')
-    const delta = Math.abs(bytes(embedded) - bytes(bootBody))
-    assert.ok(delta <= 64, `the document carries the same payload, off by ${delta} B (≤64 expected)`)
-    // 同一 fixture 下两份同源同体量：差值只可能来自 JSON 转义（`<` → \u003c 等）。
-    assert.equal(embedded.replace(/\\u003c/g, '<'), bootBody, 'and it is byte-identical once unescaped')
+    // 本卡后：文档首帧只许可信的当前值，BOT 位（team / botPending）在文档侧被剥空，
+    // /api/boot 那一趟取到了本趟 team 才能填。字节全等因此不再是这两份载荷的不变量；
+    // 不变量是「除 BOT 位以外同一 fixture 同源同体」，加上文档侧 BOT 位必须空且 pending。
+    const embeddedBoot = JSON.parse(embedded.replace(/\\u003c/g, '<'))
+    const wireBoot = JSON.parse(bootBody)
+    assert.equal(embeddedBoot.team, null, 'the document first frame carries no BOT view')
+    assert.equal(embeddedBoot.botPending, true, 'the document first frame marks the BOT area pending')
+    assert.equal(wireBoot.botPending, false, 'the /api/boot leg carries its own roster')
+    for (const key of ['team', 'botPending']) {
+      delete embeddedBoot[key]
+      delete wireBoot[key]
+    }
+    assert.deepEqual(embeddedBoot, wireBoot, 'outside the BOT slot the two payloads are identical')
   } finally { await t.stop() }
 })
 
@@ -427,17 +436,19 @@ test('AC-7 the page side keeps exactly its handoff fetches and this file never f
   // 薄文档（boot=handoff）取不到 stash 时自取 /api/boot，否则只能等 RPC 腿（503/65 s）。
   // 2026-11-18 R1 起配对页验证 PIN 后立刻跳转、不再预取 /api/boot（等待搬到落地卡），
   // 写死点剩重连页与主页兜底两条，各自唯一，没有第四套拼装逻辑。
-  // 2026-12-01 cold-open 卡 D4（design §2.4）：boot=syncing 的文档在 bootstrap 里加了一条
-  // 有界自愈轮询（每 3s 拉 /api/boot，至多 40 次，耗尽落冷态回程三句）——fetch 点从 1 变 2。
-  // 仓内事实（2026-12-02 复核）：两处 /api/boot 取数都是带参调用——首帧后路（:821
-  // typeof fetch==='function'?…）与 D4 有界轮询（:4093 bootPollTick 体内）。锁钉两件事：
-  // 总数恰好 2，且各自按自己的唯一上下文各钉 1 处，不许出现第三套拼装。
-  assert.equal(pages.match(/fetch\('\/api\/boot'/g).length, 2,
-    'exactly two /api/boot fetches: the first-frame fallback and the D4 bounded self-heal poll')
+  // 2026-12-01 cold-open 卡 D4：boot=syncing 的文档曾有一条 200ms×600 的有界自愈轮询。
+  // 2026-12-09 本卡把这个「周期轮询」收成一拍（0ms 首拍、无论成败都不再拉第二次），
+  // 以免 BOT 端点挂死时页面无限打 /api/boot?fast=1。两处取数仍各有唯一上下文：
+  // 薄文档首帧后路（:834 typeof fetch==='function'?…）与 pending 收卡补位（:4176 bootPollTick 体内）。
+  // 数的是调用点，不是运行时次数；各自恰好一处，不许出现第三套拼装。
+  assert.equal(pages.match(/fetch\('\/api\/boot'/g).length, 1,
+    'the first-frame fallback stays the single plain /api/boot fetch')
+  assert.equal(pages.match(/fetch\('\/api\/boot\?fast=1'/g).length, 1,
+    'the one-shot pending reconcile is the single /api/boot?fast=1 fetch')
   assert.equal(pages.match(/typeof fetch==='function'\?fetch\('\/api\/boot',\{cache:'no-store'\}\)/g).length, 1,
-    'the first-frame fallback stays the single conditional /api/boot fetch')
-  assert.equal(pages.match(/bootPollN\+\+;\s*fetch\('\/api\/boot',\{cache:'no-store'\}\)/g).length, 1,
-    'the D4 bounded self-heal poll is the single polled /api/boot fetch')
+    'the first-frame fallback stays conditional')
+  assert.equal(pages.match(/bootPollN\+\+|setTimeout\(bootPollTick,200\)/g), null,
+    'the old cadence is gone: no counter and no scheduled re-fire')
   assert.equal(pages.match(/reconcileBoot|bootFromCache/g), null,
     'the second unconditional fetch stays deleted (card A removed it)')
   const self = readFileSync(join(HERE, 'handoff-boot-dedup.test.js'), 'utf8')

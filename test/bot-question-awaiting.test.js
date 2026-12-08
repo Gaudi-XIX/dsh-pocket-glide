@@ -106,7 +106,8 @@ test('landingSummary gives Bot-card stub rows the awaiting flag', async () => {
   const landing = bridge.landingSummary(
     [{ sessionId: 'w1a', updatedAt: now - 1000, blank: false }],
     bridge.workspaceSnapshot,
-    now
+    now,
+    bridge._botTeamValue?.view ?? null
   )
   const stub = landing.rows.find((item) => item.sessionId === 'bot-stub-1')
   assert.ok(stub, 'the stub row ships')
@@ -143,7 +144,8 @@ test('paintRows without the 5th argument keeps the baseline stub (false)', async
   const landing = bridge.landingSummary(
     [{ sessionId: 'w1a', updatedAt: now - 1000, blank: false }],
     bridge.workspaceSnapshot,
-    now
+    now,
+    bridge._botTeamValue?.view ?? null
   )
   const stub = landing.rows.find((item) => item.sessionId === 'bot-stub-1')
   assert.equal(stub?.awaitingQuestion, false)
