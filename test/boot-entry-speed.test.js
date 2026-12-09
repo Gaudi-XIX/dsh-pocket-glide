@@ -106,15 +106,15 @@ test('t13: the document never waits a pending paired-boot flight', async () => {
   assert.equal(released, 1, 'the prewarm leg still finished on its own')
 })
 
-test('t14: the doc leg takes the value in hand instead of the in-flight read', async () => {
+test('t14: the doc leg never takes a catalogue already in hand', async () => {
   const bridge = Object.create(LanMobileBridge.prototype)
   bridge.noteSessionListRead = () => {}
   bridge.fetchSessionListIntoCache = () => new Promise(() => {})
   bridge._sessionListCache = { at: Date.now(), promise: new Promise(() => {}) }
   bridge._sessionListValue = { at: Date.now() - 1000, result: { ok: true, value: { items: [{ sessionId: 's-1', updatedAt: Date.now() }] } } }
   const got = await bridge.cachedSessionList(false, { staleOk: true, docFast: true })
-  assert.equal(got.ok, true, 'docFast answers from the catalogue already in hand')
-  assert.equal(got.value.items.length, 1)
+  assert.equal(got.ok, false, 'docFast never answers from a previous trip')
+  assert.equal(got.src.origin, 'cache', 'the caller sees where the refused answer came from')
   bridge._sessionListValue = undefined
   const none = await bridge.cachedSessionList(false, { staleOk: true, docFast: true })
   assert.equal(none.ok, false, 'nothing in hand => the document degrades instead of waiting for the Host')
@@ -271,10 +271,9 @@ test('t18: the document leg never waits the list read — measured', async () =>
   assert.equal(prewarms, 2, '两次都交给预热腿去读，文档请求里不等')
 })
 
-test('t19: a catalogue older than the 60 s window never makes the document leg wait', async () => {
-  // 2026-12-06 复验（E2c）：清单 >60 s 旧、清单读又在飞且永不落地时，旧判定跳过 250 ms 短竞争、
-  // 落进 fetchSessionListIntoCache 等宿主（pocket.log 实测 build=9248 / 10550 / 10864 ms）。
-  // 修后：文档腿手里的值不分年龄直接用，build 与那次读无关。
+test('t19: an old catalogue never puts yesterday on the first frame', async () => {
+  // 2026-12-09 首帧新鲜度：清单 >60 s 旧且清单读永不落地时，文档腿不等那次读，
+  // 也不把上一趟的行带进首帧；旧值只触发后台刷新（boot-list-stale 第 4 条）。
   const bridge = Object.create(LanMobileBridge.prototype)
   bridge.logs = []
   bridge.log = () => {}
@@ -297,7 +296,7 @@ test('t19: a catalogue older than the 60 s window never makes the document leg w
   const payload = await bridge.buildMobileBoot({ docFast: true })
   const elapsed = Date.now() - t0
   assert.ok(elapsed < 400, 'build 吃掉 ' + elapsed + 'ms，说明它等了那次清单读')
-  assert.ok(payload && Array.isArray(payload.sess.items), '旧清单在手里 ⇒ 文档带数发出，不落 syncing')
-  assert.equal(payload.sess.items[0].sessionId, 'yesterday', '返回值来自手里那份旧清单')
+  assert.ok(!payload || !Array.isArray(payload.sess.items) || payload.sess.items.length === 0, '旧清单不得进首帧')
+  assert.ok(!payload?.sess || !Array.isArray(payload.sess.items) || !payload.sess.items.some((row) => row.sessionId === 'yesterday'))
   assert.equal(kicked, true, '旧值照旧踢一次后台刷新，但不等它（boot-list-stale 第 4 条）')
 })

@@ -218,3 +218,30 @@ test('a plain face boot spends one state read and ships this trip roster', async
   assert.ok(payload.team, 'plain face must ship this trip roster')
   assert.equal(payload.team.bots[0].sessionId, 'session-new', 'plain face must not carry the previous trip view')
 })
+
+test('the first frame only ships rows read on this trip', async () => {
+  const bridge = makeBridge()
+  bridge.sessionListPeek = () => ({ ok: true, value: { items: [] } })
+  bridge.workspaceSnapshot = { items: [{ workspaceId: 'ws-a', sessionIds: ['fresh', 'stale'] }] }
+  bridge.cachedSessionList = async (force, options) => {
+    const run = options?.scope?.runId
+    const src = { run, at: Date.now(), origin: 'host' }
+    return {
+      ok: true,
+      src,
+      value: {
+        items: [
+          { sessionId: 'fresh', updatedAt: Date.now(), src },
+          { sessionId: 'stale', updatedAt: Date.now() - 2000, src: { run: 'old-trip', at: 1, origin: 'cache' } },
+          { sessionId: 'intruder', updatedAt: Date.now(), src },
+        ],
+      },
+    }
+  }
+  const payload = await bridge.buildMobileBoot({ docFast: true })
+  assert.equal(payload.sess.runId, payload.runId, 'the row gate and the payload carry one run id')
+  assert.deepEqual(payload.sess.items.map((row) => row.sessionId), ['fresh'], 'only the scoped row survives')
+  assert.ok(payload.sess.items.every((row) => row.src.run === payload.runId && row.src.origin === 'host'))
+  assert.ok(payload.sess.pending?.missing.some((item) => item.sessionId === 'stale'), 'the missing row goes to pending')
+})
+

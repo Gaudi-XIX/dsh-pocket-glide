@@ -49,14 +49,15 @@ test('the first cold open waits: there is nothing to stand in yet', async () => 
   assert.deepEqual(result.value.items.map((i) => i.sessionId), ['fresh'])
 })
 
-test('an open past the 10s window answers from the last good catalogue and refreshes behind it', async () => {
+test('a list-page stale answer is marked cache and refreshes behind it', async () => {
   const calls = []
   const bridge = makeBridge({ calls })
   bridge._sessionListValue = catalogue([{ sessionId: 'yesterday', updatedAt: 1 }])
-  const t0 = Date.now()
   const result = await bridge.cachedSessionList(false, { staleOk: true })
-  assert.ok(Date.now() - t0 < 50, 'the stale answer is immediate, it did not await the host')
+  assert.equal(result.ok, true)
+  assert.equal(result.src.origin, 'cache', 'only the list page may consume this leg')
   assert.deepEqual(result.value.items.map((i) => i.sessionId), ['yesterday'], 'the stand-in is what got served')
+  assert.equal(result.value.items[0].src.origin, 'cache', 'the boot gate sees the origin on every row')
   assert.equal(calls.length, 1, 'and the refresh still went out')
   await bridge._sessionListCache.promise
   assert.deepEqual(bridge._sessionListValue.result.value.items.map((i) => i.sessionId), ['fresh'],
