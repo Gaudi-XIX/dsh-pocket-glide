@@ -184,3 +184,37 @@ test('a settled snapshot carries this trip roster, never the inherited view', as
   assert.notEqual(value.view.bots[0].sessionId, 'session-old')
   assert.equal(legs.settled().ready, true)
 })
+
+test('a plain face probe miss ships no team and no BOT numbers', async () => {
+  const bridge = makeBridge({ invokeBotEndpoint: async () => ({ ok: false, error: 'miss' }) })
+  bridge._botTeamValue = {
+    at: Date.now() - 1000,
+    view: { bots: [{ sessionId: 'session-old' }], rooms: [], mainBotIds: [] },
+  }
+  const payload = await bridge.buildMobileBoot({ waitMs: 0 })
+  assert.equal(payload.team, null, 'plain face must not carry the previous trip view')
+  assert.equal(payload.botPending, true, 'plain face must not carry the previous trip view')
+  assert.equal(payload.stageSummary.bots, null, 'plain face must not carry the previous trip view')
+  assert.equal(payload.stageSummary.botSessions, null, 'plain face must not carry the previous trip view')
+  assert.equal(payload.stageSummary.rooms, null, 'plain face must not carry the previous trip view')
+})
+
+test('a plain face boot spends one state read and ships this trip roster', async () => {
+  const calls = []
+  const bridge = makeBridge({
+    invokeBotEndpoint: async (endpoint) => {
+      calls.push(endpoint)
+      return { ok: true, value: { workspaceId: 'ws-old', bots: [{ sessionId: 'session-new', name: '新 bot' }], rooms: [] } }
+    },
+  })
+  bridge._botTeamValue = {
+    at: Date.now() - 1000,
+    view: { bots: [{ sessionId: 'session-old' }], rooms: [], mainBotIds: [] },
+  }
+  bridge.botWorkspaceCache = { at: Date.now() - 10 * 60 * 1000, id: 'ws-old' }
+  bridge.botWorkspaceHydrated = true
+  const payload = await bridge.buildMobileBoot({ waitMs: 0 })
+  assert.equal(calls.filter((endpoint) => endpoint === 'state').length, 1, 'one boot pays one state read')
+  assert.ok(payload.team, 'plain face must ship this trip roster')
+  assert.equal(payload.team.bots[0].sessionId, 'session-new', 'plain face must not carry the previous trip view')
+})
