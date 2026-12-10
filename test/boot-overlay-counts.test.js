@@ -204,7 +204,9 @@ function harness({
   let pollArms = 0
   // wrap 只给 R9 用：把出货页真正的 catch 体接在卡片源码后面跑，证明它在**整段 try 之外**
   // 也能收到卡（旧写法把 ovFail 留在 try 的块作用域里，catch 里一调就 ReferenceError）。
-  const body = `${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${bootTrigger ? `${bootTriggerSource(bootTrigger)}\n` : ''}${wrap || 'return {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle}'}`
+  // 2026-12-10 缺项消费项：出货卡片的复流判据读模块级 ovPendIds；旧 harness 的替身
+  // 不给它（本次测试仍钉各自原有语义），补一个空账本为默认值，不引入新门。
+  const body = `var ovPendIds=[];\n${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${bootTrigger ? `${bootTriggerSource(bootTrigger)}\n` : ''}${wrap || 'return {ovData,ovReady,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle}'}`
   const make = new Function(
     '$',
     'setTimeout',

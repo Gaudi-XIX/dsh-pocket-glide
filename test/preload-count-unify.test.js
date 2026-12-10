@@ -263,7 +263,8 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? 4 : sel === '.task-row' ? 4 : 0)
   }
   const $ = (id) => documentStub.getElementById(id)
-  const body = `${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark}`
+  // 2026-12-10 缺项消费项：出货卡片读模块级 ovPendIds；旧替身只钉原有语义，补空账本默认值。
+  const body = `var ovPendIds=[];\n${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
     'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll',

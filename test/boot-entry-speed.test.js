@@ -53,14 +53,14 @@ test('t5: the numbers gate paints while the entry gate stays shut', () => {
   // 2026-12-04：分支 3 没有阶梯，ovData 只写 ovState，屏上仍是空白（验收 walk8 逐帧全空）。
   // 数字门现在直接写格子。
   assert.match(pageSrc, /if\(ovNumbers\(bootSummary\)\)ovPaint\(bootSummary\)/)
-  assert.match(pageSrc, /else if\(bootOv&&ovSummary\)/)
+  assert.match(pageSrc, /else if\(bootOv&&ovSummary&&!p\)/)
 })
 
 test('t9: the poll stops when the card is dismissed, not on every ovSettle', () => {
   // 2026-12-04 验收根因：ovSettle 在启动同一 tick 就跑，首句 bootPollStop 让 200ms 定时器
   // 永不到点、页面 0 次 /api/boot。停止职责归收卡腿；ovSettle 不许再清。
   assert.doesNotMatch(pageSrc, /const ovSettle=async\(\)=>\{bootPollStop\(\)/)
-  assert.match(pageSrc, /const ovEnter=\(\)=>\{ovStopSlow\(\);bootPollStop\(\)/)
+  assert.match(pageSrc, /const ovEnter=\(\)=>\{if\(typeof ovPendBlk==='function'&&ovPendBlk\(\)\)return;ovStopSlow\(\);bootPollStop\(\)/)
   assert.match(pageSrc, /const ovPendingSettle=\(\)=>\{[^\n]*bootPollStop\(\)/)
   assert.match(pageSrc, /const ovFail=\(\)=>\{[^\n]*bootPollStop\(\)/)
   // 轮询块自己：卡已收就停，且每次续挂都走同源常量。
@@ -121,7 +121,8 @@ test('t14: the doc leg never takes a catalogue already in hand', async () => {
 })
 
 test('t15: the full-summary card paints all four cells before the ladder runs', () => {
-  const at = pageSrc.indexOf('}else if(bootOv&&ovSummary){')
+  // 2026-12-10（本卡）：qy 腿的条件多了「&&!p」——pending 缺项那趟不许走一次性阶梯。
+  const at = pageSrc.indexOf('}else if(bootOv&&ovSummary&&!p){')
   assert.ok(at > 0, 'the full-summary branch is in the shipped card')
   const seg = pageSrc.slice(at, at + 900)
   const painted = seg.indexOf('ovPaint();')
@@ -130,7 +131,8 @@ test('t15: the full-summary card paints all four cells before the ladder runs', 
 })
 
 test('t11: the fast reconcile enters only on team + full summary, after painting the cells', () => {
-  assert.match(pageSrc, /if\(b\.team&&typeof b\.team==='object'&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{applyBootData\(b\);boot=b;ovPaint\(sm\);ovEnter\(\);return\}/)
+  // 2026-12-10（本卡）：ovEnter 仍过门，gated 返回后要补一手 ovPendingSettle，否则 return 吞掉 :4181。
+  assert.match(pageSrc, /if\(b\.team&&typeof b\.team==='object'&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{applyBootData\(b\);boot=b;ovPaint\(sm\);ovEnter\(\);if\(!bootOv\.hidden\)ovPendingSettle\(\);return\}/)
   assert.match(pageSrc, /const ovPaint=\(s\)=>\{if\(s\)ovData\(s\)/)
 })
 
@@ -140,7 +142,8 @@ test('t6: a full summary dismisses the card at once', () => {
   // 2026-12-06 复验（E2a）：reload 后 window.__POCKET_BOOT__ 与 sessionStorage 里的 cachedBoot
   // 是两个对象，`boot===cachedBoot` 恒假 ⇒ 卡必露 1,562ms。数据在不在手改按内容判。
   assert.match(pageSrc, /const ovInHand=\(a,b\)=>/)
-  assert.match(pageSrc, /if\(bootOv&&ovSummary&&ovInHand\(boot,cachedBoot\)\)\{bootOv\.hidden=true;\}/)
+  // 2026-12-10（本卡）：选腿门——pending 缺项时三个条件腿都不进，落 qp 可复流腿。
+  assert.match(pageSrc, /if\(bootOv&&ovSummary&&!p&&ovInHand\(boot,cachedBoot\)\)\{bootOv\.hidden=true;\}/)
   assert.doesNotMatch(pageSrc, /bootOv&&ovSummary&&boot===cachedBoot/)
 })
 test('t12: the shipped reconcile is one shot — one /api/boot?fast=1, then stop', async () => {
