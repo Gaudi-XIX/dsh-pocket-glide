@@ -200,4 +200,7 @@ test('openSession 的 finally 只认会话身份收遮罩，零消息时也要�
     [],
     'a superseded entry (entryToken !== kr) must leave the frame alone',
   )
+  const finalSrc = finallySource(SCRIPT)
+  assert.equal(finalSrc.split('armSyncOverlay').length - 1, 0, 'the fixed 600ms arm clock must stay out of the entry path')
+  assert.equal(finalSrc.split('clearSyncOverlayArm').length - 1, 0, 'the timer disarm must stay gone with it')
 })
