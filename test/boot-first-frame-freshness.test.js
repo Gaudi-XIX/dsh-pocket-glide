@@ -91,12 +91,13 @@ test('landingSummary reads only its team argument', () => {
   assert.notDeepEqual(withArgument, withoutArgument)
 })
 
-test('a never-resolving roster does not hold the cold document payload', async () => {
+test('a roster that runs out its budget never holds the cold document payload', async () => {
   const bridge = makeBridge({ invokeBotEndpoint: async () => ({ ok: true, value: { workspaceId: 'ws-1' } }) })
-  bridge.botRoster = () => new Promise(() => {})
+  bridge.botRoster = ({ budgetMs }) => new Promise((resolve) => setTimeout(() => resolve({ view: null }), budgetMs))
   const started = Date.now()
   const payload = await bridge.buildMobileBoot({ docFast: true })
-  assert.ok(Date.now() - started < 400, 'the document leg must not await the roster flight')
+  const waited = Date.now() - started
+  assert.ok(waited >= 1_900 && waited < 2_600, 'the document leg waits the roster, but only inside its own budget')
   assert.equal(payload.team, null)
   assert.equal(payload.botPending, true)
   assert.equal(payload.stageSummary.bots, null)

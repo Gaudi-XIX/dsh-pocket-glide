@@ -116,28 +116,26 @@ const rec = (seq, text = 'x') => ({
 })
 const userRec = (seq) => ({ seq, type: 'user/message', data: { message: { content: [{ type: 'text', text: 'q' }] } } })
 
-test('R4.3 a short first page is topped up with the page before it, until one screen fits', async () => {
+test('R4.3 one page ships as-is and says whether older records exist', async () => {
   const requests = []
   const first = [userRec(5), rec(6), userRec(7), rec(8)]
-  const older = [userRec(1), rec(2), userRec(3), rec(4)]
   const bridge = makeBridge({
     invokeHarness: async (endpoint, { request }) => {
       requests.push(request)
-      if (request.beforeSeq !== undefined) return { ok: true, value: { records: older, hasMore: false } }
+      if (request.beforeSeq !== undefined) return { ok: true, value: { records: [], hasMore: false } }
       return { ok: true, value: { records: first, hasMore: true } }
     },
   })
   const byId = new Map([['s-1', { sessionId: 's-1', updatedAt: 7, projections: { asOfSeq: 8 } }]])
   const tails = await bridge.collectSessionTails(['s-1'], byId, { timeoutMs: 5000 })
 
-  assert.equal(tails['s-1'].events.length, 8, 'the older page rides in front of the first one')
-  assert.equal(requests.length, 2, 'exactly one backward page was asked for')
-  assert.equal(requests[1].beforeSeq, 5, 'the cursor is the oldest seq already held')
-  assert.deepEqual(tails['s-1'].events.map((e) => e.seq), [1, 2, 3, 4, 5, 6, 7, 8], 'merged oldest-first')
-  assert.equal(tails['s-1'].hasMore, false, 'the host said there is no more')
+  // 桥不再预读补屏（user 2026-12-11 08:59）：一页即一包，够不够由页面量。
+  assert.equal(requests.length, 1, 'exactly one page request, no pre-read')
+  assert.deepEqual(tails['s-1'].events.map((e) => e.seq), [5, 6, 7, 8], 'what the host sent is what ships')
+  assert.equal(tails['s-1'].hasMore, true, 'older records are flagged for the page to ask again')
 })
 
-test('R4.3 a page that already fills the screen is never walked back', async () => {
+test('R4.3 a heavy page is never walked back either', async () => {
   let calls = 0
   const many = Array.from({ length: 60 }, (_, i) => rec(i + 1, 'y'))
   const bridge = makeBridge({
@@ -149,7 +147,7 @@ test('R4.3 a page that already fills the screen is never walked back', async () 
   const byId = new Map([['s-2', { sessionId: 's-2', updatedAt: 9, projections: { asOfSeq: 60 } }]])
   const tails = await bridge.collectSessionTails(['s-2'], byId, { timeoutMs: 5000 })
   assert.equal(calls, 1, 'the heavy page is already a screen; no second read')
-  assert.equal(tails['s-2'].events.length, 60, 'an over-screen group stays whole: the turn boundary is not cut by a record ceiling')
+  assert.equal(tails['s-2'].events.length, 60, 'one page ships whole: the bridge no longer cuts it to an estimated screen')
   assert.equal(tails['s-2'].hasMore, true, 'dropped records are honestly flagged as more')
 })
 
@@ -438,19 +436,31 @@ test('R4.4 the boot byte cap drops whole turns, never half of one', () => {
   assert.equal(payload.tails.s.hasMore, true, 'dropped turns are reported honestly')
 })
 
-test('R4.5 one whole turn over the byte cap gives up the entry, never an empty tail', () => {
+test('R4.5 a tail down to one oversized record gives up the entry, never an empty tail', () => {
   const bridge = makeBridge()
-  const oneTurn = [
-    { seq: 1, type: 'user/message', data: { turn: 1, message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'q' }] } } },
-    { seq: 2, type: 'turn/start', data: { turn: 1 } },
-    { seq: 3, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'a'.repeat(BOOT_PAYLOAD_CAP_BYTES) }] } } },
-    { seq: 4, type: 'turn/end', data: { turn: 1 } },
-  ]
-  const payload = { tails: { s: { events: oneTurn, hasMore: false } } }
-  assert.ok(Buffer.byteLength(JSON.stringify(payload), 'utf8') > BOOT_PAYLOAD_CAP_BYTES, 'the single turn alone crosses the cap')
+  const payload = {
+    tails: {
+      s: { events: [{ seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'a'.repeat(BOOT_PAYLOAD_CAP_BYTES) }] } } }], hasMore: false },
+    },
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(payload), 'utf8') > BOOT_PAYLOAD_CAP_BYTES, 'the single record alone crosses the cap')
 
   const result = bridge.capBootPayload(payload)
   assert.ok(result.bytes <= BOOT_PAYLOAD_CAP_BYTES, 'the cap holds')
-  assert.equal(payload.tails.s, undefined, 'the whole tail is given up as an entry')
+  assert.equal(payload.tails.s, undefined, 'the whole tail is given up as an entry, not left as events: []')
   assert.equal(preloadMessageCount(payload.tails, true), null, 'an incomplete pack carries no number, not a zero')
+})
+
+test('R4.5 the cap drops the oldest records one at a time and flags the remainder', () => {
+  const bridge = makeBridge()
+  const total = 40
+  const events = Array.from({ length: total }, (_, index) => rec(index + 1, 'z'.repeat(9000)))
+  const payload = { tails: { s: { events, hasMore: false } } }
+  assert.ok(Buffer.byteLength(JSON.stringify(payload), 'utf8') > BOOT_PAYLOAD_CAP_BYTES, 'the fixture crosses the cap')
+  const result = bridge.capBootPayload(payload)
+  assert.ok(result.bytes <= BOOT_PAYLOAD_CAP_BYTES, 'the cap holds')
+  const kept = payload.tails.s.events
+  assert.ok(kept.length > 0 && kept.length < total, 'some records survive, some are dropped')
+  assert.equal(kept[kept.length - 1].seq, 40, 'the newest record always stays')
+  assert.equal(payload.tails.s.hasMore, true, 'dropped records are reported honestly')
 })

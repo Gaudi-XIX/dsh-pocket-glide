@@ -1,7 +1,8 @@
-// fix-pocket-assistant-text-missing-on-phone 判据①②④⑤的桥侧锁定：
-// 未答提问卡所在轮被屏幕窗口裁掉时，collectSessionTails 对「确有未答卡的会话」做
-// 恰好一次定点回翻（maxMessages=HISTORY_PAGE_MAX_MESSAGES），把卡那一轮连同触发它的
-// 正文取回同一窗口；没有未答卡的会话不多发任何请求（fetch 计数断言）。
+// fix-pocket-assistant-text-missing-on-phone 判据④⑤的桥侧锁定（判屏口径已按
+// user 2026-12-11 08:59 收敛：桥只给一页，装多少由页面量）：
+// 调用方说某会话有未答提问卡、且桥确实还有更老记录时，collectSessionTails 做恰好一次
+// 定点回翻（maxMessages=HISTORY_PAGE_MAX_MESSAGES）把更老一页并回；没有未答卡的会话、
+// 或整段都已在手上的会话，不多发任何请求（fetch 计数断言）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LanMobileBridge } from '../lib/bridge.js'
@@ -21,7 +22,7 @@ function toolResult(seq, turn) {
   return { seq, type: 'tool/result', data: { turn, message: { content: [{ type: 'tool-result', content: [] }] } } }
 }
 
-/** turn 2 的过程记录带长文本：一页 24 条就超过一屏列数预算，fillTailScreen 不再补翻。 */
+/** turn 2 的过程记录带长文本：一页 24 条把更老的提问回合挤出页外，故需要那次定点回翻。 */
 function processNoise(seq, turn) {
   return { seq, type: 'tool/result', data: { turn, message: { content: [{ type: 'tool-result', content: [] }, { type: 'text', text: 'y'.repeat(60) }] } } }
 }
@@ -101,7 +102,7 @@ test('awaiting session whose window lost the question turn gets exactly one look
   assert.equal(lookback.beforeSeq, 136)
 })
 
-test('window already holding the card triggers no lookback', async () => {
+test('a session already fully in hand triggers no lookback', async () => {
   const calls = []
   const bridge = makeBridge(smallSessionRecords(), calls)
   const tails = await LanMobileBridge.prototype.collectSessionTails.call(
@@ -112,7 +113,7 @@ test('window already holding the card triggers no lookback', async () => {
   )
   const seqs = new Set(tails.s1.events.map((entry) => entry.seq))
   assert.ok(seqs.has(3) && seqs.has(4))
-  assert.equal(calls.length, 1, 'no extra fetch when the card is already in the window')
+  assert.equal(calls.length, 1, 'no extra fetch when the bridge already holds the whole session')
 })
 
 test('sessions without an unanswered question never look back (fetch-count guard)', async () => {

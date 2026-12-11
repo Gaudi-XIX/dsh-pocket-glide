@@ -82,7 +82,7 @@ test('a locally created session is not listed when the host says it is a subagen
 });
 
 test('a busy subagent session falls back to the list before any error is painted', () => {
-  const body = extractFunction(js, 'loadHistory');
+  const body = extractFunction(js, 'lhJob');
   const judged = body.indexOf("e.errorCode==='session/agent-busy'");
   const fallback = body.indexOf('void showSessionList();return');
   const painted = body.indexOf("showError('chatError',e)");

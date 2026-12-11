@@ -187,6 +187,8 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     const TAIL_ROUNDS_MAX=${roundsMaxOf()}
     const TAIL_REQUEUE_MAX=${requeueMaxOf()}
     const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
+    // 屏尺另有专测（test/screen-fill-window.test.js）；这一档只验缓存与预载形状，落包不裁。
+    const trimTo=(pack)=>pack
     let activeSession=${JSON.stringify(state.activeSession ?? null)}
     let tailRound=Promise.resolve()
     const sessionSummaries=${JSON.stringify(state.rows ?? [])}
@@ -438,7 +440,7 @@ test('the batch is prefetch only: no tail line in the row, no re-render after it
   assert.doesNotMatch(js, /task-copy[^]*msg-tail[^]*tailTextOf/, 'the landing row paints no message text — prefetch only (m02164①)')
   assert.match(js, /rpc\('session\.tails',\{sessions:batch,have:tailHave\(batch\)\},60000\)/, '每批尾包按 60s 自己的预算算，不吃 12s 默认档（桥 4 路并发翻 Host 页，一页 465–719ms）；同时上报本批已缓存的 have 供桥侧切增量（fix-pocket-tails-delta-watermark）')
   assert.match(js, /if\(host\.innerHTML!==html\)host\.innerHTML=html;requestTailBootRound\(host\);requestVisibleTails\(host\)/, '首屏那一轮立即补、之后的接续轮次也随着每次重画（m02267 用户：「进去主页以后再加载」）')
-  assert.match(js, /pack=tailPack\(hit\.events\);extracted=extractTail\(hit\.events\)\}extracted\.pack=pack;extracted\.filled=true;tailCache\.set\(id,extracted\)/, 'the pack is cached whole, not clipped to one line (m01005①), and it is stamped filled in the same breath (判据 2(c) 的可见行证据就是这枚章)；absorbTail 把全量与增量两条路径都收口到这一处写入')
+  assert.match(js, /pack=trimTo\(pack\);extracted=extractTail\(pack\);extracted\.pack=pack;extracted\.filled=true;tailCache\.set\(id,extracted\)/, 'the pack is cached whole, not clipped to one line (m01005①), and it is stamped filled in the same breath (判据 2(c) 的可见行证据就是这枚章)；absorbTail 把全量与增量两条路径都收口到这一处写入，落包前按页面自量的屏高裁到一屏')
   // A batch that lands must not rebuild the list: the reader is scrolling it.
   // Cut the real function out of the asset — a whole-file regex would happily
   // match renderWorkspaces() defined a thousand lines below the fetch.
@@ -490,7 +492,7 @@ test('the landing poll and instant paint are judged on the wiring, not on memory
   // 方案B：会话页不跑后台轮询（防宿主30s超时与断联），返回主页由 showSessionList 按需对齐
   const poll = extractFunction(js, 'startListPoll')
   assert.match(poll, /if\(document\.hidden\|\|activeSession\|\|draftWorkspaceId\)return;/, 'an open chat, draft or hidden tab stops the poll — no background treadmill')
-  assert.match(poll, /void resumeOnReturn\(true\)\.finally\(startListPoll\)/, 'landing poll re-arms itself through resumeOnReturn')
+  assert.match(poll, /void resumeOnReturn\(true,true\)\.finally\(startListPoll\)/, 'landing poll re-arms itself through resumeOnReturn, naming only the rows on screen')
   // openSession 进门后停止主页轮询
   const opening = extractFunction(js, 'openSession')
   assert.match(opening, /stopListPoll\(\)/, 'the entry stops list poll during chat')
@@ -513,6 +515,7 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
     `const tailCache = new Map(), tailArmedAt = {}, tailReadyAt = {}, tailFailed = {}, tailSettled = {}, tailCover = new Set(), sessionSummaries = [], TAIL_PACK_MAX = ${packMaxOf()}, TAIL_CACHE_MAX = ${cacheMaxOf()}, TAIL_TEXT_LIMIT = ${limitOf()};
      function noteSessionMessageAt(id, time) {}
      function saveTailBase() {}
+     const trimTo=(pack)=>pack
      ${body}
      applyBootTails(tails);
      return { tailCache, tailArmedAt, tailFailed, tailCover, tailSettled };`

@@ -52,6 +52,7 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     extractFunction(js, 'applyBootTails'),
     extractFunction(js, 'requestVisibleTails'),
     extractFunction(js, 'fillTail'),
+    'async ' + extractFunction(js, 'fillScreen'),
   ].join('\n')
 
   const fn = new Function('rpc, historyRpc, noteSessionMessageAt, renderWorkspaces, fakeHost, state, saveTailBase', [
@@ -69,6 +70,8 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     'const jn=new Map()',
     'const visibleMessages=(events)=>events',
     'const qj=()=>false',
+    'const trimTo=(pack)=>pack',
+    'const $=(sel)=>({clientHeight:844,scrollHeight:0})',
     'const qk=()=>-1',
     'const olderPage=(id,anchor)=>historyRpc("session.history",{sessionId:id})',
     'let repaints=0',

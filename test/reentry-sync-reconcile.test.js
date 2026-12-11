@@ -118,8 +118,10 @@ test('R1 AC3 a new session is unread and drives the red-dot flag', () => {
   assert.equal(count(extractFunction(js, 'wsFlagOf'), "if(state!=='running'&&isSessionUnread(s,at,activeId))return'wsNewDone'"), 1, 'wsFlagOf scoped call site')
 })
 
-test('R1 AC4 LIST_POLL_MS stays 60000 and the document does not wait for it', () => {
-  assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the 60s beat is intact (no high-frequency downgrade)')
+test('R1 AC4 the landing beat is 5s and the document does not wait for it', () => {
+  // design H8（2026-12-11）把 60s 一档改成 5s：每次只问屏上可见的那几行（scoped read）；
+  // 整表轮询仍是禁止的，5s 只在收窄读成立时才有意义。
+  assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=5000;'), 1, 'the 5s beat rides scoped reads only')
   assert.equal(has(extractFunction(js, 'startListPoll'), 'LIST_POLL_MS'), true, 'startListPoll still schedules on LIST_POLL_MS')
   assert.equal(count(bootBranch, 'setTimeout'), 0, 'the document reconciliation is not deferred to a timer')
   assert.equal(count(bootBranch, 'applyBootData(boot)'), 1, 'the document itself carries the one reconciliation, without the poll beat')
@@ -253,7 +255,7 @@ test('R2 AC4 paintInstantSession before openRealtime; return cached intact', () 
 })
 
 test('R2 AC5 one-screen pool snapshot intact, whole-transcript cache retired', () => {
-  assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=60000;'), 1, 'the surviving display caps stay on one line')
+  assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=5000;'), 1, 'the surviving display caps stay on one line')
   assert.equal(count(js, 'const TAIL_CACHE_MAX=64;'), 1, 'pool cap is a named constant')
   const instant = extractFunction(js, 'paintInstantSession')
   assert.equal(count(instant, 'tailCache.get(activeSession)'), 1, 'one-screen pool branch intact')

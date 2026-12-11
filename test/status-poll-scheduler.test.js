@@ -56,7 +56,7 @@ function buildLanding() {
   return { state, page: made(state, LIST_MS) }
 }
 
-test('B5 an idle landing costs three to six status reads in two minutes', () => {
+test('B5 an idle landing costs one status read per list tick', () => {
   const { state, page } = buildLanding()
   const boot = 1 // checkConnection(); at startup
   page.startListPoll()
@@ -64,8 +64,8 @@ test('B5 an idle landing costs three to six status reads in two minutes', () => 
   const due = Math.floor(130000 / LIST_MS) // 60s, 120s
   for (let i = 0; i < due; i++) page.tick()
   const reads = boot + state.status
-  assert.ok(reads >= 3, `boot plus one read per list tick must fire within 130s (saw ${reads})`)
-  assert.ok(reads <= 6, `and never more often than the 60s chain allows (saw ${reads})`)
+  assert.ok(due >= 1, 'the window holds at least one tick')
+  assert.equal(reads, boot + due, `boot plus exactly one read per list tick, never a second clock (saw ${reads})`)
   assert.equal(state.list, due, 'each tick also refreshes the landing list')
 })
 
@@ -103,7 +103,7 @@ test('B8 the landing list keeps its own deadline', () => {
   page.startListPoll()
   page.tick()
   assert.ok(state.list >= 1, 'the 60s landing deadline still fires and refreshes the list')
-  assert.match(extractFunction(js, 'resumeOnReturn'), /await loadListData\(\)/, 'and the landing read still goes through the list fetch')
+  assert.match(extractFunction(js, 'resumeOnReturn'), /await loadListData\(scoped\)/, 'and the landing read still goes through the list fetch')
   assert.match(extractFunction(js, 'loadListData'), /rpc\('session\.list'/, 'which is the call that asks the bridge')
 })
 

@@ -108,7 +108,7 @@ test('A2 the glow covers the return paths, the quiet poll stays invisible', () =
   // glow exactly as it gates the error banner.
   assert.match(js, /resumeInFlight=true;if\(!quiet\)beginListGlow\(\)/, 'a user-initiated resume glows')
   assert.match(js, /finally\{if\(!quiet\)endListGlow\(\);resumeInFlight=false\}\}/, 'and retires it even when the read fails')
-  assert.match(js, /void resumeOnReturn\(true\)\.finally\(startListPoll\)/, 'the background poll stays quiet — no glow, no banner')
+  assert.match(js, /void resumeOnReturn\(true,true\)\.finally\(startListPoll\)/, 'the background poll stays quiet — no glow, no banner, and reads only the visible rows')
 })
 
 test('A2 the removed manual button leaves no binding behind', () => {
@@ -139,12 +139,12 @@ test('E the landing poll re-arms itself and reads through resumeOnReturn, quietl
   const poller = sliceTo('function stopListPoll()', 'function showToast')
   assert.match(
     poller,
-    /listPoll=setTimeout\(\(\)=>\{listPoll=null;if\(document\.hidden\|\|activeSession\|\|draftWorkspaceId\)return;checkConnection\(\);void resumeOnReturn\(true\)\.finally\(startListPoll\)\},LIST_POLL_MS\)/,
+    /listPoll=setTimeout\(\(\)=>\{listPoll=null;if\(document\.hidden\|\|activeSession\|\|draftWorkspaceId\)return;checkConnection\(\);void resumeOnReturn\(true,true\)\.finally\(startListPoll\)\},LIST_POLL_MS\)/,
     'one tick reads status and re-arms the next; an open chat, draft or hidden tab stops the chain — no background treadmill',
   )
   assert.match(
     js,
-    /async function resumeOnReturn\(quiet\)\{[\s\S]*?if\(!quiet\)showError\('listError',e\)/,
+    /async function resumeOnReturn\(quiet,scoped\)\{[\s\S]*?if\(!quiet\)showError\('listError',e\)/,
     'a background miss must not flash the error banner — announcing failure stays the manual refresh button\'s job',
   )
 })

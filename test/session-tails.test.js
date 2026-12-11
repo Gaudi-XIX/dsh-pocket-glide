@@ -93,7 +93,7 @@ test('a tail answer carries the row stamp and compacted records', async () => {
   assert.equal(entry.events[0].event.data.stream, undefined, 'PHONE_RECORD_DROP_KEYS are gone from the wrapped event, same leg as the transcript')
   assert.ok(entry.events[0].event.data.message, 'the message itself survives compaction')
   assert.equal(bridge._pageCalls[0].throughSeq, 42, 'the cursor comes from the list projection')
-  assert.deepEqual(bridge._pageCalls[0].turnWindow, { minMessages: 1, minTurns: 1 }, 'the aligned-turn shape is tried first')
+  assert.equal(bridge._pageCalls[0].turnWindow, undefined, 'one plain page: no turn-shaped window on the request')
 })
 
 test('an unknown session is a marker; a cursorless row still fetches a tail', async () => {
@@ -131,7 +131,7 @@ test('a ready batch never pays the forced refetch', async () => {
   assert.deepEqual(bridge._listCalls, [false], 'no needy row, no extra Host list call')
 })
 
-test('every page shape failing marks the row and keeps the response good', async () => {
+test('a failing page marks the row and keeps the response good', async () => {
   const bridge = makeBridge({
     items: [{ sessionId: 'a', updatedAt: 1, projections: { asOfSeq: 2 } }],
     pages: { ok: false, error: 'host down' }
@@ -139,21 +139,19 @@ test('every page shape failing marks the row and keeps the response good', async
   const result = await bridge.forwardRpc('session.tails', { sessions: ['a'] })
   assert.equal(result.ok, true)
   assert.deepEqual(result.value.tails.a, { error: 'page-failed' })
-  assert.equal(bridge._pageCalls.length, 2, 'both ladder shapes were tried before giving up on the row')
+  assert.equal(bridge._pageCalls.length, 1, 'one page per session: no second shape to try')
 })
 
-test('an empty aligned turn falls back to the plain page instead of shipping nothing', async () => {
+test('a short page ships as-is: the page measures its own screen', async () => {
   const bridge = makeBridge({
     items: [{ sessionId: 'a', updatedAt: 7, projections: { asOfSeq: 9 } }],
-    pages: (request) => (request.turnWindow
-      ? { ok: true, value: { records: [] } }
-      : { ok: true, value: { records: [userRecord('late', 11)] } })
+    pages: { ok: true, value: { records: [userRecord('late', 11)] } }
   })
   const result = await bridge.forwardRpc('session.tails', { sessions: ['a'] })
   const entry = result.value.tails.a
   assert.equal(entry.updatedAt, 7)
-  assert.equal(entry.events.length, 1, 'the fallback page is what got shipped')
-  assert.equal(bridge._pageCalls.length, 2)
+  assert.equal(entry.events.length, 1, 'the page is what got shipped')
+  assert.equal(bridge._pageCalls.length, 1, 'no back-fill page was asked for')
 })
 
 test('the fan-out is bounded: 30 sessions and 4 in flight', async () => {

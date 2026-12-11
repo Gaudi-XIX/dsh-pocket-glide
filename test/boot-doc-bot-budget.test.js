@@ -57,7 +57,7 @@ test('the document leg gives both /api/bot reads the budget, and waits no longer
   const payload = await bridge.buildMobileBoot({ docFast: true })
   const elapsed = Date.now() - started
 
-  assert.ok(elapsed < 1_500, `the document leg must not wait out the bot endpoint, took ${elapsed} ms`)
+  assert.ok(elapsed < 2_600, `the document leg waits inside its budget, never past it, took ${elapsed} ms`)
   assert.deepEqual(budgets, [2000], 'the workspace probe shares the roster flight, so one open pays one state read')
   assert.equal(payload.team, null, 'a failed probe ships no roster view')
   assert.equal(payload.botPending, true, 'a pending read is marked pending instead of carrying an old view')
@@ -88,3 +88,23 @@ test('the document leg still ships every visible row', async () => {
   assert.equal(payload.stageSummary.rooms, payload.team ? 0 : null, 'BOT keys follow the roster snapshot')
   if (payload.team) assert.equal(payload.team.bots.length, 0, 'the roster view is still the one this trip read')
 })
+test('a slow roster still lands inside the document window, so the first frame carries the board', async () => {
+  const bridge = makeBridge({
+    items: rows(3),
+    invokeBotEndpoint: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      return { ok: true, value: { workspaceId: 'ws-1', bots: [], workspace: { id: 'ws-1', name: 'team' } } }
+    },
+  })
+  bridge.botWorkspaceCache = { at: 0, id: null }
+  bridge.botWorkspaceHydrated = true
+  const started = Date.now()
+  const payload = await bridge.buildMobileBoot({ docFast: true })
+  const elapsed = Date.now() - started
+
+  assert.ok(elapsed >= 500, `this case has to actually pay the slow read, took ${elapsed} ms`)
+  assert.ok(payload.team, 'a roster that answers inside the window ships its view on the first frame')
+  assert.equal(payload.team, bridge._botTeamValue.view, 'the shipped view is the one this trip read')
+  assert.equal(payload.botPending, false, 'a settled roster is not pending')
+})
+

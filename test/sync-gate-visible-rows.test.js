@@ -75,6 +75,7 @@ function gateSandbox({ rows, cover = [], lastTimes = {}, bootTails }) {
     const TAIL_CACHE_MAX=${cacheMaxOf()}
     const TAIL_TEXT_LIMIT=${textLimitOf()}
     const TAIL_PACK_MAX=${packMaxOf()}
+    const trimTo=(pack)=>pack
     const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
     const lastMessageAt={...seedLastTimes}
     const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at}
@@ -230,6 +231,7 @@ function pullSandbox({ rows, visible, tails = {}, bootTails, lastTimes = {}, sto
     const TAIL_REQUEUE_MAX=${requeueMaxOf()}
     const TAIL_BASE_MAX=${baseMaxOf()}
     const TAIL_BASE_KEY=${JSON.stringify(tailBaseKeyOf())}
+    const trimTo=(pack)=>pack
     const localStorage=store
     const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
     const lastMessageAt={...seedLastTimes}

@@ -188,6 +188,7 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
     const TAIL_TEXT_LIMIT = 240
     const TAIL_PACK_MAX = 12
     const TAIL_CACHE_MAX = 64
+    const trimTo = (pack) => pack
     const tailCache = new Map()
     const tailArmedAt = {}
     const tailReadyAt = {}

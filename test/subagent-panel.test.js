@@ -394,7 +394,7 @@ test('openSession normalizes the subagent opt and the page hides the write surfa
 // --------------------------------------------------------- history plumbing
 
 test('loadHistory asks with the subagent address while a child is open, and both refusals bounce to the list', () => {
-  const loading = extractFunction(js, 'loadHistory')
+  const loading = extractFunction(js, 'lhJob')
   assert.ok(loading.includes('...(subagentView?{subagent:subagentView}:{})'), 'the history rpc carries the address when subagentView is set')
   assert.ok(loading.includes("if(e&&e.errorCode==='session/agent-busy'){void showSessionList();return}"), 'the original agent-busy list-jump is untouched')
   assert.ok(loading.includes("errCode.lastIndexOf('subagent/',0)===0"), 'subagent/* refusals join the bounce family')

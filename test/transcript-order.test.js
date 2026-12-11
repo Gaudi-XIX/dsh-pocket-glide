@@ -195,13 +195,13 @@ test('short transcripts keep pulling older pages until the viewport is filled', 
   // `if(box.scrollHeight>box.clientHeight+8)return`，现在改成更严：那个 scrollHeight
   // 早退已不存在，转由 historyFillsScreen() 判「已填满」。
   assert.ok(!js.includes('if(box.scrollHeight>box.clientHeight+8)return'), 'the scrollHeight sufficiency test is gone (R14-1.1)')
-  assert.ok(js.includes('if(historyFillsScreen())return'), 'fill stops once the viewport is actually full')
-  assert.ok(js.includes('if(historyFillsScreen())break'), 'and the loop breaks on the same test')
-  assert.ok(js.includes('if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'), 'stop only when nothing is missing')
-  assert.ok(!js.includes('if(!olderHasMore||box.scrollHeight>box.clientHeight+8)return'), 'the combined early return is gone')
-  assert.ok(js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())'), 'an empty buffer keeps filling')
-  assert.ok(js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())&&Date.now()<deadline)'), 'the fill loop stops at the time budget')
-  assert.ok(js.includes('const deadline=Date.now()+6000'), 'the fill loop needs a time budget')
+  // D4′（2026-12-11）：判屏收敛成一条 fillScreen(load,merge,box)，量满就停（qj＝量出高 < 总条数），
+  // 最多 8 个传输页；historyFillsScreen()/deadline 两套旧判定已删。
+  assert.ok(js.includes('async function fillScreen(load,merge,box)'), 'one fill loop measures the screen itself')
+  assert.ok(js.includes('if(qj(acc,box))break'), 'fill stops once the viewport is actually full')
+  assert.ok(js.includes('for(let i=0;i<8;i+=1)'), 'and gives up after eight transport pages')
+  assert.ok(js.includes('if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'), 'an empty buffer keeps asking for older pages')
+  assert.ok(!js.includes('historyFillsScreen()'), 'the old screen test is gone (R14-1.1 → D4′)')
   assert.ok(js.includes('void ensureTranscriptFilled()'), 'a finished page triggers the next fill')
   assert.ok(
     js.split('void ensureTranscriptFilled()').length - 1 >= 2,
@@ -232,7 +232,7 @@ test('an empty box is retried on content, never on a skeleton', () => {
   assert.ok(!betweenA3('function armSkeletonWatchdog(sessionId,attempt=0)', 'function schedulePoll()').includes('showTranscriptRetry('), 'the watchdog no longer renders the retry block')
   assert.ok(js.includes('armSkeletonWatchdog(id)'), 'openSession must arm it')
   assert.ok(js.includes('clearSkeletonWatchdog()'), 'leaving the session must disarm it')
-  assert.ok(js.includes('if(historyBusySession===activeSession&&!force)return'), 'the watchdog needs a forced retry path')
+  assert.ok(js.includes('if(hJob&&hKey===key)return hJob'), 'the watchdog needs a forced retry path')
 })
 
 test('the todo dock reserves its height so the turn status is not covered', () => {
@@ -296,14 +296,14 @@ test('AC-PERF the exhausted latch is dropped on exit and never blocks an empty b
   // The latch only ever closes the row for a session that has real content; an
   // empty buffer keeps all three gates open, which is the bootstrap A-7③④ relies on.
   const gates = [
-    ['the fill loop', 'if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'],
+    ['the fill loop', 'if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'],
     ['the page fetch', 'if(olderBusy||!activeSession||streamTrimmed||(!olderHasMore&&transcriptHasContent()))return false'],
     ['the multi-page pull', 'if(olderRunBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
   ]
   for (const [why, gate] of gates) assert.ok(js.includes(gate), `${why} exempts an empty transcript: ${gate}`)
   assert.ok(
-    js.includes('while(activeSession&&(olderHasMore||!transcriptHasContent())&&Date.now()<deadline)'),
-    'and the fill loop keeps paging while nothing is painted',
+    js.includes('if(qj(acc,box))break'),
+    'and the shared fill loop keeps paging until the box measures full',
   )
 
   // Once the start is reached the latch can only be armed by a later fetch, never
@@ -1070,7 +1070,7 @@ test('J-1 every layer of the pull agrees on the same emptiness test', () => {
   const js = mobilePageAssets({ locale: 'zh' }).js
   const gates = [
     ['the row hides only over real content', 'if(!olderHasMore&&!olderEvents.length&&transcriptHasContent()&&!earlierMore&&!streamTrimmed)return\'\''],
-    ['the fill loop obeys it', 'if(!olderHasMore&&transcriptHasContent()&&!(earlierCursor&&!earlierDone)&&!earlierPages.length)return'],
+    ['the fill loop obeys it', 'if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'],
     ['the page fetch obeys it', 'if(olderBusy||!activeSession||streamTrimmed||(!olderHasMore&&transcriptHasContent()))return false'],
     ['the multi-page pull obeys it', 'if(olderRunBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
   ]

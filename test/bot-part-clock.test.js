@@ -37,6 +37,7 @@ function buildTailSandbox() {
     const TAIL_CACHE_MAX=64, calls=[]
     function tailPack(ev){return Array.isArray(ev)?ev:[]}
     function extractTail(ev){return {text:'tail',time:0,pack:ev}}
+    const trimTo=(pack)=>pack
     function eventSeq(ev){return ev&&Number.isSafeInteger(ev.seq)?ev.seq:0}
     function noteSessionMessageAt(id,at){calls.push(['note',id,at])}
     function syncRowClock(id){calls.push(['sync',id])}
@@ -114,11 +115,11 @@ test('botRowClock 四格：known 取 botLastMessageAt（0 抑制 updatedAt），
   assert.equal(s.botRowClock(hot), 500)
   assert.equal(s.lastMessageAtOf(hot), 500)
   assert.equal(s.sortAtOf(hot), 500, '排序只认 botLastMessageAt，不 max updatedAt')
-  // 格2：全部 known 且 max===0 ⇒ 时间 0，抑制 updatedAt
+  // 格2（D2/H9）：known 但钟是 0 ⇒ null 回落，0 不再压住 updatedAt
   const cold = { sessionId: 'cold', updatedAt: 999, partSessionIds: ['cold'], botClockKnown: true, botLastMessageAt: 0 }
-  assert.equal(s.botRowClock(cold), 0)
+  assert.equal(s.botRowClock(cold), null)
   assert.equal(s.lastMessageAtOf(cold), 0)
-  assert.equal(s.sortAtOf(cold), 0, '0 必须压过 updatedAt')
+  assert.equal(s.sortAtOf(cold), 999, '钟为 0 时 updatedAt 就是这一行的真值')
   // 格3：无 known ⇒ null，回退 legacy
   const legacy = { sessionId: 'leg', updatedAt: 999, partSessionIds: ['leg'], botClockKnown: false, botLastMessageAt: 0 }
   s.setMap({ leg: 700 })
@@ -131,6 +132,36 @@ test('botRowClock 四格：known 取 botLastMessageAt（0 抑制 updatedAt），
   assert.equal(s.sortAtOf(plain), 800)
   s.setMap({ plain: 900 })
   assert.equal(s.sortAtOf(plain), 900)
+})
+
+function clockSandbox() {
+  return new Function(`
+    let lastMessageAt={}
+    ${extractFunction(assets.zh.js, 'botRowClock')}
+    ${extractFunction(assets.zh.js, 'lastMessageAtOf')}
+    ${extractFunction(assets.zh.js, 'sortAtOf')}
+    return {botRowClock,lastMessageAtOf,sortAtOf,setMap(m){lastMessageAt=m}}
+  `)()
+}
+
+test('bot 钟 known 但为 0 ⇒ 回落 legacy 钟，行钟不再钉在 0', () => {
+  const s = clockSandbox()
+  const cold = { sessionId: 'cold', updatedAt: 600, partSessionIds: ['cold'], botClockKnown: true, botLastMessageAt: 0 }
+  s.setMap({ cold: 700 })
+  assert.equal(s.botRowClock(cold), null)
+  assert.equal(s.lastMessageAtOf(cold), 700, 'legacy 钟到手就该用它')
+  assert.equal(s.sortAtOf(cold), 700)
+})
+
+test('排序位：钟为 0 的 BOT 行按 updatedAt 落在真实位置', () => {
+  const s = clockSandbox()
+  const rows = [
+    { sessionId: 'a', updatedAt: 100, partSessionIds: ['a'], botClockKnown: true, botLastMessageAt: 500 },
+    { sessionId: 'b', updatedAt: 400, partSessionIds: ['b'], botClockKnown: true, botLastMessageAt: 0 },
+    { sessionId: 'c', updatedAt: 300, partSessionIds: ['c'], botClockKnown: true, botLastMessageAt: 200 },
+  ]
+  const order = rows.slice().sort((x, y) => s.sortAtOf(y) - s.sortAtOf(x)).map((row) => row.sessionId)
+  assert.deepEqual(order, ['a', 'b', 'c'], '0 钟行按 updatedAt=400 排，压过 300 与 200')
 })
 
 const LABELS = { bot: 'BOT', rooms: '房间', tagMain: '主', tagNoModel: '', mainTag: '主' }

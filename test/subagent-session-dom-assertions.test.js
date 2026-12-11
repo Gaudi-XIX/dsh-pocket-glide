@@ -118,7 +118,7 @@ function buildHistorySandbox({ rpcThrows = null, streamConnected = false } = {})
     'fail',
     'events',
     `
-    let activeSession='s1',historyBusy=false,historyBusySession=null,streamRevision=0,streamConnected=${streamConnected}
+    let activeSession='s1',historyBusy=false,hJob=null,hKey=null,streamRevision=0,streamConnected=${streamConnected}
     let agentRunning=false,pendingQuestion=null,idlePollMs=750
     let streamEvents=[],olderEvents=[],olderHasMore=false
     let importantErrorActive=false,openPrefetch=null,subagentView=null,lastTranscriptErr=null
@@ -136,6 +136,7 @@ function buildHistorySandbox({ rpcThrows = null, streamConnected = false } = {})
     function schedulePoll(){}
     function showSessionList(){events.push('showSessionList')}
     async function rpc(method){if(method==='session.history')throw fail;return null}
+    ${extractFunction(js, 'lhJob')}
     ${extractFunction(js, 'loadHistory')}
     return {
       loadHistory,

@@ -186,8 +186,9 @@ test('AC-4 one cold open pays for one payload: one boot build, one payload size'
     // 不变量是「除 BOT 位以外同一 fixture 同源同体」，加上文档侧 BOT 位必须空且 pending。
     const embeddedBoot = JSON.parse(embedded.replace(/\\u003c/g, '<'))
     const wireBoot = JSON.parse(bootBody)
-    assert.equal(embeddedBoot.team, null, 'the document first frame carries no BOT view')
-    assert.equal(embeddedBoot.botPending, true, 'the document first frame marks the BOT area pending')
+    assert.ok(embeddedBoot.team && typeof embeddedBoot.team === 'object', 'the document first frame carries its own roster (T1: the doc leg waits for it)')
+    assert.equal(embeddedBoot.botPending, false, 'so the BOT area is not pending on the first frame')
+    assert.deepEqual(embeddedBoot.team, wireBoot.team, 'both routes read the same roster')
     assert.equal(wireBoot.botPending, false, 'the /api/boot leg carries its own roster')
     for (const key of ['team', 'botPending']) {
       delete embeddedBoot[key]
