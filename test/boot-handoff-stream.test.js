@@ -108,7 +108,7 @@ function makeBridge(overrides = {}) {
   return bridge
 }
 
-/** One compacted-looking session record; fitTailToScreen only needs seq + type. */
+/** One compacted-looking session record; fillScreen only needs seq + type. */
 const rec = (seq, text = 'x') => ({
   seq,
   type: 'assistant/message',
