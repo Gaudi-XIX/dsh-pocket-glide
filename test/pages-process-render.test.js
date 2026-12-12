@@ -583,3 +583,40 @@ test('only the newest thinking block wears the sweep; the finished ones sit stil
   const states = [...html.matchAll(/class="thinking"[^>]*data-state="([a-z]+)"/g)].map((match) => match[1])
   assert.deepEqual(states, ['ok', 'running'], 'the older thought sits still, the newest one animates')
 })
+
+// ------------------------------------------------- 7. how many calls failed
+
+// 2026-12-11: a run where two reads failed and one worked said 「（失败 1 次）」 — the row
+// object never carried the count it counted, so processLineText fell back to its 「one
+// failed」 default. The count has to survive the row hand-off (processRows -> row.broken).
+test('a run of failures reports how many calls failed, not the bare fallback of one', () => {
+  const { renderMessage, processRows } = messageSandbox('zh')
+  const tools = [tool('read', 'error'), tool('read', 'error'), tool('read', 'done')]
+  const rows = processRows(tools)
+  assert.equal(rows.length, 1, 'one category still draws one row')
+  assert.equal(rows[0].count, 3, 'all three calls stay on the row')
+  const html = renderMessage({ turnProcess: true, turnKey: 't1', streaming: false, blocks: tools })
+  assert.ok(html.includes('已读取文件 3 次'), 'the finished count rides on the same line (got ' + html.replace(/<[^>]*>/g, '').slice(0, 80) + ')')
+  const mark = (html.match(/（失败[^）]*）/) || ['（无失败段）'])[0]
+  assert.equal(rows[0].broken, 2, 'the row hands the failure count on (broken=' + rows[0].broken + ', failed=' + rows[0].failed + ') and the same batch renders ' + mark)
+  assert.ok(mark === '（失败 2 次）', 'the line says two failed, saw ' + mark)
+  assert.ok(!html.includes('（失败 1 次）'), 'the count is never flattened to one')
+})
+
+test('a category that both failed and is still running keeps the count and the verb', () => {
+  const { renderMessage } = messageSandbox('zh')
+  const html = renderMessage({
+    turnProcess: true,
+    turnKey: 't1',
+    streaming: true,
+    blocks: [
+      tool('read', 'done', { file_path: '/w/a.ts' }),
+      tool('read', 'error', { file_path: '/w/b.ts' }),
+      tool('read', 'running', { file_path: '/w/c.ts' }),
+    ],
+  })
+  const line = (html.match(/class="process-line"[^>]*>(.*?)<\/div>/) || ['', ''])[1]
+  assert.ok(html.includes('已读取文件 2 次'), 'the finished calls fold into a count: ' + line)
+  assert.ok(html.includes('（失败 1 次）'), 'the failed one is counted: ' + line)
+  assert.ok(html.includes('正在读取文件'), 'the call in flight still writes its verb: ' + line)
+})
