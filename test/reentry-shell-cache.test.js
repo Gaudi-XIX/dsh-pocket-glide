@@ -222,19 +222,21 @@ const nav = () => ({ method: 'GET', mode: 'navigate', url: 'https://pocket.test/
 const rowShell = (id = 's1') =>
   `<html><script>window.__POCKET_BOOT__={"ws":{"items":[]},"sess":{"items":[{"sessionId":"${id}"}]}}</script></html>`
 
-test('K1 a stored row shell answers the re-entry without waiting on the network', async () => {
+test('K1 a stored row shell answers the re-entry without waiting on the network', { timeout: 5000 }, async () => {
   const html = rowShell()
-  const sw = swHarness({ respond: () => new Promise(() => {}) })
+  // 网络这一侧永不给答案：导航要是真去等它，这条会挂住——故本 test 自带 5000 ms 上限，
+  // 回归时由它判成一条明确的超时红，而不是挂死整套 npm test；仍不用 500 ms 墙钟伪装「等到网络」。
+  const network = { settled: false }
+  const neverAnswers = new Promise(() => {}).catch(() => {}).finally(() => { network.settled = true })
+  const sw = swHarness({ respond: () => neverAnswers })
   sw.store.set('pocket-v3', new Map([
-    ['/__shell__', new Response(html, { status: 200, headers: { 'content-type': 'text/html' } })],
+    ['/__shell__', new Response(html, { status: 200, headers: { 'content-type': 'text/html', 'x-pocket-shell-at': String(Date.now()) } })],
   ]))
   await sw.install()
   // `wait: false` 是这一条的全部：waitUntil 里那次复验永远不会回来，而导航已经拿到答案。
-  const answer = await Promise.race([
-    sw.dispatch(nav(), { wait: false }),
-    new Promise((_, rej) => setTimeout(() => rej(new Error('the navigation waited on the network')), 500)),
-  ])
+  const answer = await sw.dispatch(nav(), { wait: false })
   assert.equal(await answer.text(), html, '缓存里的行集就是答案，不等这一次网络')
+  assert.equal(network.settled, false, '判据是「respond 从未 settle」，不是「500 ms 内返回」')
 })
 
 test('K3 an answer that arrives after the navigation gave up still lands in the cache', async () => {
@@ -253,8 +255,14 @@ test('K3 an answer that arrives after the navigation gave up still lands in the 
   assert.equal(sw.store.get('pocket-v3').has('/__shell__'), false, '闸落下时缓存里还没有壳')
 
   release()
-  await new Promise((resolve) => setTimeout(resolve, 50))
-  const stored = sw.store.get('pocket-v3').get('/__shell__')
+  // 落盘与导航解耦 ⇒ 不睡固定墙钟。按轮次让出事件循环直到壳落盘，上限 50 轮，
+  // 超限就是「落盘没有发生」，断言会直接指出真因。SW 内部定时器由 harness 的
+  // setTimeout 桩（fireTimers: true）在注册时自己推进，这里没有待推的定时器。
+  let stored
+  for (let round = 0; round < 50 && !stored; round += 1) {
+    stored = sw.store.get('pocket-v3').get('/__shell__')
+    if (!stored) await new Promise((resolve) => setImmediate(resolve))
+  }
   assert.ok(stored, '晚到的答案照样写盘：写缓存与导航等不等解耦（三连重进靠它收敛）')
   assert.match(await stored.text(), /s-late/)
 })
@@ -264,12 +272,49 @@ test('K4 an empty shell already in the cache is not a document: refetch, then th
   const empty = '<html><script>window.__POCKET_BOOT__={"stageSummary":{"ready":true,"sessions":20}}</script></html>'
   const sw = swHarness({ respond: () => { throw new TypeError('network down') } })
   sw.store.set('pocket-v3', new Map([
-    ['/__shell__', new Response(empty, { status: 200, headers: { 'content-type': 'text/html' } })],
+    ['/__shell__', new Response(empty, { status: 200, headers: { 'content-type': 'text/html', 'x-pocket-shell-at': String(Date.now()) } })],
   ]))
   await sw.install()
   const body = await (await sw.dispatch(nav())).text()
   assert.match(body, /网络不可用/, '空壳不算壳：现取失败就退离线页，不拿空壳顶替')
   assert.doesNotMatch(body, /"stageSummary"/, '画不出列表的空壳不会被当成答案交出去')
+})
+
+// --- M2 壳龄契约：壳自证写入时刻，消费方读证据不读时间 ------------------------
+const shellAt = (html, at) => new Response(html, {
+  status: 200,
+  headers: { 'content-type': 'text/html', 'x-pocket-shell-at': String(at) },
+})
+
+test('M2 a shell written inside the age window still answers the re-entry', async () => {
+  const html = rowShell('s-fresh')
+  const sw = swHarness({ respond: () => { throw new TypeError('network down') } })
+  sw.store.set('pocket-v3', new Map([['/__shell__', shellAt(html, Date.now() - 1000)]]))
+  await sw.install()
+  const body = await (await sw.dispatch(nav())).text()
+  assert.equal(body, html, '窗内的壳照常命中，不因为加了龄期判据就退回网络')
+})
+
+test('M2 a shell older than the window is a miss: network first, offline page when it fails', async () => {
+  const html = rowShell('s-ancient')
+  const sw = swHarness({ respond: () => { throw new TypeError('network down') } })
+  sw.store.set('pocket-v3', new Map([['/__shell__', shellAt(html, Date.now() - 61000)]]))
+  await sw.install()
+  const body = await (await sw.dispatch(nav())).text()
+  assert.match(body, /网络不可用/, '超窗壳不得顶替：现取失败就退离线页')
+  assert.doesNotMatch(body, /s-ancient/, '上一份快照的行集不许当首帧交出去')
+})
+
+test('M2 a shell with no readable age header is a miss (old worker wrote it)', async () => {
+  const html = rowShell('s-nohead')
+  const sw = swHarness({ respond: () => { throw new TypeError('network down') } })
+  sw.store.set('pocket-v3', new Map([['/__shell__', new Response(html, {
+    status: 200, headers: { 'content-type': 'text/html' },
+  })]]))
+  await sw.install()
+  const body = await (await sw.dispatch(nav())).text()
+  assert.match(body, /网络不可用/, '旧 worker 写的无头壳无法自证龄期 ⇒ 按 miss 处理')
+  assert.doesNotMatch(body, /s-nohead/, '不能把无头壳当答案')
 })
 
 test('K2 a heavy row set stays under the document cap and the three numbers still agree', async () => {
