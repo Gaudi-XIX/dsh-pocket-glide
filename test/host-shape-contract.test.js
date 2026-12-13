@@ -194,22 +194,30 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   assert.equal(answered.count, 1, 'the bridge counts the questions the Host actually produces')
   assert.equal(answered.items[0].sessionId, 's1', 'the card is keyed by botId and opens that bot chat')
 
-  // D2：doingOf 必带 tool（手机画的就是它），空白折叠与 basename 抽取不退化。
+  // D2：doingOf 必带 tool（手机画的就是它），空白折叠与 basename 抽取不退化。只断值，不 pin 键集。
   const doingOf = bind(turns, 'doingOf', { rt: {}, VAULT_SHELL_TOOL: 'vault_shell' })
   const calls = new Map([[0, { name: 'bash', args: JSON.stringify({ file_path: 'lib/bridge.js', description: 'read the bridge' }) }]])
-  assert.deepEqual(plain(doingOf({ calls, step: 'reading  bridge.js  now' })),
-    { tool: 'bash', said: 'reading bridge.js now', note: 'read the bridge', target: 'bridge.js' },
-    'doingOf carries tool + said + note + target, collapsing whitespace and taking the basename')
-  assert.deepEqual(plain(doingOf({ calls: new Map(), localDoing: { tool: 'thinking' } })), { tool: 'thinking' },
+  const doing = plain(doingOf({ calls, step: 'reading  bridge.js  now' }))
+  assert.equal(doing.tool, 'bash', 'doingOf carries the tool the phone draws')
+  assert.equal(doing.said, 'reading bridge.js now', 'said collapses whitespace')
+  assert.equal(doing.note, 'read the bridge', 'note carries the call description')
+  assert.equal(doing.target, 'bridge.js', 'target takes the basename')
+  assert.equal(plain(doingOf({ calls: new Map(), localDoing: { tool: 'thinking' } })).tool, 'thinking',
     'a Bot with no call falls back to localDoing')
 
-  // D3：view() 返回 ...entry（id/sessionId/botId/... 全在），answerable 由 answer 决定。
+  // D3：view() 返回 ...entry（fixture 里那 8 个键全在），detail 只比桥读的 text/code 两个叶子，answerable 由 answer 决定；不 pin 键集。
   const approvalView = bind(approvals, 'view', { rt: {} })
   const approval = { id: 'a1', sessionId: 's1', botId: 'b1', roomId: 'r1', tool: 'bash', reason: 'needs to write', detail: { text: 'rm -rf build', code: 'x' }, at: 5 }
-  assert.deepEqual(plain(approvalView({ ...approval, answer: () => {} })), { ...approval, answerable: true },
-    'view keeps every entry field the phone reads and marks an answered card answerable')
-  assert.deepEqual(plain(approvalView(approval)), { ...approval, answerable: false },
-    'an approval without an answer is not answerable')
+  const answeredView = plain(approvalView({ ...approval, answer: () => {} }))
+  for (const [key, value] of Object.entries(approval)) if (key !== 'detail') assert.deepEqual(answeredView[key], value, 'view keeps ' + key)
+  assert.equal(answeredView.detail.text, approval.detail.text, 'view keeps detail.text')
+  assert.equal(answeredView.detail.code, approval.detail.code, 'view keeps detail.code')
+  assert.equal(answeredView.answerable, true, 'an approval with an answer is answerable')
+  const unanswered = plain(approvalView(approval))
+  for (const [key, value] of Object.entries(approval)) if (key !== 'detail') assert.deepEqual(unanswered[key], value, 'view keeps ' + key)
+  assert.equal(unanswered.detail.text, approval.detail.text, 'view keeps detail.text')
+  assert.equal(unanswered.detail.code, approval.detail.code, 'view keeps detail.code')
+  assert.equal(unanswered.answerable, false, 'an approval without an answer is not answerable')
 
   // D4：没有自己 chat part 的 Bot 回退 botId，否则它会从列表里消失。
   const botChats = { b1: { sessionId: 's1' }, b2: { sessionId: '' }, b3: {} }
