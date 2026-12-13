@@ -316,6 +316,47 @@ test('M2 a shell with no readable age header is a miss (old worker wrote it)', a
   assert.match(body, /网络不可用/, '旧 worker 写的无头壳无法自证龄期 ⇒ 按 miss 处理')
   assert.doesNotMatch(body, /s-nohead/, '不能把无头壳当答案')
 })
+// --- M2 壳龄覆盖旁路：节流分支与 navigate 旁路不许裸 match -------------------
+
+test('M2 the throttle branch does not hand back an over-age shell on a cold open', async () => {
+  // 可达路径：一次 revalidate 拿到不带 x-pocket-cache: app 的文档 ⇒ storeShell 空转，
+  // 但 lastRevalidateAt 照设（写盘成败不参与）；紧接着 60 s 内冷开。
+  let phase = 'doc'
+  const sw = swHarness({
+    respond: () => { if (phase === 'doc') return new Response('<html><body>NET-A</body></html>', { status: 200, headers: { 'content-type': 'text/html' } }); throw new TypeError('network down') },
+  })
+  sw.store.set('pocket-v3', new Map([['/__shell__', shellAt(rowShell('s-ancient'), Date.now() - 61000)]]))
+  await sw.install()
+  await sw.dispatch({ method: 'GET', mode: 'navigate', url: 'https://pocket.test/?revalidate=1' })
+  phase = 'down'
+  const body = await (await sw.dispatch(nav())).text()
+  assert.match(body, /网络不可用/, '节流分支超窗即 miss：现取失败就退离线页')
+  assert.doesNotMatch(body, /s-ancient/, '节流窗内也不许把上一份快照当首帧交出去')
+})
+
+test('M2 the throttle branch still answers with a shell inside the age window', async () => {
+  let phase = 'app'
+  const sw = swHarness({
+    respond: () => {
+      if (phase === 'app') return new Response(rowShell('s-fresh'), { status: 200, headers: { 'x-pocket-cache': 'app', 'content-type': 'text/html' } })
+      throw new TypeError('network down')
+    },
+  })
+  await sw.install()
+  await sw.dispatch({ method: 'GET', mode: 'navigate', url: 'https://pocket.test/?revalidate=1' })
+  phase = 'down'
+  const body = await (await sw.dispatch({ method: 'GET', mode: 'navigate', url: 'https://pocket.test/?revalidate=1' })).text()
+  assert.match(body, /s-fresh/, '窗内的壳照旧直接交回：加龄期判据不许退化成恒 miss')
+})
+
+test('M2 the navigate bypass does not hand back an over-age shell', async () => {
+  const sw = swHarness({ respond: () => { throw new TypeError('network down') } })
+  sw.store.set('pocket-v3', new Map([['/__shell__', shellAt(rowShell('s-ancient'), Date.now() - 61000)]]))
+  await sw.install()
+  const body = await (await sw.dispatch({ method: 'GET', mode: 'navigate', url: 'https://pocket.test/sessions' })).text()
+  assert.match(body, /网络不可用/, 'navigate 旁路超窗即 miss：现取失败就退离线页')
+  assert.doesNotMatch(body, /s-ancient/, '旁路不许把上一份快照当首帧交出去')
+})
 
 test('K2 a heavy row set stays under the document cap and the three numbers still agree', async () => {
   const bigRows = []

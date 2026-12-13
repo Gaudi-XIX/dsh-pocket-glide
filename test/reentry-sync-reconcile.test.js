@@ -130,16 +130,16 @@ test('R1 AC4 the landing beat is 5s and the document does not wait for it', () =
 // --- R1 AC5 / the service worker (assert.rejects, never assert.throws) ---
 
 function swFns(log) {
-  const parts = [extractFunction(sw, 'storeShell'), extractFunction(sw, 'revalidateShell')]
+  const parts = [extractFunction(sw, 'storeShell'), extractFunction(sw, 'readShell'), extractFunction(sw, 'revalidateShell')]
   for (const p of parts) assert.ok(p.length > 100, 'SW function extracted in full')
   const body = parts.join(NL) + NL + 'return { storeShell: storeShell, revalidateShell: revalidateShell }'
-  const make = new Function('Response','caches','fetch','URL','setTimeout','hasRows','SHELL_MAX_CHARS','SHELL_WAIT_MS','REVALIDATE_MIN_MS','lastRevalidateAt','V','SHELL', body)
+  const make = new Function('Response','caches','fetch','URL','setTimeout','hasRows','SHELL_MAX_CHARS','SHELL_WAIT_MS','REVALIDATE_MIN_MS','lastRevalidateAt','V','SHELL','SHELL_MAX_AGE_MS', body)
   return (fetchImpl) => make(
     Response,
     { open: async () => ({ put: async (k) => { log.puts.push(String(k)) }, match: async () => undefined }) },
     fetchImpl, URL, () => 0,
     (t) => typeof t === 'string' && t.includes('"ws":') && t.includes('"sess":{"items":[{"'),
-    400000, 10000, 60000, 0, 'pocket-v3', '/__shell__',
+    400000, 10000, 60000, 0, 'pocket-v3', '/__shell__', 60000,
   )
 }
 const hasRowsDoc = (marker) => new Response(rowHtml, { status: 200, headers: marker ? { 'content-type': 'text/html', 'x-pocket-cache': 'app' } : { 'content-type': 'text/html' } })
