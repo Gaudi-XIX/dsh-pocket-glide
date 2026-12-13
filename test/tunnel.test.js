@@ -42,7 +42,7 @@ function tarEntry({ name, body = Buffer.alloc(0), mode = 0o644, type = '0' }) {
 function tarGz(entries) {
   return gzipSync(Buffer.concat([...entries.map(tarEntry), Buffer.alloc(1024)]))
 }
-import { startCloudflareNamedTunnel, startCloudflareQuickTunnel, isFatalCloudflaredError, resolveCloudflared, ensureCloudflared, extractTryCloudflareUrl, buildCloudflaredEnv } from '../lib/tunnel.js'
+import { startCloudflareNamedTunnel, startCloudflareQuickTunnel, isFatalCloudflaredError, isRetryableQuickTunnelStartError, resolveCloudflared, ensureCloudflared, extractTryCloudflareUrl, buildCloudflaredEnv } from '../lib/tunnel.js'
 import { createSettingsStore, SETTINGS_FILE_NAME } from '../lib/settings-store.js'
 import { LanMobileBridge, tunnelAutoReviveEnabled } from '../lib/bridge.js'
 import { cfVisitorScheme, isLoopbackHop } from '../lib/hop-tls.js'
@@ -1760,6 +1760,19 @@ test('B4: only a refused credential is fatal — a transient exit is worth anoth
     'a refused dial is what the next attempt is for')
   assert.equal(isFatalCloudflaredError(''), false)
   assert.equal(isFatalCloudflaredError(undefined), false)
+  // 用户现场原句（2026-12-14 重启桌面端后）：铸隧道的响应体不是 JSON，凭据没有参与判定。
+  assert.equal(isFatalCloudflaredError("failed to unmarshal quick Tunnel: invalid character 'e' looking for beginning of value"), false,
+    'Go json failing on a non-JSON mint body is a remote condition, not a refused credential')
+
+  // 同一个尾巴现在归可重试谓词管；谓词是正向的，别类失败一律不进重试。
+  assert.equal(isRetryableQuickTunnelStartError('failed to request quick Tunnel: dial tcp: lookup api.trycloudflare.com: no such host'), true)
+  assert.equal(isRetryableQuickTunnelStartError('Create Tunnel API call failed: 502'), true)
+  assert.equal(isRetryableQuickTunnelStartError('failed to unmarshal quick Tunnel: unexpected end of JSON input'), true)
+  assert.equal(isRetryableQuickTunnelStartError('failed to dial edge: connect: connection refused'), false,
+    'the predicate is narrow: an edge dial failure is not a mint-leg failure')
+  assert.equal(isRetryableQuickTunnelStartError('invalid tunnel secret'), false,
+    'a refused credential stays off the retry ladder')
+  assert.equal(isRetryableQuickTunnelStartError(''), false)
 })
 
 test('B4: an early exit caused by a refused credential is tagged so the caller stops re-dialling', async () => {
@@ -1867,6 +1880,114 @@ test('B4: a second quick start terminates the carrier that still holds the old U
   assert.deepEqual(second.killed, [], 'and only the new one is live')
   assert.notEqual(first.exitCode, null, 'the old handle is gone, not merely forgotten')
   await secondInstance.stop()
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-14 — change 2026-12-14-fix-pocket-tunnel-fatal-misclass, Task 2.
+//
+// The mint leg now gets a bounded redial. Every case injects
+// `startRetryDelays: [0, 0]`, so nothing waits; the assertions are about who
+// was dialled, how many times, and what the caller is handed at the end.
+// ---------------------------------------------------------------------------
+
+/** Poll on macrotasks until `predicate()` holds; fail the test after ~200 ticks. */
+async function waitForDial(predicate, label) {
+  for (let tick = 0; tick < 200; tick += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  assert.fail(`timed out waiting for ${label}`)
+}
+
+/** A spawn stub that records each child it hands out. */
+function recordingSpawn(made) {
+  return () => {
+    const child = fakeNamedChild()
+    made.push(child)
+    return child
+  }
+}
+
+test('start retry: a mint-body decode failure is re-dialled and the second attempt wins', async () => {
+  const made = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    startRetryDelays: [0, 0],
+  })
+  await waitForDial(() => made.length === 1, 'the first dial')
+  made[0].stderr.push(Buffer.from('failed to unmarshal quick Tunnel: unexpected end of JSON input\n', 'utf8'))
+  made[0].exitCode = 1
+  made[0].emit('close', 1, null)
+  await waitForDial(() => made.length === 2, 'the second dial')
+  made[1].stderr.push(Buffer.from('compiling https://ccc-33.trycloudflare.com for 127.0.0.1:43127\n', 'utf8'))
+  const instance = await pending
+  assert.equal(instance.url, 'https://ccc-33.trycloudflare.com')
+  assert.equal(made.length, 2, 'one decode failure buys exactly one more dial, and the second one wins')
+})
+
+test('start retry: a credential refusal is never re-dialled', async () => {
+  const made = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    startRetryDelays: [0, 0],
+  })
+  await waitForDial(() => made.length === 1, 'the first dial')
+  // 这条尾巴同时命中可重试模式，所以它守的是 fatal 短路本身。
+  made[0].stderr.push(Buffer.from('failed to unmarshal quick Tunnel: invalid tunnel secret\n', 'utf8'))
+  made[0].exitCode = 1
+  made[0].emit('close', 1, null)
+  await assert.rejects(pending, (error) => {
+    assert.equal(made.length, 1, 'the ladder must not redial a token this leg does not have to give')
+    assert.equal(error.fatal, true)
+    assert.equal(error.code, 'tunnel/fatal')
+    assert.equal(error.startAttempts, undefined, 'no ladder was spent, so there is no count to report')
+    return true
+  })
+})
+
+test('start retry: the ladder is bounded and reports how many attempts were spent', async () => {
+  const made = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    startRetryDelays: [0, 0],
+  })
+  for (let dial = 1; dial <= 3; dial += 1) {
+    await waitForDial(() => made.length === dial, `dial ${dial}`)
+    made[dial - 1].stderr.push(Buffer.from('failed to request quick Tunnel: lookup api.trycloudflare.com: no such host\n', 'utf8'))
+    made[dial - 1].exitCode = 1
+    made[dial - 1].emit('close', 1, null)
+  }
+  await assert.rejects(pending, (error) => {
+    assert.equal(made.length, 3, 'two delays mean three dials and then no more')
+    assert.equal(error.startAttempts, 3, 'the caller can see what the ladder cost')
+    assert.equal(error.fatal, undefined, 'a spent ladder is a transient failure, not a credential verdict')
+    assert.match(error.message, /exited unexpectedly with code 1/, 'the message keeps the last attempt own wording')
+    assert.match(error.message, /failed to request quick Tunnel/, 'and its tail, not a retry preface')
+    return true
+  })
+})
+
+test('start retry: a spawn error is not re-dialled', async () => {
+  const made = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    startRetryDelays: [0, 0],
+  })
+  await waitForDial(() => made.length === 1, 'the first dial')
+  made[0].emit('error', Object.assign(new Error('spawn stubbed-cloudflared ENOENT'), { code: 'ENOENT' }))
+  await assert.rejects(pending, (error) => {
+    assert.equal(made.length, 1, 'a child that never started has no tail and no redial')
+    assert.match(error.message, /ENOENT/)
+    return true
+  })
 })
 
 test('P0-2: the idle window is raised to 20 s; the probe never lands after the timeout it shares (AC3.5)', () => {
