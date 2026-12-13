@@ -1,0 +1,51 @@
+{
+  "package": "ds-bot",
+  "pinnedAt": "2026-12-13",
+  "version": "0.4.9",
+  "measuredFrom": "F:/AgentData/dsh/data/profiles/desktop/node_modules/ds-bot",
+  "sources": {
+    "src/host/channel.js": "5ac63b297aebe1db1091f4961ad0b8523fe1dbd788e7ec09494c3bba53053345",
+    "src/host/turns.js": "7a77f8e0db71f6b539fd43256577c80f3591b3ab1661ffbb178efc3345699908",
+    "src/host/approvals.js": "1bad2e3d3fe10034a9555060852bc9a561894b4b1a8093f080fd8b39638006ac",
+    "src/host/parts.js": "9567f825f487b978a6a25569352ffb399fafd78f53d1cf6387a870aa9c84c77c",
+    "src/host/store.js": "05dffa6312fde321ca6876e0460fec265e0cb2d9e009c69018c4edd09e2fea66"
+  },
+  "contracts": [
+    {
+      "id": "view().bots is an Array",
+      "host": "src/host/channel.js",
+      "bridge": "lib/bridge.js botTeamView().bots[]",
+      "semantics": "rows() maps arrays only; every row carries sessionId = chatOf(bot.id) via partId"
+    },
+    {
+      "id": "questions is a Record keyed by botId",
+      "host": "src/host/channel.js",
+      "bridge": "lib/bridge.js botQuestions()",
+      "semantics": "publicCards maps Record to Record, keeps every key, strips imOrigin; an optional decorator merges or leaves the card alone"
+    },
+    {
+      "id": "work.bots keyed by botId",
+      "host": "src/host/turns.js",
+      "bridge": "lib/bridge.js botTeamView().bots[].working",
+      "semantics": "Record keyed by botId; each value carries since + doingOf output, and doingOf always emits tool"
+    },
+    {
+      "id": "work.rooms[roomId] is an Array",
+      "host": "src/host/turns.js",
+      "bridge": "lib/bridge.js room running flag",
+      "semantics": "array of { botId, ...work }; a non-empty array marks the room as running"
+    },
+    {
+      "id": "work.approvals[] rows",
+      "host": "src/host/approvals.js",
+      "bridge": "lib/bridge.js approvals passthrough",
+      "semantics": "view() returns ...entry (id/sessionId/botId/roomId/tool/reason/detail/at) and answerable = answer !== undefined"
+    },
+    {
+      "id": "bot chat id resolves with a fallback",
+      "host": "src/host/store.js",
+      "bridge": "lib/bridge.js bot team sessionId",
+      "semantics": "chatOf = sessionIdOf(botOf(botId)?.sessionId) ?? botId; a Bot without its own chat part keeps its id"
+    }
+  ]
+}

@@ -6,11 +6,21 @@
 //   ① 「桥消费的每个键」↔「ds-bot 真源里的字面量」（读真源，不读替身）；
 //   ② 一份按真源形状构造的 state 应答喂给真的 botTeamView，断言手机视图取到了活态。
 // ds-bot 是第三方装载包，位置随机器变：探不到源码就 skip（本机契约只能在本机校验）。
+//
+// 钉语义，不钉字面串（2026-12-13 改造的唯一判据）：ds-bot 0.4.9 把三处语义等价的地方改了形状
+// （publicCards 加装饰器尾参 channel.js:288、doingOf 加 redact 第二参 turns.js:1318、rt.callDetail
+// 加第三参并裹 sanitize approvals.js:395），19 条 assert.match 里 4 条因此假红：publicCards 的单参
+// 调用、publicCards 的定义签名、doingOf 的调用与展开点、callDetail 的尾参形态 —— 桥依赖的字段一个都没变。
+// 所以能与容器/键语义一一对应的断言，改成「从真源抽出函数、在 vm 里执行」的探针（D1–D4）；
+// 只有调用点留在有界模式（函数名 + 首参精确、尾参可增）。升级不再以四条看不懂的字面串红开场，
+// 而是由第四段漂移门一条消息点名 pinned vs installed，并附 re-pin 的恢复动作。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { isRecord } from '../lib/projections.js'
 
 const BRIDGE_SOURCE = readFileSync(new URL('../lib/bridge.js', import.meta.url), 'utf8')
@@ -26,6 +36,32 @@ function dsBotRoot() {
 
 const DS_BOT = dsBotRoot()
 const hostSource = (rel) => readFileSync(join(DS_BOT, 'src', 'host', rel), 'utf8')
+
+// The snapshot and the probes must agree on the same five sources; a key forgotten at re-pin
+// would leave the drift gate looping over nothing and stay green.
+const HOST_FILES = ['src/host/channel.js', 'src/host/turns.js', 'src/host/approvals.js', 'src/host/parts.js', 'src/host/store.js']
+
+// The host side of the same discipline: "const name = <expr>" is pulled out of the installed
+// source by bracket balance and executed in a fresh context. Only the functions the probes
+// below need are read this way; a missing name or a missing sandbox binding throws (fast,
+// never a silent skip).
+function extractBinding(source, name) {
+  const head = 'const ' + name + ' = '
+  const at = source.indexOf(head)
+  assert.notEqual(at, -1, 'const ' + name + ' must exist in the ds-bot source')
+  const start = at + head.length
+  let depth = 0
+  let end = -1
+  for (let i = start; i < source.length; i++) {
+    const ch = source[i]
+    if (ch === '(' || ch === '[' || ch === '{') depth++
+    else if (ch === ')' || ch === ']' || ch === '}') depth--
+    else if (ch === '\n' && depth === 0) return source.slice(start, end + 1)
+    if (depth === 0) end = i
+  }
+  assert.fail('unbalanced brackets after ' + name)
+}
+const bind = (source, name, sandbox = {}) => vm.runInNewContext('(' + extractBinding(source, name) + ')', sandbox)
 
 // The real function out of lib/bridge.js — a renamed key or a dropped branch can never
 // leave these assertions green by accident (same splice discipline as
@@ -109,43 +145,82 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
     'bots rows must derive partId from chatOf(bot.id)')
   assert.match(channel, /sessionId: partId/,
     'bots[].sessionId is the key the phone opens the chat by')
-  assert.match(store, /const chatOf = botId => sessionIdOf\(botOf\(botId\)\?\.sessionId\) \?\? botId/,
-    'chatOf must keep its string fallback — a Bot without its own chat part would vanish from the list; ' +
-    'sessionIdOf only passes a non-empty string (ds-bot store.js:28), so missing/non-string still falls back to botId — semantics unchanged')
   assert.match(channel, /mainBotIds: state\.mainBotIds/, 'mainBotIds is what marks a Bot as Main')
 
-  // questions is a Record keyed by session id; only its count crosses the tunnel.
-  assert.match(channel, /questions: publicCards\(state\.questions\)/, 'questions must stay the Record the bridge counts')
+  // questions is a Record keyed by bot id; only its count crosses the tunnel. Bounded on
+  // purpose: the function and its first argument must stay, a trailing decorator may be added.
+  assert.match(channel, /questions:\s*publicCards\(\s*state\.questions\s*[,)]/, 'questions is built by publicCards from state.questions')
   assert.match(store, /questions: \{\}/, 'the store must still initialise questions as a Record')
-  assert.match(channel, /const publicCards = cards => Object\.fromEntries\(/,
-    'publicCards must map a Record to a Record — a container change would zero the count the bridge reads')
 
   // The live half: work.bots[botId] / work.rooms[roomId] / work.approvals.
   assert.match(channel, /work: \{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals: rt\.approvalsView\(\))/,
     'live().work must keep the three keys the bridge trims')
-  // working comes from work.bots[botId].tool — doingOf must still put `tool` there.
-  assert.match(turns, /return \{ tool: call\.name,/, 'doingOf must keep emitting tool: the phone draws the tool name')
-  assert.match(turns, /bots\[botId\] = \{ since: entry\.since, \.\.\.doingOf\(entry\)/,
-    'workView must stay keyed by botId')
+  // working comes from work.bots[botId].tool — the D2 probe below pins that doingOf still emits
+  // tool, so only the call site is kept here.
+  assert.match(turns, /bots\[botId\] = \{ since: entry\.since, \.\.\.doingOf\(entry\b/,
+    'work.bots is keyed by botId and carries doingOf output')
   // work.rooms[roomId] must stay an ARRAY of members: the bridge tests it with Array.isArray
   // and marks the group as running when it is non-empty.
   assert.match(turns, /rooms\[roomId\] = \[\.\.\.\(rooms\[roomId\] \?\? \[\]\), \{ botId, \.\.\.work/,
     'roomWorkView must stay an array per room')
 
   // approvals: the bridge reads exactly id/sessionId/botId/roomId/tool/reason/detail/at/answerable.
-  // view() returns ...entry, so the id/sessionId/botId the phone reads arrive via the spread —
-  // dropping it would silently drop those keys from every approval row.
-  assert.match(approvals, /\.\.\.entry \}\) =>/,
-    'view must destructure the full approval entry, keeping id/sessionId/botId')
-  assert.match(approvals, /return \{\s*\.\.\.entry,/,
-    'view must return the entry fields the phone reads')
-  assert.match(approvals, /detail: rt\.callDetail\?\.\(owner\.sessionId, request\.callId\)/, 'approval detail is the text the phone shows')
+  // The "...entry" spread and answerable are pinned by the D3 probe; the call site stays bounded so an
+  // extra trailing argument (ownerSessionId, wrapped in sanitize) does not read as a broken contract.
+  assert.match(approvals, /detail:[\s\S]{0,120}?rt\.callDetail\?\.\(\s*owner\.sessionId,\s*request\.callId\b/, 'approval detail is the callDetail text the phone shows')
   assert.match(approvals, /at: Date\.now\(\)/, 'approval at is the age the phone prints')
-  assert.match(approvals, /answerable: answer !== undefined/, 'answerable decides whether the phone may answer at all')
 
   // bot.earlier cursor: {part, beforeSeq} — a malformed cursor silently restarts the feed.
   assert.match(parts, /Number\.isInteger\(cursor\?\.part\)/, 'earlierPage reads cursor.part')
   assert.match(parts, /Number\.isInteger\(cursor\?\.beforeSeq\)/, 'earlierPage reads cursor.beforeSeq')
+
+  // —— 执行态探针（D1–D4）：上面删掉的字面串断言由这里接手。每条断言的是值与容器，
+  // 不用「函数存在」充数；抽出或执行失败会抛，不会静默变绿。——
+  const publicCards = bind(channel, 'publicCards')
+  // D1：容器是 Record、键不丢、imOrigin 剥离、装饰器合并且可缺省。
+  assert.deepEqual(plain(publicCards()), {}, 'publicCards of a missing Record is still a Record')
+  assert.deepEqual(plain(publicCards({})), {}, 'publicCards of an empty Record is an empty Record')
+  const cards = { b1: { id: 'q1', question: '哪条路？', options: [{ label: '甲' }], imOrigin: 'im' } }
+  assert.deepEqual(plain(publicCards(cards)),
+    { b1: { id: 'q1', question: '哪条路？', options: [{ label: '甲' }] } },
+    'publicCards keeps every key and strips imOrigin — a container change would zero the count the bridge reads')
+  assert.deepEqual(plain(publicCards(cards, (sessionId, raw) => (sessionId === 'b1' && raw.imOrigin === 'im' ? { imWithheld: true } : undefined))),
+    { b1: { id: 'q1', question: '哪条路？', options: [{ label: '甲' }], imWithheld: true } },
+    'publicCards merges a decorator result onto the card')
+  assert.deepEqual(plain(publicCards(cards, () => undefined)), plain(publicCards(cards)),
+    'a decorator that returns undefined leaves the card untouched')
+  // 串联：宿主真产出的 questions Record 直接喂桥的 botQuestions —— 键、id、question 都得数得出来。
+  const answered = botQuestions(publicCards(stateAnswer().questions), stateAnswer().bots)
+  assert.equal(answered.count, 1, 'the bridge counts the questions the Host actually produces')
+  assert.equal(answered.items[0].sessionId, 's1', 'the card is keyed by botId and opens that bot chat')
+
+  // D2：doingOf 必带 tool（手机画的就是它），空白折叠与 basename 抽取不退化。
+  const doingOf = bind(turns, 'doingOf', { rt: {}, VAULT_SHELL_TOOL: 'vault_shell' })
+  const calls = new Map([[0, { name: 'bash', args: JSON.stringify({ file_path: 'lib/bridge.js', description: 'read the bridge' }) }]])
+  assert.deepEqual(plain(doingOf({ calls, step: 'reading  bridge.js  now' })),
+    { tool: 'bash', said: 'reading bridge.js now', note: 'read the bridge', target: 'bridge.js' },
+    'doingOf carries tool + said + note + target, collapsing whitespace and taking the basename')
+  assert.deepEqual(plain(doingOf({ calls: new Map(), localDoing: { tool: 'thinking' } })), { tool: 'thinking' },
+    'a Bot with no call falls back to localDoing')
+
+  // D3：view() 返回 ...entry（id/sessionId/botId/... 全在），answerable 由 answer 决定。
+  const approvalView = bind(approvals, 'view', { rt: {} })
+  const approval = { id: 'a1', sessionId: 's1', botId: 'b1', roomId: 'r1', tool: 'bash', reason: 'needs to write', detail: { text: 'rm -rf build', code: 'x' }, at: 5 }
+  assert.deepEqual(plain(approvalView({ ...approval, answer: () => {} })), { ...approval, answerable: true },
+    'view keeps every entry field the phone reads and marks an answered card answerable')
+  assert.deepEqual(plain(approvalView(approval)), { ...approval, answerable: false },
+    'an approval without an answer is not answerable')
+
+  // D4：没有自己 chat part 的 Bot 回退 botId，否则它会从列表里消失。
+  const botChats = { b1: { sessionId: 's1' }, b2: { sessionId: '' }, b3: {} }
+  const chatOf = bind(store, 'chatOf', {
+    botOf: (id) => botChats[id],
+    sessionIdOf: (id) => (typeof id === 'string' && id !== '' ? id : undefined),
+  })
+  assert.equal(chatOf('b1'), 's1', 'a Bot with its own chat part opens that chat')
+  assert.equal(chatOf('b2'), 'b2', 'an empty sessionId falls back to the bot id')
+  assert.equal(chatOf('b3'), 'b3', 'a Bot without sessionId falls back to the bot id')
+  assert.equal(chatOf('unknown'), 'unknown', 'an unknown bot id falls back to itself')
 })
 
 test('botTeamView turns a ds-bot shaped state answer into the phone view', () => {
@@ -241,4 +316,26 @@ test('a working flag on the Bot record itself is not what the phone reads', () =
     work: { bots: {}, rooms: {}, approvals: [] },
   })
   assert.equal(view.bots[0].working, false, 'work.bots is the only live source of working')
+})
+
+// 漂移归因门（第四段）：快照与安装态不一致时失败并点名 pinned vs installed，而不是让上面的探针
+// 用一串看不懂的差集失败。恢复动作写进消息里：先跑语义探针确认桥没坏，再重新钉 fixture。
+// DSH_BOT_HOST_SHAPE 只覆盖 fixture 路径（AC2 用它注入一次漂移），安装目录永远从 ds-bot 真源读。
+test('the pinned contract snapshot matches the installed ds-bot', (t) => {
+  if (!DS_BOT) return t.skip('ds-bot source is not installed beside this host')
+  const fixture = process.env.DSH_BOT_HOST_SHAPE ?? fileURLToPath(new URL('./fixtures/ds-bot-host-shape.json', import.meta.url))
+  assert.ok(existsSync(fixture), 'the contract snapshot is missing at ' + fixture + ' — regenerate it from the installed ds-bot')
+  const pinned = JSON.parse(readFileSync(fixture, 'utf8'))
+  const installed = JSON.parse(readFileSync(join(DS_BOT, 'package.json'), 'utf8')).version
+  const drift = []
+  if (pinned.version !== installed) drift.push('version pinned ' + pinned.version + ' vs installed ' + installed)
+  const pinnedRels = Object.keys(pinned.sources ?? {}).sort()
+  const missingRels = HOST_FILES.filter((rel) => !pinnedRels.includes(rel))
+  assert.deepEqual(pinnedRels, [...HOST_FILES].sort(),
+    'the snapshot must pin every host source the probes read — missing: ' + (missingRels.join(', ') || 'none') + '; re-pin test/fixtures/ds-bot-host-shape.json')
+  for (const [rel, sha] of Object.entries(pinned.sources)) {
+    const actual = createHash('sha256').update(readFileSync(join(DS_BOT, rel))).digest('hex')
+    if (actual !== sha) drift.push(rel + ' pinned ' + sha.slice(0, 12) + '… vs installed ' + actual.slice(0, 12) + '…')
+  }
+  assert.deepEqual(drift, [], 'ds-bot drifted from the pinned contract snapshot — run the semantic probes, then re-pin test/fixtures/ds-bot-host-shape.json:\n  ' + drift.join('\n  '))
 })
