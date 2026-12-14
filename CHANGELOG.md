@@ -78,7 +78,7 @@
 - **B1 子进程环境闭集**：`buildCloudflaredEnv()` 先剥掉 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`（含小写变体）再注入 token，cloudflared 不再被宿主的代理变量引到 fake-ip 黑洞里。
 - **B2 quick 腿固定 `--protocol http2`**：fake-ip TUN 下 HTTP/3 不可用，走 QUIC 会连不上。
 - **B3 隧道 URL 正则加 `(?!api\.)` 负前瞻**：cloudflared 日志里会打印 `api.trycloudflare.com`，原先会被误当成隧道地址。
-- **B4 致命错误分诊 + 单飞守卫**：`isFatalCloudflaredError()` 只把「换 token 才有救」的五类错（invalid tunnel secret / failed to unmarshal / invalid token / 401 unauthorized / not a valid tunnel）判为致命，并给 error 打 `fatal = true`、`code = 'tunnel/fatal'`；其余退出按「还能重拨」处理。quick 腿连开两次会先终止仍在跑的旧载体，模块内只留一个活引用；URL 已交出去之后载体再死，`onExit` 恰好报一次。
+- **B4 致命错误分诊 + 单飞守卫**：`isFatalCloudflaredError()` 只把「换 token 才有救」的五类错（invalid tunnel secret / failed to unmarshal / invalid token / 401 unauthorized / not a valid tunnel）判为致命（**2026-12-14 更正**：`failed to unmarshal` 已移出该表——它是铸 quick 隧道时响应体不是 JSON 的解码失败，不是凭据判定，改由启动期有界重试自愈（`QUICK_TUNNEL_START_RETRYABLE_PATTERNS`，见 change `2026-12-14-fix-pocket-tunnel-fatal-misclass`）；致命表现为其余四类），并给 error 打 `fatal = true`、`code = 'tunnel/fatal'`；其余退出按「还能重拨」处理。quick 腿连开两次会先终止仍在跑的旧载体，模块内只留一个活引用；URL 已交出去之后载体再死，`onExit` 恰好报一次。
 - **B5 服务面 keepalive 补全**：accept 到的 socket 打 `setKeepAlive(true, 20_000)`；同时钉 `server.keepAliveTimeout = 20_000`、`server.headersTimeout = 25_000`——这组值把空闲上限从 Node 默认的 5 s 抬到 20 s（探测仍在同一时刻到点，探测本身抢不到关闭之前，真实收益是 5 s→20 s）；`headersTimeout` 必须严格大于 `keepAliveTimeout`，否则 Node 启动即抛 `ERR_INVALID_ARG_VALUE`。
 - **这条的边界**：隧道「两条腿」里 cloudflared → Cloudflare 边缘那条是外部进程，本仓拿不到它的 socket，改不到。所以 keepalive 只在 **LAN 直连**档有真实收益；隧道态空闲 5 分钟后仍有一次重连代价，验收判据见 `<workspace>\docs\dsh-mobile-ecosystem-survey-final-20261023.md` §8 的 P0-2 行（真机：隧道态下页面挂 5 分钟不发请求，再次操作首包 < 2 s）与 §10.1 的现状表。
 
