@@ -63,13 +63,12 @@ const LIST_BOUNDS = {
   freshFiveHundredRows: 500,
   freshFiveHundredMaxNodes: 6500,
   freshFiveHundredMaxBytes: 450 * 1024,
-  // 转写：30 条 turn 行 ⇒ 实测 450 节点（design.md §1.2 记 450 / 23.6 KB）；
-  // 112 条 ⇒ 实测 1,680（记 1,680 / 88.2 KB）。一行 turn 的 DOM 是 15 个元素
-  // （思考 9 + 过程行 4 + 正文 2 里按现在的形状正好 15），工具多寡不改变节点数
-  // （整轮的工具折成一条 flat line），所以这条钉的是「每条 ≤15 节点」这一阶：
-  // 渲染改动若把每行翻倍（例如给每行加外层壳、把折叠换回 details 列表），必红。
-  transcript30MaxNodes: 500,
-  transcript112MaxNodes: 1900,
+  // 转写：2026-12-14 单卡改版实测 30 条 turn 行 ⇒ 550 节点（每行约 18.3），
+  // 112 条 ⇒ 2,060（每行约 18.4）；旧形状是 450 / 1,680（每行 15，工具折成一条
+  // flat line）。新形状每个工具多一行明细（4 节点），所以这条钉的是「每条 ≤20 节点」：
+  // 渲染改动若把每行再翻倍（外层壳、折叠换回 details 列表），必红。
+  transcript30MaxNodes: 600,
+  transcript112MaxNodes: 2200,
 }
 
 const LB4_TRIGGER =
@@ -226,8 +225,8 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
 // markdown beyond the page's own esc).
 function paintTranscript(rows) {
   const names = [
-    'toolActivityCategory', 'processLineText', 'clusterToolBlocks', 'renderBlock',
-    'processRows', 'processLineHtml', 'renderProcessLine', 'renderMessage',
+    'toolActivityCategory', 'processLineText', 'renderBlock',
+    'processRows', 'processLineHtml', 'renderProcessLine', 'toolTarget', 'processCardHtml', 'renderMessage',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const sandbox = new Function(
@@ -236,10 +235,10 @@ function paintTranscript(rows) {
     `
     const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
     const markdown=text=>String(text||'')
+    const turnOpenState=new Map()
     function activityIcon(){return '<i class="icon"></i>'}
     function activityChevron(){return '<c></c>'}
     function reasoningSummary(){return ''}
-    const turnOpenState=new Map()
     const pendingQuestion=null
     function renderMessageTail(){return ''}
     ${body}
@@ -407,10 +406,11 @@ test('LB-5: the transcript costs ~15 nodes per row, and a long one only grows by
     nodes112 <= LIST_BOUNDS.transcript112MaxNodes,
     `LB-5: 112 painted rows produced ${nodes112} element nodes, over ${LIST_BOUNDS.transcript112MaxNodes} (design.md §1.2: 1,680 nodes / 88.2 KB, the 2026-10-15 真机 case) — a row is no longer the ~15-node shape`,
   )
-  // The bound is linear in rows, not in tools: a tool-heavy row costs the same as a
-  // light one because the whole run folds into one flat line. If that ever changes,
-  // the 112-row number above catches it; this equality is the cheap witness.
+  // The bound grows in rows, and each tool now draws its own detail row (design
+  // 2026-12-14: one card, one row per tool), so a 4-tool row costs 3 rows more than a
+  // 1-tool row. This difference is the cheap witness that the per-tool rows survive;
+  // the 112-row number above catches any per-row blow-up.
   const light = elementNodes(paintTranscript([turnRow(1)]))
   const heavy = elementNodes(paintTranscript([turnRow(0)]))
-  assert.equal(heavy, light, 'tool density still rides inside one flat process line, not one node per tool')
+  assert.equal(heavy - light, 12, 'three extra tools add three 4-node detail rows (heavy=' + heavy + ', light=' + light + ')')
 })

@@ -32,7 +32,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 // ---------------------------------------------------------------------------
 const INLINE_SOURCES = [
   // Defined in lib/pages.js itself, but the definition's bytes still ship:
-  { file: 'lib/pages.js', why: 'defines applyPendingCreatedSessions / spliceProvisionalSession / reconcileProvisionalSession / clusterToolBlocks / processLineText / blankRowVisible / goalOf / queuedRowsOf, all inlined via .toString() into the shell JS (lib/pages.js:751-764)' },
+  { file: 'lib/pages.js', why: 'defines applyPendingCreatedSessions / spliceProvisionalSession / reconcileProvisionalSession / processLineText / blankRowVisible / goalOf / queuedRowsOf, all inlined via .toString() into the shell JS (lib/pages.js:751-764)' },
   { file: 'lib/constants.js', why: 'defines toolActivityCategory, inlined via .toString() (lib/pages.js:759) — this exact file caused W3: CRLF inflated the shell by 15 B' },
 ]
 

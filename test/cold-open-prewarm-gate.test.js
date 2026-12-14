@@ -371,7 +371,14 @@ test('guard: /api/boot stays 503 when the list never lands (waitMs: 0 face)', as
     const cookie = await t.pairMobile()
     // 测试编排（产线不发生）：只清两处内部字段（理由同 AC1a 的注释）——_sessionListValue
     // 留着会让 stale 分支拿旧清单冒充就绪，_sessionListCache 留着会命中 10s TTL 窗口。
-    // 这条用例问的是「JSON 面等不等」（waitMs:0 ⇒ 503），预热环在不在场与答案无关。
+    // 这条用例问的是「JSON 面等不等」（waitMs:0 ⇒ 503），所以清完必须确实没有清单可用。
+    // 确定化（M-7）：先让预热腿与在途读 settle，再清。那趟读的 promise.then 把结果回写到
+    // _sessionListValue（lib/bridge.js:9520），清完后再落地，buildMobileBoot 会在 :8577 的
+    // carry 与 :8648 的 held 兜底里拿到一份「就绪清单」，返回非 null ⇒ 200 而不是 503；
+    // 预热腿快慢不同，同一棵树上的读数就可红可绿。缓存那条 promise 单独再等一次：stale 分支
+    // （lib/bridge.js:9439）起的是不等它的后台补读，只等预热环盖不住它。
+    if (t.bridge._prewarmRun) await t.bridge._prewarmRun
+    if (t.bridge._sessionListCache?.promise) await t.bridge._sessionListCache.promise.catch(() => {})
     t.bridge._sessionListValue = undefined
     t.bridge._sessionListCache = undefined
     t.bridge.invokeHarness = async () => { throw abortErr() }

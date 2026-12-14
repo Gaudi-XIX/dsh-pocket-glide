@@ -248,7 +248,9 @@ const renderSandbox = () => {
     function toolActivityCategory(){return 'tools'}
     function renderProcessLine(){return '<div class="process-line">已读取文件</div>'}
     function processRows(){return [{category:'read',count:1,running:false,failed:false}]}
-    function processLineHtml(){return '<div class="process-line">已读取文件</div>'}
+    function processLineHtml(){return '<div class="process-line"><span class="activity-leading"></span><span class="activity-title">已读取文件</span></div>'}
+    function toolTarget(){return ''}
+    function processCardHtml(){return '<details class="thinking" data-state="ok"><summary>已读取文件</summary><div class="thinking-body"></div></details>'}
     ${body}
     return { renderMessage }
   `)()

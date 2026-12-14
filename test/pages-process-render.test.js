@@ -60,8 +60,8 @@ function extractFunction(source, name) {
 function renderSandbox(locale) {
   const js = assets[locale].js
   const names = [
-    'toolActivityCategory', 'processLineText', 'clusterToolBlocks',
-    'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'pad2',
+    'toolActivityCategory', 'processLineText', 'toolTarget',
+    'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'processCardHtml', 'pad2',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
@@ -76,7 +76,7 @@ function renderSandbox(locale) {
      function reasoningSummary(){return ''}
      const turnOpenState=new Map()
      const pendingQuestion=null
-     return { renderBlock, renderProcessLine, processLineText, clusterToolBlocks, toolActivityCategory }`,
+     return { renderBlock, renderProcessLine, processLineText, toolActivityCategory, toolTarget, processCardHtml }`,
   )(labels(locale), STEP_TABLE(locale), 's1')
 }
 
@@ -255,47 +255,6 @@ test('processLineText survives nonsense input without inventing words', () => {
   )
 })
 
-// ------------------------------------------------------- 4. clustering
-
-test('clusterToolBlocks merges consecutive same-category calls only', () => {
-  const { clusterToolBlocks } = renderSandbox('zh')
-  const threeReads = [tool('read', 'done'), tool('read', 'done'), tool('read', 'done')]
-  const merged = clusterToolBlocks(threeReads, toolActivityCategory)
-  assert.equal(merged.length, 1)
-  assert.equal(merged[0].items.length, 3)
-  assert.equal(merged[0].category, 'read')
-
-  const mixed = [tool('read', 'done'), tool('bash', 'done'), tool('read', 'done')]
-  const cut = clusterToolBlocks(mixed, toolActivityCategory)
-  assert.equal(cut.length, 3, 'a different category cuts the run')
-  assert.deepEqual(cut.map((entry) => entry.category), ['read', 'commands', 'read'])
-
-  const reasoningBetween = [tool('read', 'done'), think('hm'), tool('read', 'done')]
-  const broken = clusterToolBlocks(reasoningBetween, toolActivityCategory)
-  assert.equal(broken.length, 3, 'reasoning breaks a run and rides along as its own entry')
-  assert.equal(broken[1].type, 'block')
-})
-
-test('clusterToolBlocks never merges questions or subagents', () => {
-  const { clusterToolBlocks } = renderSandbox('zh')
-  const twoQuestions = [tool('ask_user_question', 'done'), tool('ask_user_question', 'done')]
-  assert.equal(clusterToolBlocks(twoQuestions, toolActivityCategory).length, 2, 'each approval stands alone')
-
-  const twoSubagents = [tool('subagent', 'done'), tool('subagent', 'done')]
-  assert.equal(clusterToolBlocks(twoSubagents, toolActivityCategory).length, 2, 'each delegation stands alone')
-
-  const run = [tool('read', 'done'), tool('read', 'done'), tool('subagent', 'done'), tool('read', 'done'), tool('read', 'done')]
-  const shaped = clusterToolBlocks(run, toolActivityCategory)
-  assert.deepEqual(shaped.map((entry) => entry.items.length), [2, 1, 2], 'the subagent splits the read run')
-})
-
-test('cluster entries carry original indexes so keys stay stable', () => {
-  const { clusterToolBlocks } = renderSandbox('zh')
-  const shaped = clusterToolBlocks([think('a'), tool('read', 'done'), tool('read', 'done')], toolActivityCategory)
-  assert.equal(shaped[0].index, 0)
-  assert.deepEqual(shaped[1].items.map((item) => item.index), [1, 2])
-})
-
 // ------------------------------------------------------- 5. the painted line
 
 test('a single tool call speaks the verb, never the tool name', () => {
@@ -374,7 +333,7 @@ test('a mixed turn cuts into one line per category, in arrival order', () => {
 
 test('a pending question still hides while its composer owns the floor', () => {
   const js = assets.zh.js
-  const names = ['toolActivityCategory', 'processLineText', 'clusterToolBlocks', 'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine']
+  const names = ['toolActivityCategory', 'processLineText', 'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'toolTarget', 'processCardHtml']
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const sandbox = new Function(
     'L', 'activeSession',
@@ -507,8 +466,8 @@ test('the retry counter is kept for the failure banner', () => {
 function messageSandbox(locale) {
   const js = assets[locale].js
   const names = [
-    'toolActivityCategory', 'processLineText', 'clusterToolBlocks', 'renderBlock',
-    'processRows', 'processLineHtml', 'renderProcessLine', 'renderMessage',
+    'toolActivityCategory', 'processLineText', 'renderBlock', 'toolTarget',
+    'processRows', 'processLineHtml', 'renderProcessLine', 'renderMessage', 'processCardHtml',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
@@ -522,7 +481,7 @@ function messageSandbox(locale) {
      const turnOpenState=new Map()
      const pendingQuestion=null
      function renderMessageTail(){return ''}
-     return { renderMessage, processRows }`,
+     return { renderMessage, processRows, toolTarget, processCardHtml }`,
   )(labels(locale), STEP_TABLE(locale), 's1')
 }
 
@@ -531,7 +490,7 @@ function messageSandbox(locale) {
 // so the line covers ONE run of tool work (a segment). 2026-10-22 morning (m02105)
 // then struck the "at the top" half: nothing is hoisted any more — a run of tools
 // draws its line where that run arrived, thinking stays where it arrived.
-test('one run of tool work is one line, where that run arrived', () => {
+test('one turn is one folded card, with one detail row per tool', () => {
   const { renderMessage, processRows } = messageSandbox('zh')
   const tools = [
     tool('read', 'done', { file_path: '/w/a.ts' }),
@@ -539,49 +498,58 @@ test('one run of tool work is one line, where that run arrived', () => {
     tool('bash', 'done', { command: 'ls' }),
     tool('edit', 'running', { file_path: '/w/c.ts' }),
   ]
-  assert.equal(processRows(tools).length, 3, 'one row per category, in first-appearance order')
-  const html = renderMessage({ turnProcess: true, turnKey: 't1', streaming: true, blocks: [...tools, think('看一眼再改')] })
-  assert.equal(html.split('class="process-line"').length - 1, 1, 'the run speaks through a single line')
-  assert.ok(html.includes('已读取文件 2 次'), 'the finished reads fold into a count')
-  assert.ok(html.includes('执行了命令'), 'so does the command')
-  assert.ok(/正在编辑文件/.test(html), 'and the action in flight is written at the tail of that same line')
-  assert.ok(html.indexOf('class="process-line"') < html.indexOf('class="thinking"'), 'tools first: the line comes before the thinking that followed them')
-  assert.ok(!html.includes('a.ts'), 'no path rides along')
+  assert.equal(processRows(tools).length, 3, 'one summary category per run, in first-appearance order')
+  const html = renderMessage({ turnProcess: true, turnKey: 't1', segment: 0, streaming: true, blocks: [...tools, think('看一眼再改')] })
+  const summary = (html.match(/<summary>[\s\S]*?<\/summary>/) || [''])[0]
+  assert.equal(html.split('class="process-line"').length - 1, 4, 'one detail row for each of the four tools')
+  assert.equal(html.split('<summary>').length - 1, 1, 'the whole turn owns one summary')
+  assert.ok(summary.includes('已读取文件 2 次'), 'the finished reads fold into the summary count')
+  assert.ok(summary.includes('执行了命令'), 'so does the command')
+  assert.ok(/正在编辑文件/.test(summary), 'and the action in flight is written at the tail of that same summary')
+  assert.ok(html.indexOf('<summary>') < html.indexOf('看一眼再改'), 'thinking lives in the card body, after the summary')
+  assert.ok(html.includes('/w/a.ts'), 'the cut-down path rides on that call\'s own detail row')
 })
 
-test('a thought that arrived before the tools is never pushed under them', () => {
+test('a thought that arrived before the tools rides in the same card body', () => {
   const { renderMessage } = messageSandbox('zh')
   const html = renderMessage({
     turnProcess: true,
     turnKey: 't1',
+    segment: 0,
     streaming: false,
     blocks: [think('先想想'), tool('read', 'done', { file_path: '/w/a.ts' })],
   })
-  assert.ok(html.indexOf('class="thinking"') < html.indexOf('class="process-line"'), 'arrival order stands: the fold is drawn first')
-  assert.equal(html.split('class="process-line"').length - 1, 1, 'and the run still owns exactly one line')
+  assert.ok(html.indexOf('</summary>') < html.indexOf('先想想'), 'the thought is inside the body, after the summary')
+  assert.equal(html.split('class="process-line"').length - 1, 1, 'and the tool still owns exactly one detail row')
+  assert.equal(html.split('<summary>').length - 1, 1, 'one card, not two')
 })
 
-test('two separate runs draw two lines, never one merged turn-wide line', () => {
+test('two separate segments draw two uniquely keyed cards', () => {
   const { renderMessage } = messageSandbox('zh')
   const first = renderMessage({ turnProcess: true, turnKey: 't1', segment: 0, streaming: false, blocks: [tool('read', 'done')] })
   const second = renderMessage({ turnProcess: true, turnKey: 't1', segment: 1, streaming: true, blocks: [tool('edit', 'running')] })
-  assert.equal(first.split('class="process-line"').length - 1, 1, 'the first run owns its line')
+  assert.equal(first.split('class="process-line"').length - 1, 1, 'the first segment owns one detail row')
   assert.equal(second.split('class="process-line"').length - 1, 1, 'and so does the second')
+  assert.ok(first.includes('data-open-key="t1#0#agg"') && second.includes('data-open-key="t1#1#agg"'), 'each segment has its own fold key')
+  assert.ok(first.includes('data-state="ok"') && second.includes('data-state="running"'), 'states stay per segment')
   assert.ok(first.includes('已读取文件') && !first.includes('正在编辑文件'), 'the first says only what it did')
   assert.ok(second.includes('正在编辑文件') && !second.includes('已读取文件'), 'the second says only what it is doing')
 })
 
-test('only the newest thinking block wears the sweep; the finished ones sit still', () => {
+test('a thought-only turn is one folded card with no process detail rows', () => {
   const { renderMessage } = messageSandbox('zh')
   const html = renderMessage({
     turnProcess: true,
     turnKey: 't1',
+    segment: 0,
     streaming: true,
     blocks: [think('先想一想'), think('再想一想')],
   })
-  assert.equal(html.split('data-state="running"').length - 1, 1, 'exactly one block is marked live')
+  assert.equal(html.split('class="process-line"').length - 1, 0, 'no tools, no detail rows')
+  assert.equal(html.split('<summary>').length - 1, 1, 'both thoughts share one summary')
   const states = [...html.matchAll(/class="thinking"[^>]*data-state="([a-z]+)"/g)].map((match) => match[1])
-  assert.deepEqual(states, ['ok', 'running'], 'the older thought sits still, the newest one animates')
+  assert.deepEqual(states, ['ok'], 'the card settles; only running tools mark the card running')
+  assert.ok(html.indexOf('先想一想') > html.indexOf('</summary>') && html.indexOf('再想一想') > html.indexOf('</summary>'), 'both thoughts sit in the body')
 })
 
 // ------------------------------------------------- 7. how many calls failed
@@ -596,11 +564,13 @@ test('a run of failures reports how many calls failed, not the bare fallback of 
   assert.equal(rows.length, 1, 'one category still draws one row')
   assert.equal(rows[0].count, 3, 'all three calls stay on the row')
   const html = renderMessage({ turnProcess: true, turnKey: 't1', streaming: false, blocks: tools })
-  assert.ok(html.includes('已读取文件 3 次'), 'the finished count rides on the same line (got ' + html.replace(/<[^>]*>/g, '').slice(0, 80) + ')')
-  const mark = (html.match(/（失败[^）]*）/) || ['（无失败段）'])[0]
+  const summary = (html.match(/<summary>[\s\S]*?<\/summary>/) || [''])[0]
+  assert.ok(summary.includes('已读取文件 3 次'), 'the summary carries the finished count: ' + summary.replace(/<[^>]*>/g, ''))
+  assert.match(html, /class="process-line"[^>]*data-state="error"/, 'each failed call owns an error detail row')
+  const mark = (summary.match(/（失败[^）]*）/) || ['（无失败段）'])[0]
   assert.equal(rows[0].broken, 2, 'the row hands the failure count on (broken=' + rows[0].broken + ', failed=' + rows[0].failed + ') and the same batch renders ' + mark)
   assert.ok(mark === '（失败 2 次）', 'the line says two failed, saw ' + mark)
-  assert.ok(!html.includes('（失败 1 次）'), 'the count is never flattened to one')
+  assert.ok(!summary.includes('（失败 1 次）'), 'the summary count is never flattened to one')
 })
 
 test('a category that both failed and is still running keeps the count and the verb', () => {
@@ -615,8 +585,56 @@ test('a category that both failed and is still running keeps the count and the v
       tool('read', 'running', { file_path: '/w/c.ts' }),
     ],
   })
-  const line = (html.match(/class="process-line"[^>]*>(.*?)<\/div>/) || ['', ''])[1]
-  assert.ok(html.includes('已读取文件 2 次'), 'the finished calls fold into a count: ' + line)
-  assert.ok(html.includes('（失败 1 次）'), 'the failed one is counted: ' + line)
-  assert.ok(html.includes('正在读取文件'), 'the call in flight still writes its verb: ' + line)
+  const summary = (html.match(/<summary>[\s\S]*?<\/summary>/) || [''])[0]
+  const lines = html.match(/<div class="process-line"/g) || []
+  assert.equal(lines.length, 3, 'three calls, three detail rows')
+  assert.ok(summary.includes('已读取文件 2 次'), 'the summary folds the finished calls into a count: ' + summary.replace(/<[^>]*>/g, ''))
+  assert.ok(summary.includes('（失败 1 次）'), 'the failed one is counted in the summary')
+  assert.ok(summary.includes('正在读取文件'), 'the call in flight still writes its verb in the summary')
+  assert.match(html, /class="process-line"[^>]*data-state="error"/, 'the failed detail row is marked error')
+  assert.match(html, /class="process-line"[^>]*data-state="running"/, 'the live detail row is marked running')
+})
+
+// ------------------------------------------- 10. the one-line-turn contract (2026-12-14)
+test('T7-1 a whole turn draws one summary and one detail row per tool', () => {
+  const { renderMessage } = messageSandbox('zh')
+  const tools = [tool('read', 'done'), tool('bash', 'done'), tool('read', 'running')]
+  const html = renderMessage({ turnProcess: true, turnKey: 't7', segment: 2, streaming: true, blocks: [...tools, think('先看')] })
+  assert.equal(html.split('<details class="thinking"').length - 1, 1, 'one folded card for the turn')
+  assert.equal(html.split('<summary>').length - 1, 1, 'one summary line, never one per tool')
+  assert.equal(html.split('<div class="process-line"').length - 1, tools.length, 'each tool owns exactly one detail row')
+  assert.ok(html.includes('data-open-key="t7#2#agg"'), 'the fold key is turnKey#segment#agg')
+  assert.ok(html.includes('data-state="running"'), 'a running tool marks the card live')
+})
+
+test('T7-2 all thirteen categories appear in full, with wrapping titles', () => {
+  const { renderMessage } = messageSandbox('zh')
+  const names = ['read', 'read_image', 'write', 'grep', 'edit', 'bash', 'run_code', 'web_search', 'web_fetch', 'subagent', 'todo_write', 'ask_user_question', 'unmapped_tool']
+  const blocks = names.map((name) => tool(name, 'done', {}))
+  const html = renderMessage({ turnProcess: true, turnKey: 't7', segment: 0, streaming: false, blocks })
+  assert.equal(html.split('<div class="process-line"').length - 1, 13, 'no category is hidden')
+  const summary = (html.match(/<summary>[\s\S]*?<\/summary>/) || [''])[0]
+  for (const phrase of Object.values(labels('zh').stepDone)) assert.ok(summary.includes(phrase), 'the summary says ' + phrase + ' in full')
+  const css = assets.zh.css
+  assert.ok(css.includes('.process-line .activity-title,.thinking summary .activity-title{flex:1 1 auto;min-width:0;white-space:normal'), 'titles wrap')
+  assert.ok(!/\.activity-title[^{}]*\{[^}]*text-overflow:ellipsis/.test(css), 'no title is ellipsised')
+})
+
+test('T7-3 the card starts closed and each segment owns a unique fold key', () => {
+  const { renderMessage } = messageSandbox('zh')
+  const first = renderMessage({ turnProcess: true, turnKey: 't7', segment: 0, streaming: false, blocks: [tool('read', 'done')] })
+  const second = renderMessage({ turnProcess: true, turnKey: 't7', segment: 1, streaming: false, blocks: [tool('read', 'done')] })
+  assert.ok(!first.includes('<details class="thinking" open'), 'default closed')
+  assert.match(first, /data-open-key="t7#0#agg"/)
+  assert.match(second, /data-open-key="t7#1#agg"/)
+  assert.notEqual(first.match(/data-open-key="([^"]+)"/)[1], second.match(/data-open-key="([^"]+)"/)[1], 'no key collision across segments')
+})
+
+test('T7-4 toolTarget whitelists argument keys and truncates at 64 characters', () => {
+  const { toolTarget } = renderSandbox('zh')
+  assert.equal(toolTarget({ file_path: '/w/a.ts' }), '/w/a.ts', 'the first whitelisted key wins')
+  assert.equal(toolTarget({ command: 'ls' }), 'ls', 'commands are named')
+  assert.equal(toolTarget({ secret: 'hidden' }), '', 'unlisted keys never reach the screen')
+  assert.equal(toolTarget(JSON.stringify({ query: 'q' })), 'q', 'stringified args are accepted')
+  assert.equal(toolTarget({ path: 'x'.repeat(70) }), 'x'.repeat(64) + '…', 'long targets cut at 64 with an ellipsis')
 })

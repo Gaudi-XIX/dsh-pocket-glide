@@ -1,17 +1,13 @@
-// Interleaved transcript arrangement (change 2026-10-08-feat-pocket-subagent-status-visibility):
-// the desktop renders a turn as 过程 → 回复 → 过程 → 回复 → …, cutting on the first
-// reply-content block of each step (non-empty text / image / file, reasoning and
-// tool calls never cut). The old pocket grouping emitted the whole round's process
-// first and stacked every text bubble after it, discarding arrival order.
+// One card per turn (change 2026-12-14-feature-pocket-turn-activity-one-line):
+// every tool call and every reasoning block of the turn accumulates into ONE
+// turnProcess card, which sits where the turn's first process content arrived;
+// replies are plain text bubbles after it. The old contract cut the turn on every
+// reply and re-opened a process segment, and merged a step's reasoning into its
+// reply — both are gone.
 //
 // WHITE-BOX: run the page's own visibleMessages against synthetic frames, the same
-// way transcript-order.test.js does. These tests are the mutation proof: reverting
-// the single-pass flush back to the round-level grouping fails INTERLEAVE-1 (order)
-// and INTERLEAVE-4 (segments), not just a string anchor.
-//
-// MERGE-* at the bottom is the second half of the same contract (user decision
-// 2026-10-10, plan A): a step's LEADING reasoning no longer emits as its own item —
-// it heads the reply it produced, inside that message.
+// way transcript-order.test.js does. These tests are the mutation proof: re-opening
+// a second card, or pushing reasoning back into a reply, fails INTERLEAVE-1/MERGE-1.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
@@ -75,18 +71,6 @@ function shape(rendered) {
   })
 }
 
-// MERGE-3b renders one row through the shipped renderMessage with a stub renderBlock,
-// so the third (openKey) argument is exactly what the page would put in data-open-key.
-function renderedOpenKeys(message) {
-  const { js } = mobilePageAssets({ locale: 'zh' })
-  const seen = []
-  const renderBlock = (block, streaming, openKey) => { seen.push(openKey); return '' }
-  const src = extractFunction(js, 'renderMessage') + ';return renderMessage'
-  const renderMessage = new Function('renderBlock', 'renderMessageTail', src)(renderBlock, () => '')
-  renderMessage(message)
-  return seen
-}
-
 test('INTERLEAVE-1 segments alternate with replies in arrival order', () => {
   const sandbox = buildSandbox()
   const events = [
@@ -102,16 +86,18 @@ test('INTERLEAVE-1 segments alternate with replies in arrival order', () => {
   const out = sandbox.visibleMessages(events)
   assert.deepEqual(
     shape(out),
-    ['user', 'process#0', 'reply:第一步完成', 'process#1', 'reply:第二步也完成'],
-    'each reply cuts the process group; the next tool call opens a new segment',
+    ['user', 'process#0', 'reply:第一步完成', 'reply:第二步也完成'],
+    'the whole turn keeps ONE card; later tools join it, and replies follow in order',
   )
+  const groups = out.filter((message) => message.turnProcess)
+  assert.deepEqual(groups[0].blocks.filter((block) => block.kind === 'tool').map((block) => block.name), ['read_file', 'edit_file'], 'both calls stay in that card')
 })
 
 // 2026-10-22 (m01925): the reader drew the stack as
 //   干了啥 / 思考 / 回复 / 干了啥 / 思考 / 回复 ...
 // so a process group owns exactly the tool calls of its own segment — the
 // segment boundary is what breaks the line, nothing merges across a reply.
-test('SEGMENT-1 each process segment owns only the tools of its own run', () => {
+test('SEGMENT-1 the turn card owns every tool call of the turn', () => {
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '跑两步'),
@@ -124,9 +110,9 @@ test('SEGMENT-1 each process segment owns only the tools of its own run', () => 
     turnEnd(8, 1),
   ])
   const groups = out.filter((message) => message.turnProcess)
-  assert.equal(groups.length, 2, 'one group per run of tool work')
+  assert.equal(groups.length, 1, 'one card per turn, never one per run')
   const names = groups.map((message) => message.blocks.filter((block) => block.kind === 'tool').map((block) => block.name))
-  assert.deepEqual(names, [['read_file'], ['edit_file']], 'no tool crosses into a later segment')
+  assert.deepEqual(names, [['read_file', 'edit_file']], 'both calls land in the same card in arrival order')
   assert.equal(groups.some((message) => 'ledger' in message), false, 'there is no turn-wide ledger behind the grouping')
 })
 
@@ -199,7 +185,7 @@ test('INTERLEAVE-4 the clock still rides only the final reply of the turn', () =
   assert.equal(clocked[0].blocks[0].text, '最终回复', 'and it is the final reply, not the first')
 })
 
-test('INTERLEAVE-5 a reply-cut segment is history; only the open tail group stays live', () => {
+test('INTERLEAVE-5 a reply does not cut the card; only the open reply stays live', () => {
   const sandbox = buildSandbox()
   const events = [
     userEvent(1, '问'),
@@ -208,14 +194,13 @@ test('INTERLEAVE-5 a reply-cut segment is history; only the open tail group stay
     toolCall(4, 1, 2, 'c2', 'edit_file'),
   ]
   const out = sandbox.visibleMessages(events)
-  assert.deepEqual(shape(out).slice(1), ['process#0', 'reply:说到一半', 'process#1'], 'cut group, streaming reply, accumulating tail')
-  assert.equal(out[1].streaming, false, 'a segment the reply already cut is folded even while the turn is open')
+  assert.deepEqual(shape(out).slice(1), ['process#0', 'reply:说到一半'], 'the card stays first; the tool after the reply folds back into it')
+  assert.equal(out[1].streaming, true, 'the card stays live while the turn is open; later tools still join it')
   assert.equal(out[2].streaming, true, 'the open reply keeps its streaming flag')
-  assert.equal(out[3].streaming === undefined || out[3].streaming === true, true, 'the tail group after the reply is the live one')
-  assert.equal(out[3].segment, 1, 'the tail is a new segment')
+  assert.deepEqual(out[1].blocks.filter((block) => block.kind === 'tool').map((block) => block.name), ['read_file', 'edit_file'], 'no tool opens a second card')
 })
 
-test('INTERLEAVE-6 a closed turn renders every segment collapsed', () => {
+test('INTERLEAVE-6 a closed turn renders its one card collapsed', () => {
   const sandbox = buildSandbox()
   const events = [
     userEvent(1, '问'),
@@ -225,9 +210,9 @@ test('INTERLEAVE-6 a closed turn renders every segment collapsed', () => {
     turnEnd(5, 1),
   ]
   const out = sandbox.visibleMessages(events)
-  assert.deepEqual(shape(out), ['user', 'process#0', 'reply:回复', 'process#1'], 'trailing tool-only segment survives turn/end')
-  assert.equal(out[1].streaming, false, 'flushed segment is collapsed')
-  assert.equal(out[3].streaming, false, 'and so is the tail once the turn closes')
+  assert.deepEqual(shape(out), ['user', 'process#0', 'reply:回复'], 'a trailing tool joins the card instead of opening a tail')
+  assert.equal(out[1].streaming, false, 'the card is collapsed')
+  assert.equal(out[2].streaming, false, 'and so is the reply once the turn closes')
 })
 
 // ---------------------------------------------------------------------------
@@ -245,7 +230,7 @@ function stepMessage(seq, turn, step, content) {
   return { event: { seq, type: 'assistant/message', data: { turn, step, message: { content } } } }
 }
 
-test('MERGE-1 a reasoning+text step is ONE message with the thought as its head', () => {
+test('MERGE-1 a reasoning+text step keeps its thought in the turn card', () => {
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '问'),
@@ -255,12 +240,12 @@ test('MERGE-1 a reasoning+text step is ONE message with the thought as its head'
   ])
   assert.deepEqual(
     shape(out),
-    ['user', 'reply:先想一层|第一段答复', 'reply:再想一层|第二段答复'],
-    'the shape this replaced was reply / reasoning-item / reply / reasoning-item — no orphan item between answers',
+    ['user', 'process#0', 'reply:第一段答复', 'reply:第二段答复'],
+    'thoughts fold into the card; each step text stays its own reply',
   )
-  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'text'], 'one message, thought first')
-  assert.ok(out[1].openKey, 'and the fold still owns an open-state key')
-  assert.notEqual(out[1].openKey, out[2].openKey, 'two merged replies do not share one fold key')
+  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'reasoning'], 'both thoughts, arrival order, one card')
+  assert.deepEqual(out[2].blocks.map((b) => b.kind), ['text'], 'the reply no longer carries the thought')
+  assert.deepEqual(out[3].blocks.map((b) => b.kind), ['text'], 'and neither does the second reply')
 })
 
 test('MERGE-2 thought with no reply of its own still rides the process card', () => {
@@ -280,26 +265,19 @@ test('MERGE-2 thought with no reply of its own still rides the process card', ()
   assert.ok(out[1].blocks.some((b) => b.kind === 'reasoning'), 'and nothing was dropped to make the shape pretty')
 })
 
-test('MERGE-3 reasoning that FOLLOWS its own reply heads that reply', () => {
-  // Rewritten for fix-pocket-thinking-block-order (decision recorded in design.md).
-  // The old contract said "a model that answers then keeps thinking really did think
-  // later, so the fold stays below the reply" — that shape (正文 → 时间戳 → 思考胶囊)
-  // is exactly what the reader reported. The bubble order is now fixed for every
-  // same-node late thought: fold on top, text in the middle, clock at the bottom.
+test('MERGE-3 reasoning that FOLLOWS its own reply lands in the turn card', () => {
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '问'),
     stepMessage(2, 1, 1, [say('答复在此'), think('答完还在想')]),
     turnEnd(3, 1),
   ])
-  assert.deepEqual(shape(out), ['user', 'reply:答完还在想|答复在此'], 'one bubble: the late thought above the answer')
-  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'text'], 'the text stays the last block, so the streaming caret rides it')
-  assert.ok(out[1].openKey, 'and the fold still owns an open-state key')
+  assert.deepEqual(shape(out), ['user', 'reply:答复在此', 'process#0'], 'the reply keeps its place; the late thought opens the card after it')
+  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['text'], 'the text stays alone in its reply')
+  assert.deepEqual(out[2].blocks.map((b) => b.kind), ['reasoning'], 'the late thought is folded into the one card')
 })
 
-test('MERGE-3b a late thought joins the live reply as one bubble', () => {
-  // Streaming leg: text-delta then reasoning-delta on the same step/node while the turn
-  // is open. The thought is spliced above the text instead of opening a second row.
+test('MERGE-3b a late thought joins the turn card, not the live reply', () => {
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '问'),
@@ -312,26 +290,25 @@ test('MERGE-3b a late thought joins the live reply as one bubble', () => {
       },
     },
   ])
-  assert.deepEqual(shape(out), ['user', 'reply:答完还在想|答复在此'], 'same row, thought above the text')
-  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'text'], 'text stays last')
+  assert.deepEqual(shape(out), ['user', 'reply:答复在此', 'process#0'], 'the reply stays text-only; the thought opens a card after it')
+  assert.equal(out[1].streaming, true, 'the reply keeps streaming')
+  assert.equal(out[2].streaming, true, 'the card is live too while the turn is open')
+  assert.deepEqual(out[2].blocks.map((b) => b.kind), ['reasoning'], 'the thought is in the card')
 })
 
-test('MERGE-3b two late thoughts keep distinct fold keys on one reply', () => {
+test('MERGE-3b two late thoughts share the one turn card', () => {
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '问'),
     stepMessage(2, 1, 1, [say('正文'), think('第一层'), think('第二层')]),
     turnEnd(3, 1),
   ])
-  assert.deepEqual(shape(out), ['user', 'reply:第一层|第二层|正文'], 'both thoughts above the text, arrival order kept')
-  const keys = renderedOpenKeys(out[1])
-  assert.equal(keys.length, 3, 'three blocks rendered')
-  assert.equal(new Set(keys).size, 3, 'no two folds share a data-open-key (tapping one cannot open another)')
+  assert.deepEqual(shape(out), ['user', 'reply:正文', 'process#0'], 'the reply stays text-only, the thoughts open one card')
+  assert.deepEqual(out[2].blocks.map((b) => b.kind), ['reasoning', 'reasoning'], 'both thoughts, arrival order')
+  assert.deepEqual(out[2].blocks.map((b) => b.text), ['第一层', '第二层'], 'no thought is dropped')
 })
 
-test('MERGE-3b a thought in a later node never reaches back to the previous reply', () => {
-  // The attach reference is per node: a reasoning block that opens the NEXT node stays
-  // in its process fold below the reply, so cross-node arrival order is untouched.
+test('MERGE-3b a thought in a later node joins the same turn card', () => {
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
     userEvent(1, '问'),
@@ -340,11 +317,13 @@ test('MERGE-3b a thought in a later node never reaches back to the previous repl
     stepMessage(4, 1, 2, [think('另一个节点还在想')]),
     turnEnd(5, 1),
   ])
-  assert.deepEqual(shape(out), ['user', 'process#0', 'reply:答复在此', 'process#1'], 'the later node folds below the reply')
+  assert.deepEqual(shape(out), ['user', 'process#0', 'reply:答复在此'], 'the later node thought joins the card that already exists')
+  assert.ok(out[1].blocks.some((b) => b.kind === 'tool'), 'the card still holds the tool call')
+  assert.ok(out[1].blocks.some((b) => b.kind === 'reasoning' && b.text === '另一个节点还在想'), 'and the later thought')
   assert.ok(!out[2].blocks.some((b) => b.kind === 'reasoning'), 'the reply did not swallow another node thought')
 })
 
-test('MERGE-4 a tool that follows its own narration still opens the next segment', () => {
+test('MERGE-4 two narrated steps keep their thoughts in the one card', () => {
   // [reasoning, text, tool-call] — the shape the Host actually ships.
   const sandbox = buildSandbox()
   const out = sandbox.visibleMessages([
@@ -357,9 +336,10 @@ test('MERGE-4 a tool that follows its own narration still opens the next segment
   ])
   assert.deepEqual(
     shape(out),
-    ['user', 'reply:想一想|我这就去查', 'process#0', 'reply:又一想|查到了'],
-    'thought+narration in one message, then the tool segment, then the next merged reply',
+    ['user', 'process#0', 'reply:我这就去查', 'reply:查到了'],
+    'one card holds both thoughts around the tool; each narration is its own reply',
   )
+  assert.deepEqual(out[1].blocks.map((b) => b.kind), ['reasoning', 'tool', 'reasoning'], 'arrival order inside the card')
 })
 
 // ---------------------------------------------------------------------------
