@@ -177,18 +177,45 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   // —— 执行态探针（D1–D4）：上面删掉的字面串断言由这里接手。每条断言的是值与容器，
   // 不用「函数存在」充数；抽出或执行失败会抛，不会静默变绿。——
   const publicCards = bind(channel, 'publicCards')
-  // D1：容器是 Record、键不丢、imOrigin 剥离、装饰器合并且可缺省。
-  assert.deepEqual(plain(publicCards()), {}, 'publicCards of a missing Record is still a Record')
-  assert.deepEqual(plain(publicCards({})), {}, 'publicCards of an empty Record is an empty Record')
-  const cards = { b1: { id: 'q1', question: '哪条路？', options: [{ label: '甲' }], imOrigin: 'im' } }
-  assert.deepEqual(plain(publicCards(cards)),
-    { b1: { id: 'q1', question: '哪条路？', options: [{ label: '甲' }] } },
-    'publicCards keeps every key and strips imOrigin — a container change would zero the count the bridge reads')
-  assert.deepEqual(plain(publicCards(cards, (sessionId, raw) => (sessionId === 'b1' && raw.imOrigin === 'im' ? { imWithheld: true } : undefined))),
-    { b1: { id: 'q1', question: '哪条路？', options: [{ label: '甲' }], imWithheld: true } },
-    'publicCards merges a decorator result onto the card')
-  assert.deepEqual(plain(publicCards(cards, () => undefined)), plain(publicCards(cards)),
-    'a decorator that returns undefined leaves the card untouched')
+  // D1：容器是 Record、键不丢、imOrigin 剥离、装饰器合并且可缺省。只断桥真读的叶子
+  // （botQuestions 读 card.id / card.question / card.detail / card.options[].label+description /
+  //  card.multiSelect / card.allowCustom / card.askedAt）；宿主多发一个桥不读的键（expiresAt）不再算红。
+  assert.deepEqual(Object.keys(plain(publicCards())), [], 'publicCards of a missing Record is an empty Record')
+  assert.deepEqual(Object.keys(plain(publicCards({}))), [], 'publicCards of an empty Record is an empty Record')
+  const cards = {
+    b1: {
+      id: 'q1',
+      question: '哪条路？',
+      detail: '甲是默认路线',
+      options: [{ label: '甲' }],
+      multiSelect: false,
+      allowCustom: true,
+      askedAt: 5,
+      imOrigin: 'im',
+      expiresAt: 7,
+    },
+  }
+  const shown = plain(publicCards(cards))
+  assert.deepEqual(Object.keys(shown), ['b1'],
+    'publicCards keeps every key — a container change would zero the count the bridge reads')
+  assert.equal(shown.b1.id, 'q1', 'publicCards keeps card.id — the questionId the phone answers by')
+  assert.equal(shown.b1.question, '哪条路？', 'publicCards keeps card.question')
+  assert.equal(shown.b1.detail, '甲是默认路线', 'publicCards keeps a string card.detail')
+  assert.deepEqual(shown.b1.options.map((option) => option.label), ['甲'], 'publicCards keeps options[].label')
+  assert.equal(shown.b1.options[0].description, undefined, 'publicCards invents no description for an option without one')
+  assert.equal(shown.b1.multiSelect, false, 'publicCards keeps card.multiSelect')
+  assert.equal(shown.b1.allowCustom, true, 'publicCards keeps card.allowCustom')
+  assert.equal(shown.b1.askedAt, 5, 'publicCards keeps a number card.askedAt')
+  assert.equal('imOrigin' in shown.b1, false, 'publicCards strips imOrigin')
+  const decorated = plain(publicCards(cards, (sessionId, raw) => (sessionId === 'b1' && raw.imOrigin === 'im' ? { imWithheld: true } : undefined)))
+  assert.equal(decorated.b1.imWithheld, true, 'publicCards merges a decorator result onto the card')
+  assert.equal(decorated.b1.id, 'q1', 'a decorator result does not replace card.id')
+  assert.equal(decorated.b1.question, '哪条路？', 'a decorator result does not replace card.question')
+  const undecorated = plain(publicCards(cards, () => undefined))
+  assert.deepEqual(Object.keys(undecorated), Object.keys(shown),
+    'a decorator that returns undefined leaves the key set untouched')
+  assert.equal(undecorated.b1.id, shown.b1.id, 'a decorator that returns undefined leaves card.id untouched')
+  assert.equal(undecorated.b1.imWithheld, undefined, 'a decorator that returns undefined adds nothing')
   // 串联：宿主真产出的 questions Record 直接喂桥的 botQuestions —— 键、id、question 都得数得出来。
   const answered = botQuestions(publicCards(stateAnswer().questions), stateAnswer().bots)
   assert.equal(answered.count, 1, 'the bridge counts the questions the Host actually produces')
