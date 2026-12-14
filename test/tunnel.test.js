@@ -2481,3 +2481,73 @@ test('AC3.8: every cookie site asks lib/hop-tls.js — one definition, three cal
   assert.equal(count("connectionMode === 'tunnel' ? '; Secure'"), 0, 'the old mode-based copy is gone, not shadowed')
   assert.match(src, /from '\.\/hop-tls\.js'/, 'and the judgement is imported, not re-implemented')
 })
+
+// quick tunnel retry reason: 判定与分类同一条记录（父卡 571b6d7a 的重试面收口）
+// 旧形态＝两张同序表 + 下标对位：加一条 pattern 忘了加 slug，判定照旧为真，日志却印 reason=undefined。
+// 这里钉三件事：结构上不再有两张表、红先基线（不可变提交 50244e7e）、三条尾巴各自的重试日志 slug。
+import { preFixBaseline } from './helpers/pre-fix-baseline.mjs'
+
+const QUICK_TUNNEL_RETRY_CASES = [
+  ['failed to unmarshal quick Tunnel: unexpected end of JSON input', 'unmarshal'],
+  ['failed to request quick Tunnel: lookup api.trycloudflare.com: no such host', 'mint-request'],
+  ['Create Tunnel API call failed: 502', 'mint-api'],
+]
+
+test('quick tunnel retry reason: one frozen record per failure, and the baseline paired two tables', (t) => {
+  const source = fs.readFileSync(fileURLToPath(new URL('../lib/tunnel.js', import.meta.url)), 'utf8')
+  for (const retired of ['QUICK_TUNNEL_START_RETRYABLE_PATTERNS', 'QUICK_TUNNEL_START_RETRY_REASONS', 'retryableQuickTunnelStartReason']) {
+    assert.equal(source.includes(retired), false, retired + ' is retired: two positionally-paired tables are the bug')
+  }
+  const table = /const QUICK_TUNNEL_START_RETRYABLE_FAILURES = Object\.freeze\(\[([\s\S]*?)\n\]\)/.exec(source)
+  assert.ok(table, 'the record table is a frozen array literal')
+  const rows = [...table[1].matchAll(/pattern: \/(.*?)\/[a-z]*, reason: '([a-z-]+)'/g)]
+  assert.equal(rows.length, 3, 'three mint-leg tails, each as one record that carries its own slug')
+  assert.deepEqual(rows.map((row) => row[2]), ['unmarshal', 'mint-request', 'mint-api'], 'the slugs are the existing log words, none reused')
+  assert.ok(source.includes('return quickTunnelStartRetryRecord(text) !== null'), 'the predicate asks the record, it does not derive a slug')
+  const baseline = preFixBaseline('50244e7e', 'lib/tunnel.js')
+  if (baseline === null) {
+    // 读不到基线 ≠ 基线成立（test/helpers/pre-fix-baseline.mjs:11-14）：记未取证，不回退读工作树。
+    t.skip('50244e7e is not in this history (the published tree was squashed into a fresh root)')
+    return
+  }
+  assert.ok(baseline.includes('QUICK_TUNNEL_START_RETRY_REASONS[index]'), 'RED: the pre-fix baseline derived the slug from the pattern index')
+  assert.equal(baseline.includes('quickTunnelStartRetryRecord'), false, 'RED: the record table did not exist before this batch')
+})
+
+test('quick tunnel retry reason: each mint-leg tail is retried with its own slug; a spent ladder never logs undefined', async () => {
+  for (const [tail, slug] of QUICK_TUNNEL_RETRY_CASES) {
+    const made = []
+    const logs = []
+    const pending = startCloudflareQuickTunnel({
+      port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl: recordingSpawn(made),
+      startRetryDelays: [0, 0], log: (message) => logs.push(message),
+    })
+    await waitForDial(() => made.length === 1, 'the first dial')
+    made[0].stderr.push(Buffer.from(tail + '\n', 'utf8'))
+    made[0].exitCode = 1
+    made[0].emit('close', 1, null)
+    await waitForDial(() => made.length === 2, 'the retry dial')
+    made[1].stderr.push(Buffer.from('compiling https://qq-1.trycloudflare.com for 127.0.0.1:43127\n', 'utf8'))
+    const instance = await pending
+    await instance.stop()
+    const retries = logs.filter((line) => line.includes('retrying attempt='))
+    assert.equal(retries.length, 1, slug + ': one tail buys exactly one retry')
+    assert.ok(retries[0].endsWith(' reason=' + slug), slug + ': the line names the matched record own slug, got: ' + retries[0])
+  }
+  const made = []
+  const logs = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl: recordingSpawn(made),
+    startRetryDelays: [0, 0], log: (message) => logs.push(message),
+  })
+  for (let dial = 1; dial <= 3; dial += 1) {
+    await waitForDial(() => made.length === dial, 'dial ' + dial)
+    made[dial - 1].stderr.push(Buffer.from('Create Tunnel API call failed: 502\n', 'utf8'))
+    made[dial - 1].exitCode = 1
+    made[dial - 1].emit('close', 1, null)
+  }
+  await assert.rejects(pending, (error) => { assert.equal(error.startAttempts, 3); return true })
+  const retries = logs.filter((line) => line.includes('retrying attempt='))
+  assert.equal(retries.length, 2, 'two retry lines for two spent rungs')
+  for (const line of retries) assert.ok(line.endsWith(' reason=mint-api'), 'every retry line carries a slug, got: ' + line)
+})
