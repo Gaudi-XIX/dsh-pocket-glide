@@ -165,7 +165,7 @@ function labels(locale) {
 
 // The page's own function, run against the page's own state names: a fixture that
 // re-implemented the difference here would stay green while the page did nothing.
-function ungroupedCards({ workspaces, sessionSummaries, archivedSessionIds = [], hiddenWsSessionIds = [], hiddenWsListed = false, locale = 'zh' }) {
+function ungroupedCards({ workspaces, sessionSummaries, archivedSessionIds = [], serverUngroupedIds = null, hiddenWsListed = false, locale = 'zh' }) {
   const source = locale === 'en' ? jsEn : js
   const body = extractFunction(source, 'ungroupedCards')
   const make = new Function(
@@ -173,11 +173,11 @@ function ungroupedCards({ workspaces, sessionSummaries, archivedSessionIds = [],
     'workspaces',
     'sessionSummaries',
     'archivedSessionIds',
-    'hiddenWsSessionIds',
+    'serverUngroupedIds',
     'hiddenWsListed',
     `${extractFunction(source, 'unclaimedSessionIds')}\n${body};return ungroupedCards()`,
   )
-  return make(labels(locale), workspaces, sessionSummaries, archivedSessionIds, hiddenWsSessionIds, hiddenWsListed)
+  return make(labels(locale), workspaces, sessionSummaries, archivedSessionIds, serverUngroupedIds, hiddenWsListed)
 }
 
 const summaries = (ids) => ids.map((sessionId) => ({ sessionId, updatedAt: 1, blank: false }))
@@ -214,7 +214,7 @@ const MORE_ROWS = assetNumber(/MORE_ROWS=(\d+)/, 'MORE_ROWS')
 
 const taskRows = (html) => (html.match(/<button class="task-row/g) || []).length
 
-function paintPage({ workspaces, sessionSummaries, hiddenWsSessionIds = [], archivedSessionIds = [], expanded = [] }) {
+function paintPage({ workspaces, sessionSummaries, serverUngroupedIds = null, archivedSessionIds = [], expanded = [] }) {
   const host = { innerHTML: '' }
   const names = [
     'blankRowVisible', 'bootRangeCap', 'taskState', 'taskGlyph', 'pad2', 'formatMessageClock',
@@ -243,11 +243,9 @@ function paintPage({ workspaces, sessionSummaries, hiddenWsSessionIds = [], arch
     const MORE_ROWS=${MORE_ROWS}
     const workspaces=fixture.workspaces, sessionSummaries=fixture.sessionSummaries
     const teamState=null
-    // hiddenWsListed=false = 「这一页没有隐藏工作区」。页面的早退条件是
-    // hiddenWsListed && 隐藏成员为空 ⇒ 字段在场但为空时直接返回工作区、根本不建桶。
-    // 沙箱若把字段设成「在场且为空」，桶就永远算不出来，renderWorkspaces 的过滤
-    // 也就无从被测到——这里要的是「桶真被算出来，再被滤掉」。
-    const hiddenWsListed=false, hiddenWsSessionIds=fixture.hiddenWsSessionIds
+    // hiddenWsListed=false = 「这一页没有隐藏工作区」：桶缺席时回退旧推导路径，
+    // 早退条件（hiddenWsListed）为假才会建桶。沙箱要的是「桶真被算出来，再被滤掉」。
+    const hiddenWsListed=false, serverUngroupedIds=fixture.serverUngroupedIds??null
     const archivedSessionIds=fixture.archivedSessionIds
     const expandedWsIds=new Set(fixture.expanded), revealedLists=new Map()
     const pinnedSessionIds=[], activeSession=null
@@ -266,7 +264,7 @@ function paintPage({ workspaces, sessionSummaries, hiddenWsSessionIds = [], arch
     return { paint(){ renderWorkspaces(); return container.innerHTML } }
   `,
   )
-  return make({ workspaces, sessionSummaries, hiddenWsSessionIds, archivedSessionIds, expanded }, host).paint()
+  return make({ workspaces, sessionSummaries, serverUngroupedIds, archivedSessionIds, expanded }, host).paint()
 }
 
 test('an unclaimed session is still the bucket’s row set, and the claimed ones stay where they are', () => {
@@ -299,10 +297,13 @@ test('the bucket sorts last, the way the desktop paints the leftovers after the 
 })
 
 test('a hidden workspace\u2019s sessions do not leak in under the new heading', () => {
+  // 2026-12-14：隐藏成员名单不再上线（change 2026-12-12-perf-pocket-ws-payload-slim）。
+  // 归属改由桥侧算好随回包下发，页面的桶就是服务端那一份——隐藏成员从不出现在桶里，
+  // 因为桥侧算桶时已经把 hiddenSessions 减掉了（见 test/ws-payload-slim.test.js 的桶取值用例）。
   const cards = ungroupedCards({
     workspaces: [{ workspaceId: WORKSPACE, sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'bot1', 'orphan']),
-    hiddenWsSessionIds: ['bot1', 'bot2'],
+    serverUngroupedIds: ['orphan'],
   })
 
   assert.deepEqual(
@@ -353,11 +354,13 @@ test('a hidden workspace whose members are not resolved yet paints no bucket at 
     'those rows look exactly like orphans here — paint nothing rather than leak the exclusion')
 })
 
-test('and a resolved hidden membership still paints the bucket, minus those rows', () => {
+test('a classified answer paints the bucket even when a workspace is hidden', () => {
+  // 两臂语义落在桥侧：`hiddenWsDeclared` 只说「有屏蔽工作区」，成员从不随包；
+  // 桶里因此不含那些行（桥侧已减），页面拿到什么画什么。
   const cards = ungroupedCards({
     workspaces: [{ workspaceId: WORKSPACE, sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'bot1', 'orphan']),
-    hiddenWsSessionIds: ['bot1'],
+    serverUngroupedIds: ['orphan'],
     hiddenWsListed: true,
   })
 
@@ -412,7 +415,7 @@ test('the F:\\DSBOT workspace stays hidden: its rows never leak in as ungrouped'
     workspaces: [{ workspaceId: WORKSPACE, title: 'defws', path: 'F:\\\\\\\\defws', sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'orphan1', 'bot1']),
     expanded: [WORKSPACE],
-    hiddenWsSessionIds: ['bot1'],
+    serverUngroupedIds: ['orphan1'],
   })
 
   assert.equal((html.match(/<article class="ws-card/g) || []).length, 2,
@@ -436,14 +439,21 @@ test('the landing stores the hidden membership the bridge sends, and whether it 
     /idDefer=ws\.idListsDeferred===true/,
     'applyBootData is the one door every list answer comes through (boot, loadListData, fillListFromServer); a deferred boot is read as such',
   )
+  // 2026-12-14（change 2026-12-12-perf-pocket-ws-payload-slim）：两张全量名单不再随任何一条腿
+  // 下发，页面改读三件分类结果。下列字面锁钉的是新协议的两处入口（旧字面已退场）。
   assert.match(
     js,
-    /hiddenWsListed=idDefer\?true:Array\.isArray\(ws\.hiddenSessionIds\)/,
-    'deferred ⇒ fail closed: the page cannot tell hidden from orphaned, so the bucket stays unpainted',
+    /hiddenWsListed=idDefer\?true:ws\.hiddenWsDeclared===true/,
+    'deferred ⇒ fail closed（有屏蔽工作区也一样）: the page cannot tell hidden from orphaned, so the bucket stays unpainted',
   )
   assert.match(
     js,
-    /hiddenWsSessionIds=idDefer\?hiddenWsSessionIds:\(hiddenWsListed\?ws\.hiddenSessionIds\.filter/,
-    'a deferred answer keeps the previous ids; a real one replaces them (presence is still the signal)',
+    /serverUngroupedIds=Array\.isArray\(ws\.ungroupedSessionIds\)\?ws\.ungroupedSessionIds:serverUngroupedIds/,
+    'the server bucket replaces the previous one whenever it is an array; a missing/non-array answer keeps it (unknown ≠ empty)',
+  )
+  assert.match(
+    js,
+    /archivedIds=Array\.isArray\(ws\.archivedUnclaimedIds\)\?ws\.archivedUnclaimedIds:archivedSessionIds/,
+    'the pending-created archive arm reads the small exclusion set, never a full list',
   )
 })

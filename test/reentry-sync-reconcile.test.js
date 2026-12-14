@@ -79,10 +79,10 @@ test('R1 AC1 one round trip carries this trip fingerprint', () => {
 test('R1 AC2 full items rebuild sessionSummaries, notModified does not', () => {
   const sandbox = () => {
     const spy = { rebuilds: 0, fingerprints: [] }
-    const params = ['setListFingerprint','setConnectionMode','workspaces','hiddenWsListed','hiddenWsSessionIds','pendingCreatedSessions','applyPendingCreatedSessions','archivedSessionIds','pinnedSessionIds','subagentRowsByParent','splitSubagentRows','sessionSummaries','projectSessionRows','bootListPartial','activeSession','subagentView','renderSubagentBar','applyBootTails','bootSettings','busyEnter','performanceUsage','teamState','botStage','L','syncPendingQuestion','pendingQuestion','ih','expandedWsIds','globalThis']
+    const params = ['setListFingerprint','setConnectionMode','workspaces','hiddenWsListed','serverUngroupedIds','pendingCreatedSessions','applyPendingCreatedSessions','archivedSessionIds','pinnedSessionIds','subagentRowsByParent','splitSubagentRows','sessionSummaries','projectSessionRows','bootListPartial','activeSession','subagentView','renderSubagentBar','applyBootTails','bootSettings','busyEnter','performanceUsage','teamState','botStage','L','syncPendingQuestion','pendingQuestion','ih','expandedWsIds','globalThis']
     const body = extractFunction(js, 'applyBootData') + NL + 'return function (b) { applyBootData(b); return { sessionSummaries: sessionSummaries, bootListPartial: bootListPartial }; }'
     const values = [
-      (v) => spy.fingerprints.push(v), () => {}, [], false, [], [], (w, p) => p, [], [], {},
+      (v) => spy.fingerprints.push(v), () => {}, [], false, null, [], (w, p) => p, [], [], {},
       (items) => items || [], 'SENTINEL', (items) => { spy.rebuilds += 1; return [{ projected: true, n: (items || []).length }] },
       false, null, false, () => {}, () => {}, null, 'queue', 'detailed', null, () => [], {}, () => {}, null, false, new Set(), {},
     ]

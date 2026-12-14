@@ -438,7 +438,7 @@ function pageCoverMax() {
 }
 
 /** 用切出来的真源码造一个 bgTails，变量全部由外面喂（模拟页面里的同名状态）。 */
-function makeBgTails({ rpc, stageDone, stageItems, stageWorkspaces = [], stagePinnedSessionIds = [], stageZones, stageHiddenIds = new Set(), stageArchivedIds = [] }) {
+function makeBgTails({ rpc, stageDone, stageItems, stageWorkspaces = [], stagePinnedSessionIds = [], stageZones, stageUngroupedIds = [] }) {
   const make = new Function(
     'bootPreloadIds',
     'unclaimedSessionIds',
@@ -450,8 +450,7 @@ function makeBgTails({ rpc, stageDone, stageItems, stageWorkspaces = [], stagePi
     'stageWorkspaces',
     'stagePinnedSessionIds',
     'stageZones',
-    'stageHiddenIds',
-    'stageArchivedIds',
+    'stageUngroupedIds',
     'tailHave',
     `${barrierSource()}; return bgTails;`,
   )
@@ -466,8 +465,7 @@ function makeBgTails({ rpc, stageDone, stageItems, stageWorkspaces = [], stagePi
     stageWorkspaces,
     stagePinnedSessionIds,
     stageZones,
-    stageHiddenIds,
-    stageArchivedIds,
+    stageUngroupedIds,
     () => ({}),
   )
 }

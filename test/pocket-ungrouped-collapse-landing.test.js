@@ -102,7 +102,7 @@ function paint({ workspaces, summaries, expanded = [] }) {
     const sessionSummaries=fixture.summaries
     const teamState=null
     let workspaces=fixture.workspaces
-    const hiddenWsListed=false, hiddenWsSessionIds=[], archivedSessionIds=[]
+    const hiddenWsListed=false, serverUngroupedIds=null, archivedSessionIds=[]
     const expandedWsIds=new Set(fixture.expanded), revealedLists=new Map()
     const pinnedSessionIds=[], activeSession=null
     const pinBusy=new Set()

@@ -171,6 +171,7 @@ const PAGE_TRAILER = [
   'const archivedSessionIds=[]',
   'const hiddenWsSessionIds=[]',
   'const hiddenWsListed=false',
+  'const serverUngroupedIds=null',
   'const pinnedSessionIds=fixture.pinned',
   'const activeSession=null',
   'const pinBusy=new Set()',

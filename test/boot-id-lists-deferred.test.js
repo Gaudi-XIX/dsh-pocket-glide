@@ -53,6 +53,7 @@ function makeBridge() {
   bridge.refreshBotWorkspaceId = async () => HIDDEN_WS
   bridge.cachedSettings = async () => ({ ok: true, value: {} })
   bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
+  bridge._sessionListValue = { at: now, result: { ok: true, value: { items } } }
   bridge.invokeHarness = async (endpoint) => {
     if (String(endpoint).includes('session/page')) {
       return { ok: true, value: { records: Array.from({ length: 12 }, (_, i) => pageRecord(i + 1)), hasMore: false } }
@@ -98,13 +99,22 @@ test('A: the first packet carries no id lists, stays under cap and keeps its tai
     '隐藏工作区成员名单原封不动')
 })
 
-test('B: the on-demand workspace.list answer still carries both lists', async () => {
-  const { bridge, archived, hiddenIds } = makeBridge()
+test('B: the on-demand workspace.list answer carries classification results, not the lists', async () => {
+  const { bridge, archived } = makeBridge()
   const answer = await bridge.forwardRpc('workspace.list', {})
-  assert.equal(answer.ok, true, 'workspace.list 是名单的按需来源，必须答得出来')
-  assert.deepEqual(answer.value.archivedSessionIds, archived, '全量归档名单随按需读带回')
-  assert.deepEqual(answer.value.hiddenSessionIds.slice().sort(), hiddenIds.slice().sort(), '全量隐藏名单随按需读带回')
+  assert.equal(answer.ok, true, 'workspace.list 仍是刷新腿的唯一列表来源，必须答得出来')
+  // 2026-12-14（change 2026-12-12-perf-pocket-ws-payload-slim）：刷新腿与首发包同一判据——
+  // 发分类结果，不发分类名单。两张全量 id 表占 429,598 B 回包的 90.5%。
+  assert.equal('archivedSessionIds' in answer.value, false, '全量归档名单不再随刷新腿下发')
+  assert.equal('hiddenSessionIds' in answer.value, false, '全量隐藏名单不再随刷新腿下发')
+  assert.equal(Array.isArray(answer.value.ungroupedSessionIds), true, '改发未分组桶（分类结果，空数组也是读数）')
+  assert.deepEqual(answer.value.archivedUnclaimedIds, [archived[0]], '改发「归档且未归属」小排除集')
+  assert.equal(answer.value.hiddenWsDeclared, true, '「有被屏蔽工作区」的声明位随包（不含成员）')
   assert.equal(answer.value.items.some((w) => w.workspaceId === HIDDEN_WS), false, '隐藏工作区本身仍不外发')
+  // 内部快照不被出货面改写：`workspace/follow` 还在往里折。
+  assert.equal(bridge.workspaceSnapshot.archivedSessionIds.length, ARCHIVED_COUNT, '共享快照的归档名单原封不动')
+  assert.equal(bridge.workspaceSnapshot.items.find((w) => w.workspaceId === HIDDEN_WS).sessionIds.length, HIDDEN_COUNT,
+    '隐藏工作区成员名单原封不动')
 })
 
 // ---- 页侧两态：applyBootData 是唯一的名单入口（boot / loadListData / fillListFromServer）----
@@ -130,6 +140,7 @@ function pageSandbox(seed = {}) {
     'let archivedSessionIds=' + JSON.stringify(seed.archivedSessionIds || []) + ';',
     'let hiddenWsSessionIds=' + JSON.stringify(seed.hiddenWsSessionIds || []) + ';',
     'let hiddenWsListed=' + (seed.hiddenWsListed === true) + ';',
+    'let serverUngroupedIds=null;',
     'let pendingCreatedSessions=' + JSON.stringify(seed.pendingCreatedSessions || []) + ';',
     'let sessionSummaries=' + JSON.stringify(seed.sessionSummaries || []) + ';',
     'let workspaces=[];',
@@ -157,7 +168,7 @@ function pageSandbox(seed = {}) {
     extractFunction(js, 'ungroupedCards') + '\n' +
     'return { applyBootData: function (b) { applyBootData(b) }, ungroupedCards: function () { return ungroupedCards() },' +
     ' state: function () { return { archivedSessionIds: archivedSessionIds, hiddenWsSessionIds: hiddenWsSessionIds,' +
-    ' hiddenWsListed: hiddenWsListed, pendingCreatedSessions: pendingCreatedSessions }; } };'
+    ' hiddenWsListed: hiddenWsListed, serverUngroupedIds: serverUngroupedIds, pendingCreatedSessions: pendingCreatedSessions }; } };'
   return new Function(body)()
 }
 
@@ -183,24 +194,28 @@ test('A-page: a deferred boot keeps the previous lists and paints no ungrouped b
     '名单未到时未分组桶不画：已归档/隐藏行不会被误显示为未归类')
 })
 
-test('B-page: a real lists answer replaces them and the bucket excludes archived and hidden rows', () => {
+test('B-page: a classified answer replaces the bucket and the archive arm', () => {
   const fixture = {
     workspaces: [{ workspaceId: 'w1', title: 'WS', path: 'F:\\ws', sessionIds: ['a'] }],
-    summaries: [row('a', 1000), row('orphan', 1000), row('arch-1', 1000), row('hid-1', 1000)],
+    summaries: [row('a', 1000), row('orphan', 1000), row('arch-1', 1000)],
     archivedSessionIds: [],
-    hiddenWsSessionIds: [],
   }
   const page = pageSandbox(fixture)
   page.applyBootData({
-    ws: { items: fixture.workspaces, archivedSessionIds: ['arch-1'], hiddenSessionIds: ['hid-1'] },
+    ws: {
+      items: fixture.workspaces,
+      ungroupedSessionIds: ['orphan'],
+      archivedUnclaimedIds: ['arch-1'],
+      hiddenWsDeclared: true,
+    },
     sess: { items: fixture.summaries }
   })
   const state = page.state()
-  assert.deepEqual(state.archivedSessionIds, ['arch-1'], '真实名单到场即替换旧值')
-  assert.deepEqual(state.hiddenWsSessionIds, ['hid-1'], '隐藏成员名单同样到场')
-  assert.equal(state.hiddenWsListed, true, '名单在场 (Array) ⇒ 信号成立')
+  assert.deepEqual(state.archivedSessionIds, ['arch-1'], '归档臂读到的是 archivedUnclaimedIds')
+  assert.deepEqual(state.serverUngroupedIds, ['orphan'], '服务端桶原样存下')
+  assert.equal(state.hiddenWsListed, true, 'hiddenWsDeclared ⇒ 屏蔽位成立')
   const cards = page.ungroupedCards()
   const bucket = cards.find((c) => c.ungrouped === true)
   assert.ok(bucket, '未分组桶恢复成卡')
-  assert.deepEqual(bucket.sessionIds, ['orphan'], '只有真无归属的行进桶：已归档、隐藏成员都被剔除')
+  assert.deepEqual(bucket.sessionIds, ['orphan'], '桶成员就是桥侧算好的那一份（已归档、隐藏成员都被减掉）')
 })

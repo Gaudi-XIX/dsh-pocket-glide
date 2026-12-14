@@ -96,7 +96,7 @@ function paint({ workspaces, summaries, expanded = [], hiddenExpanded = false })
     const sessionSummaries=fixture.summaries
     const teamState=null
     let workspaces=fixture.workspaces
-    const hiddenWsListed=false, hiddenWsSessionIds=[], archivedSessionIds=[]
+    const hiddenWsListed=false, serverUngroupedIds=null, archivedSessionIds=[]
     const expandedWsIds=new Set(fixture.expanded), revealedLists=new Map()
     if(fixture.hiddenExpanded)revealedLists.set('bot:bot#hidden',1)
     const pinnedSessionIds=[], activeSession=null

@@ -144,7 +144,7 @@ test('page: an empty ledger (the [] payload) dismisses the card and a payload wi
 
 test('page: only an array payload replaces the ledger — a notModified answer keeps it', () => {
   const decls = [
-    'let archivedSessionIds=[],hiddenWsSessionIds=[],hiddenWsListed=false,pendingCreatedSessions=[];',
+    'let archivedSessionIds=[],hiddenWsListed=false,serverUngroupedIds=null,pendingCreatedSessions=[];',
     'let sessionSummaries=[],workspaces=[],pinnedSessionIds=[],bootListPartial=false,subagentRowsByParent=[];',
     'let bootSettings=null,busyEnter="queue",performanceUsage="detailed",teamState=null,ih=false;',
     'let activeSession=null,subagentView=null,pendingQuestion=null,ovPendIds=[];',
