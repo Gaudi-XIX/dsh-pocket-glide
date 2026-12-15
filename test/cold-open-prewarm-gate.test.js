@@ -379,8 +379,17 @@ test('guard: /api/boot stays 503 when the list never lands (waitMs: 0 face)', as
     // （lib/bridge.js:9439）起的是不等它的后台补读，只等预热环盖不住它。
     if (t.bridge._prewarmRun) await t.bridge._prewarmRun
     if (t.bridge._sessionListCache?.promise) await t.bridge._sessionListCache.promise.catch(() => {})
-    t.bridge._sessionListValue = undefined
     t.bridge._sessionListCache = undefined
+    // 清场即冻结写面（本卡根因）：在途读的 then 回写（lib/bridge.js:9520）何时落地取决于
+    // 预热腿快慢，落地与否决定 :8577 的 carry 是否非空 ⇒ 同一棵树在 503/200 之间抖。
+    // getter 恒 undefined 就是「确实没有清单可用」，setter 吞掉清场后的回写，把这个前提钉死。
+    // 成因的确定性复现见下方 late-write 用例（对照组拿到的正是历史 flaky 的 200）。
+    Object.defineProperty(t.bridge, '_sessionListValue', {
+      configurable: true,
+      enumerable: true,
+      get: () => undefined,
+      set: () => {},
+    })
     t.bridge.invokeHarness = async () => { throw abortErr() }
     // 没有 workspace 快照，buildMobileBoot 会在 lib/bridge.js:8263 早退，走不到 8264 的等待门。
     t.bridge.workspaceSnapshot = { items: [] }
@@ -401,6 +410,54 @@ test('guard: /api/boot stays 503 when the list never lands (waitMs: 0 face)', as
     const parsed = await response.json()
     assert.equal(parsed.error, 'Boot unavailable.')
   } finally { await t.stop() }
+})
+
+test('guard: an in-flight list read that lands after the reset cannot flip the 503 face', async () => {
+  // 本卡「仓内可复跑」的证据件：把上面那条偶发 200 的成因钉成确定性用例。
+  // 造一趟真的在途读（拦传输慢一拍，force 读绕开 10s TTL 与 60s floor），清场后让它落地：
+  // 不冻结写面的对照组拿到 200——与历史 flaky 的失败签名一致；冻结后同一时序恒 503。
+  const run = async ({ freeze }) => {
+    const t = await startBridge({ harness: 'fake' })
+    try {
+      const cookie = await t.pairMobile()
+      if (t.bridge._prewarmRun) await t.bridge._prewarmRun
+      if (t.bridge._sessionListCache?.promise) await t.bridge._sessionListCache.promise.catch(() => {})
+      const transport = t.bridge.invokeHarness.bind(t.bridge)
+      t.bridge.invokeHarness = async (endpoint, ...rest) => {
+        if (endpoint === 'session/list') await sleep(20)
+        return transport(endpoint, ...rest)
+      }
+      const inflight = t.bridge.fetchSessionList(true).catch(() => {})
+      t.bridge._sessionListValue = undefined
+      t.bridge._sessionListCache = undefined
+      if (freeze) {
+        Object.defineProperty(t.bridge, '_sessionListValue', {
+          configurable: true,
+          enumerable: true,
+          get: () => undefined,
+          set: () => {},
+        })
+      }
+      await inflight
+      t.bridge.invokeHarness = async () => { throw abortErr() }
+      t.bridge.workspaceSnapshot = { items: [] }
+      t.bridge.cachedSessionList = async () => ({ ok: false })
+      let waitCalls = 0
+      t.bridge.waitForSessionList = async () => {
+        waitCalls++
+        throw new Error('guard: waitMs:0 must never wait on the session list')
+      }
+      const response = await httpFetch(t.base + '/api/boot', { headers: { cookie } })
+      const parsed = await response.json()
+      return { status: response.status, waitCalls, error: parsed.error }
+    } finally { await t.stop().catch(() => {}) }
+  }
+  const open = await run({ freeze: false })
+  assert.equal(open.status, 200, '对照组：清场后晚到的回写把 503 面顶成 200（历史 flaky 的失败签名）')
+  const frozen = await run({ freeze: true })
+  assert.equal(frozen.status, 503, '冻结写面后同一时序恒为 503')
+  assert.equal(frozen.waitCalls, 0, 'waitMs:0 仍不等待')
+  assert.equal(frozen.error, 'Boot unavailable.')
 })
 
 test('guard: staleOk:true has exactly two owners', () => {
