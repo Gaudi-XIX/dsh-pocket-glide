@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { LanMobileBridge } from '../lib/bridge.js'
 import { createInnerAuth } from '../lib/inner-auth.js'
 
-const INNER_PAIR = 'dsh-auth-9f8e=INNER-CREDENTIAL-DO-NOT-LEAK'
+const INNER_PAIR = 'dsh-auth-' + 'A'.repeat(43) + '=INNER-CREDENTIAL-DO-NOT-LEAK'
 const INNER_VALUE = 'INNER-CREDENTIAL-DO-NOT-LEAK'
 const LAUNCH_TOKEN = 'launch-token-1'
 
@@ -88,12 +88,14 @@ function startFakeHost() {
     req.on('data', (chunk) => chunks.push(chunk))
     req.on('end', () => {
       inbound.push({ method: req.method ?? '?', path: u.pathname, headers: req.headers })
-      if (u.pathname === '/connection/launch' && u.searchParams.get('token') === LAUNCH_TOKEN) {
+      // v2 API exchange: /connect carries the token and exactly one interactions=none.
+      if (u.pathname === '/connect' && u.searchParams.get('token') === LAUNCH_TOKEN && u.searchParams.getAll('interactions').length === 1 && u.searchParams.get('interactions') === 'none') {
         redemptions += 1
         // Two cookies in one header, the second with an `Expires` that contains a
         // comma — the exact shape a naive split would break on.
-        res.writeHead(303, {
-          location: '/',
+        res.writeHead(302, {
+          'cache-control': 'no-store',
+          location: './api/remote.mux',
           'set-cookie': `${INNER_PAIR}; Path=/; HttpOnly; SameSite=Strict, other=1; Path=/; Expires=Wed, 29 Oct 2026 10:00:00 GMT`,
         })
         res.end()
@@ -160,7 +162,7 @@ async function startRealChain(hostUrl) {
   const savedDshMobilePort = process.env.DSH_MOBILE_PORT
   process.env.DSH_HOME = root
   process.env.DSH_MOBILE_PORT = ''
-  const innerAuth = createInnerAuth(() => `${hostUrl}/connection/launch?token=${LAUNCH_TOKEN}`)
+  const innerAuth = createInnerAuth(() => `${hostUrl}/?token=${LAUNCH_TOKEN}`)
   const bridge = new LanMobileBridge({
     harnessUrl: () => hostUrl,
     innerAuth,
@@ -195,11 +197,12 @@ async function startRealChain(hostUrl) {
 test('inner-auth redeems the launch token and keeps only the browser-auth pair', async () => {
   const host = await startFakeHost()
   try {
-    const innerAuth = createInnerAuth(() => `${host.url}/connection/launch?token=${LAUNCH_TOKEN}`)
+    const innerAuth = createInnerAuth(() => `${host.url}/?token=${LAUNCH_TOKEN}`)
     const cookie = await innerAuth.ready()
     assert.equal(cookie, INNER_PAIR, 'exactly the name=value pair, no attributes')
     assert.equal(await innerAuth.ready(), cookie, 'cached: the token is single-use and is not burned twice')
     assert.equal(host.redemptions(), 1, 'one redemption per credential')
+    assert.ok(host.inbound.every((entry) => entry.path !== '/'), 'the v1 root exchange is never requested')
     innerAuth.invalidate()
     assert(await innerAuth.ready(), 'and a re-issue works after invalidation')
     assert.equal(host.redemptions(), 2)

@@ -4,6 +4,14 @@
 在 `git log` 与 flow change 卡里，不在这里重复。
 最新的一节对应当前 `package.json` 的 `version`。
 
+## 0.4.60 — 2026-12-16
+
+### 宿主 Token v2 兑换修复（2026-12-16）
+
+- **根因**：宿主 `dsh-client-connection` / Token 插件 0.3.0-rc.2 要求 API 客户端走 `GET /connect?token=...&interactions=none` 签 v2 API Cookie；桥的内环凭据仍用 `authenticatedUrl()` 的 `/?token=` 换 v1 浏览器 Cookie，被 `/api` 401 拒绝，导致主页会话清单与预载为空、页面跳 `/disconnected`、同步过渡提前收起。
+- **修复**：`lib/inner-auth.js` 的 redeem 改为 v2 API 交换（`/connect` + `interactions=none`），解析 v2 `dsh-auth-` Cookie；一次性切换，无 v1 fallback。
+- **测试**：`test/inner-auth.test.js` fake host 改 v2 契约。
+
 ## 0.4.59 — 2026-11-13
 
 ### 首次发布到 npm，三处对外文档重写（2026-11-13）
