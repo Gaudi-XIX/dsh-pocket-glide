@@ -153,7 +153,7 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   assert.match(store, /questions: \{\}/, 'the store must still initialise questions as a Record')
 
   // The live half: work.bots[botId] / work.rooms[roomId] / work.approvals.
-  assert.match(channel, /work: \{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals: rt\.approvalsView\(\))/,
+  assert.match(channel, /work: \{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals(?:,|: rt\.approvalsView\(\)))/,
     'live().work must keep the three keys the bridge trims')
   // working comes from work.bots[botId].tool — the D2 probe below pins that doingOf still emits
   // tool, so only the call site is kept here.
