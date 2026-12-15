@@ -153,8 +153,12 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   assert.match(store, /questions: \{\}/, 'the store must still initialise questions as a Record')
 
   // The live half: work.bots[botId] / work.rooms[roomId] / work.approvals.
-  assert.match(channel, /work: \{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals(?:,|: rt\.approvalsView\(\)))/,
+  const WORK_KEYS = /work: \{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals(?:,|: rt\.approvalsView\(\)))/
+  assert.match(channel, WORK_KEYS,
     'live().work must keep the three keys the bridge trims')
+  assert.doesNotMatch('work: { bots: rt.workView(), rooms: rt.roomWorkView(), waiting: 1 }', WORK_KEYS, 'dropping the approvals key must fail')
+  assert.doesNotMatch('work: { bots: rt.workView(), approvals, waiting: 1 }', WORK_KEYS, 'dropping the rooms key must fail')
+  assert.doesNotMatch('work: { rooms: rt.roomWorkView(), approvals, waiting: 1 }', WORK_KEYS, 'dropping the bots key must fail')
   // working comes from work.bots[botId].tool — the D2 probe below pins that doingOf still emits
   // tool, so only the call site is kept here.
   assert.match(turns, /bots\[botId\] = \{ since: entry\.since, \.\.\.doingOf\(entry\b/,
