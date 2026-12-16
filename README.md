@@ -156,11 +156,11 @@ node tools/install-to-profile.mjs
 
 **GitHub 仓库简介（About）、npm 包简介（description）、DSH 插件市场简介（`description.zh`）三处是同一段话，不许只改一处：**
 
-> DSH 的手机接入层：宿主按窄屏直接产页面，不搬桌面像素。微信提醒点开进工作区，会话就在最上面；发送乐观上屏、流式不拽滚动、审批与排队都在手机上完成，还能直接管 DS Bot 团队。纯 Web 链接免安装，局域网扫码直连或出站 Cloudflare 隧道；零构建，壳字节预算写进测试。
+> DSH 的手机接入层：宿主按窄屏直接产页面，不搬桌面像素。微信提醒点开进工作区，会话就在最上面；发送乐观上屏、流式不拽滚动、审批与排队都在手机上完成，换模型、传图片、管 DS Bot 团队也都有。纯 Web 链接免安装，局域网扫码或出站隧道直连；零构建，壳字节预算写进测试。
 
 **DSH 插件市场简介英文版（`description.en`）：**
 
-> The phone side of DeepSeek Harness: the host renders pages for narrow screens, no desktop pixels streamed. A WeChat push opens the workspace with the conversation on top; sends appear optimistically, streaming never steals your scroll, approvals and queued prompts happen on the phone, and the DS Bot team is a tap away. Pure web link, no install — pair over LAN by QR or go out through a Cloudflare quick tunnel. Zero build; the shell byte budget is asserted in tests.
+> The phone side of DeepSeek Harness: the host renders pages for narrow screens, no desktop pixels streamed. A WeChat push opens the workspace with the conversation on top; sends appear optimistically, streaming never steals your scroll, approvals and queued prompts happen on the phone, plus model switching, uploads and the DS Bot team. Pure web link, install-free — pair over LAN by QR or go out through a Cloudflare tunnel. Zero build; the shell byte budget is asserted in tests.
 
 ---
 
