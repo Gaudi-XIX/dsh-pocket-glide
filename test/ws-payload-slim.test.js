@@ -29,7 +29,7 @@ const CATALOGUE = 3695
 const HIDDEN_WS = 'ws-hidden'
 // 改造前读数（同一夹具、同一命令，改动前工作树 HEAD 50244e7e 实测）：
 // wsListBefore=429602（propose 期 429,598 B，差 4 B 是夹具标题/路径字节），
-// bootBefore=444567（本卡 boot 侧零改动 ⇒ 恒定，见 tests/ws-payload-before.txt）。
+// bootBefore=390974（boot 侧零改动 ⇒ 恒定，即下方 BOOT_BEFORE 常量）。
 const WS_LIST_BEFORE = 429602
 const BOOT_BEFORE = 390974
 const WS_LIST_TARGET = 45000

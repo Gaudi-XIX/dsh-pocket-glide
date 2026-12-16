@@ -169,7 +169,6 @@ const PAGE_BODY = PAGE_NAMES.map((name) => extractFunction(js, name)).join('\n')
 const PAGE_TRAILER = [
   'const workspaces=fixture.workspaces',
   'const archivedSessionIds=[]',
-  'const hiddenWsSessionIds=[]',
   'const hiddenWsListed=false',
   'const serverUngroupedIds=null',
   'const pinnedSessionIds=fixture.pinned',

@@ -346,7 +346,6 @@ test('a hidden workspace whose members are not resolved yet paints no bucket at 
   const cards = ungroupedCards({
     workspaces: [{ workspaceId: WORKSPACE, sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'bot1', 'orphan']),
-    hiddenWsSessionIds: [],
     hiddenWsListed: true,
   })
 

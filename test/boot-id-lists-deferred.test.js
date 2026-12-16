@@ -138,7 +138,6 @@ function extractFunction(source, name) {
 function pageSandbox(seed = {}) {
   const decls = [
     'let archivedSessionIds=' + JSON.stringify(seed.archivedSessionIds || []) + ';',
-    'let hiddenWsSessionIds=' + JSON.stringify(seed.hiddenWsSessionIds || []) + ';',
     'let hiddenWsListed=' + (seed.hiddenWsListed === true) + ';',
     'let serverUngroupedIds=null;',
     'let pendingCreatedSessions=' + JSON.stringify(seed.pendingCreatedSessions || []) + ';',
@@ -167,7 +166,7 @@ function pageSandbox(seed = {}) {
     extractFunction(js, 'applyBootData') + '\n' +
     extractFunction(js, 'ungroupedCards') + '\n' +
     'return { applyBootData: function (b) { applyBootData(b) }, ungroupedCards: function () { return ungroupedCards() },' +
-    ' state: function () { return { archivedSessionIds: archivedSessionIds, hiddenWsSessionIds: hiddenWsSessionIds,' +
+    ' state: function () { return { archivedSessionIds: archivedSessionIds,' +
     ' hiddenWsListed: hiddenWsListed, serverUngroupedIds: serverUngroupedIds, pendingCreatedSessions: pendingCreatedSessions }; } };'
   return new Function(body)()
 }
@@ -178,7 +177,6 @@ test('A-page: a deferred boot keeps the previous lists and paints no ungrouped b
     summaries: [row('a', 1000), row('orphan', 1000), row('stale-1', 1000)],
     pendingCreatedSessions: [{ workspaceId: 'w1', sessionId: 'archived-not-yet-known' }],
     archivedSessionIds: ['stale-1'],
-    hiddenWsSessionIds: [],
   }
   const page = pageSandbox(fixture)
   page.applyBootData({
