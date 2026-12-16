@@ -47,7 +47,7 @@ function waitFor(predicate, timeoutMs = 4000) {
  * The smallest container that behaves like cordis here: `inject` runs its
  * callback, `effect` runs its setup and keeps the disposer, and `set` REJECTS a
  * service nobody provides — which is what the removed registration used to hit.
- * @param {{ providedServices?: string[] }} [options]
+ * @param {{ providedServices?: string[], webServer?: any }} [options]
  */
 function fakeContainer(options = {}) {
   const lines = []
@@ -84,15 +84,16 @@ function fakeContainer(options = {}) {
       },
       authentication: {
         register(provider) {
-          const entry = { provider, withdrawn: false }
+          const entry = { provider, withdrawn: false, withdrawals: 0 }
           registrations.push(entry)
           return () => {
             entry.withdrawn = true
+            entry.withdrawals += 1
           }
         },
       },
     },
-    webServer: {
+    webServer: options.webServer ?? {
       port: 19387,
       register(route) {
         routes.push(route)
@@ -567,6 +568,56 @@ test('J1: an epoch reload keeps one ready line, live routes and the same tunnel'
     assert.equal(after?.tunnelInstance, tunnelBefore, 'the tunnel instance did not change')
   } finally {
     await dispose(container)
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a re-provide on the same webServer withdraws the stale provider', async () => {
+  // A reload that keeps the `webServer` but hands over a new `connection` takes
+  // `ensureBridge`'s early return: no route is touched, and the registration the
+  // old context owns has to be withdrawn there. Leaving it parked until teardown
+  // would keep a dead Provider in the registry for the rest of the session, and
+  // disposing it a second time is not something the registry contract promises.
+  const root = mkdtempSync(join(tmpdir(), 'pocket-index-auth3-'))
+  const savedDshHome = process.env.DSH_HOME
+  const first = fakeContainer()
+  const second = fakeContainer({ webServer: first.hostCtx.webServer })
+  try {
+    process.env.DSH_HOME = root
+    apply(first.ctx, { locale: 'zh', port: 0 })
+    await waitFor(() => first.lines.some((line) => line.includes('Pocket bridge ready')))
+    const bridge = __pocketTestState(first.ctx)?.bridge
+    assert.ok(bridge, 'the bridge the credential belongs to is live')
+    const routesBefore = first.routes.length
+
+    await first.injectWith(second.hostCtx)
+
+    assert.equal(first.registrations[0].withdrawn, true, 'the stale context loses its Provider')
+    assert.equal(
+      first.registrations[0].withdrawals,
+      1,
+      're-provide must not withdraw the stale provider twice'
+    )
+    assert.equal(second.registrations.length, 1, 'the new context gets one of its own')
+    assert.equal(second.registrations[0].withdrawn, false, 'and it stays live')
+    assert.equal(first.routes.length, routesBefore, 'the shared webServer keeps its routes')
+    assert.equal(
+      first.routes.every((route) => !route.disposed),
+      true,
+      'no route was disposed by the credential withdrawal'
+    )
+    assert.equal(__pocketTestState(first.ctx)?.bridge, bridge, 'the same bridge instance is reused')
+  } finally {
+    for (const teardown of [...first.hostCtx.disposers, ...second.hostCtx.disposers]) {
+      try {
+        await teardown?.()
+      } catch {
+        /* the disposer is best effort in a test */
+      }
+    }
+    await waitFor(() => __pocketTestState(first.ctx)?.bridge === undefined)
     if (savedDshHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = savedDshHome
     rmSync(root, { recursive: true, force: true })
