@@ -53,6 +53,10 @@ function fakeContainer(options = {}) {
   const lines = []
   const provided = []
   const routes = []
+  /** Credential registrations this context's registry received. */
+  const registrations = []
+  /** Owner Peers the composition root minted, in order. */
+  const peers = []
   /** @type {Array<(hostCtx: any) => void>} */
   const injectCallbacks = []
   const hostCtx = {
@@ -73,7 +77,20 @@ function fakeContainer(options = {}) {
     },
     services: {},
     connection: {
-      authenticatedUrl: (url) => `${url}/?token=<launch>`,
+      createPeer(options) {
+        const peer = { principal: options.principal, signal: { aborted: false } }
+        peers.push(peer)
+        return peer
+      },
+    },
+    'connection.authentication': {
+      register(provider) {
+        const entry = { provider, withdrawn: false }
+        registrations.push(entry)
+        return () => {
+          entry.withdrawn = true
+        }
+      },
     },
     webServer: {
       port: 19387,
@@ -104,6 +121,18 @@ function fakeContainer(options = {}) {
     lines,
     provided,
     routes,
+    registrations,
+    peers,
+    /**
+     * Run the registered inject callbacks against ANOTHER host context — what
+     * cordis does when a reload hands the plugin a new `connection`/`webServer`
+     * pair while it keeps the same instance.
+     * @param {any} other
+     */
+    async injectWith(other) {
+      for (const callback of injectCallbacks) callback(other)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    },
     /**
      * Replay one cordis epoch reload: dispose the effect the old epoch left
      * behind, then run the inject callback again — the order `_unload()` →
@@ -179,6 +208,89 @@ test('M1: a successful start produces zero error lines', async () => {
     assert.equal(defaultDshHome(), root, 'the run stayed inside the isolated data root')
   } finally {
     await dispose(container)
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the inner credential registers exactly once per host context', async () => {
+  // The bridge presents one constant header into the Host's `/api` surface, and
+  // the Host only accepts it because this composition root registered the
+  // provider that recognises it. Two things must hold: it registers (or every
+  // inner call is refused), and it registers ONCE per context (or every epoch
+  // bump leaves a duplicate provider behind).
+  const root = mkdtempSync(join(tmpdir(), 'pocket-index-auth-'))
+  const savedDshHome = process.env.DSH_HOME
+  const container = fakeContainer()
+  try {
+    process.env.DSH_HOME = root
+    apply(container.ctx, { locale: 'zh', port: 0 })
+    await waitFor(() => container.lines.some((line) => line.includes('Pocket bridge ready')))
+    assert.equal(container.registrations.length, 1, 'one provider for the one host context')
+    const [entry] = container.registrations
+    assert.equal(entry.withdrawn, false, 'and it is live, not installed then pulled')
+    assert.equal(typeof entry.provider.authenticate, 'function', 'what it registered is a provider')
+    // A request that does not carry the credential is not this provider's to
+    // answer: it must leave it to the next one rather than mint a Peer.
+    assert.equal(entry.provider.authenticate({ headers: new Headers() }), undefined)
+    assert.deepEqual(container.peers, [], 'no Peer was minted for a request it does not own')
+    // Re-injecting into the SAME context is a reload, not a second credential.
+    await container.injectWith(container.hostCtx)
+    assert.equal(container.registrations.length, 1, 'the same context is not registered twice')
+  } finally {
+    await dispose(container)
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a new host context gets its own registration, and it accepts the bridge credential', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pocket-index-auth2-'))
+  const savedDshHome = process.env.DSH_HOME
+  const container = fakeContainer()
+  const second = fakeContainer()
+  try {
+    process.env.DSH_HOME = root
+    apply(container.ctx, { locale: 'zh', port: 0 })
+    await waitFor(() => container.lines.some((line) => line.includes('Pocket bridge ready')))
+    const bridge = __pocketTestState(container.ctx)?.bridge
+    assert.ok(bridge, 'the bridge the credential belongs to is live')
+    // A reloaded host hands over a new `connection` object while the bridge is
+    // reused: the registration has to follow the context, not the instance.
+    await container.injectWith(second.hostCtx)
+    assert.equal(container.registrations.length, 1, 'the first context keeps its one')
+    assert.equal(second.registrations.length, 1, 'the new context gets one of its own')
+    assert.notEqual(
+      second.registrations[0].provider,
+      container.registrations[0].provider,
+      'a fresh provider for the fresh context'
+    )
+    // And the pair actually works: presenting the credential the bridge holds is
+    // admitted as the owner, with one Peer minted and reused after that.
+    const credential = bridge.options.innerAuth.credential
+    const admitted = second.registrations[0].provider.authenticate({ headers: new Headers(credential) })
+    assert.deepEqual(admitted?.principal, { kind: 'owner' }, 'the header buys the owner principal')
+    assert.equal(
+      second.registrations[0].provider.authenticate({ headers: new Headers(credential) }),
+      admitted,
+      'the second admission reuses the Peer'
+    )
+    assert.equal(second.peers.length, 1, 'one Peer, not one per request')
+  } finally {
+    // Both effects own a teardown, and only the NEWEST one matches the holder's
+    // generation — the older one is the reload the newer one supersedes, which
+    // `scheduleBridgeTeardown` deliberately drops. Run both, then wait on the
+    // holder the bridge actually lives under.
+    for (const teardown of [...container.hostCtx.disposers, ...second.hostCtx.disposers]) {
+      try {
+        await teardown?.()
+      } catch {
+        /* the disposer is best effort in a test */
+      }
+    }
+    await waitFor(() => __pocketTestState(container.ctx)?.bridge === undefined)
     if (savedDshHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = savedDshHome
     rmSync(root, { recursive: true, force: true })

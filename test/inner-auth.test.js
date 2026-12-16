@@ -1,17 +1,24 @@
 // WP-OPS-BRIDGE B2 / inner-auth end-to-end.
 //
-// Two invariants of the inner credential had ZERO coverage before this file,
-// because the shared test harness stubs `innerAuth` as `ready: async () =>
-// undefined`: the bridge's whole loop back into the Host ran with no cookie at
-// all, so nothing on disk proved the chain works.
+// The bridge's loop back into the Host runs on one credential: a header object
+// generated in this process, whose value the Host has been told to accept because
+// the plugin registers an AuthenticationProvider carrying it. Nothing is
+// redeemed and nothing expires, so what has to stay true is narrow and complete:
 //
-//   ① every bridge→Host request declares `content-type: application/json` — the
-//      Host `/api` surface is a json-wire Remote gateway, and the body-less GET
-//      (session export) used to be the one call that left without it;
-//   ② the redeemed `dsh-auth-…` cookie NEVER travels back out to a phone — it is
-//      a process credential that can call the Host directly, so leaking it in a
-//      response header or body hands the handset (or anything that can read a
-//      response) the desktop's own authority.
+//   ① `ready()` hands out one constant, single-header, 64-hex credential for the
+//      life of the process — `invalidate()` cannot make it drift;
+//   ② the registered provider admits exactly a request that presents that value,
+//      in either header representation the registry passes through (`Headers` on
+//      the Fetch path, a plain record on the node:http path), and leaves every
+//      other request to the next provider instead of throwing;
+//   ③ every bridge→Host call carries the header — and still declares the json
+//      content type the `/api` surface speaks (a body-less GET used to be the one
+//      call that left without it);
+//   ④ the credential NEVER travels back out to a phone: it is a process
+//      credential that can call the Host directly, so a phone that received it
+//      would hold the desktop's own authority;
+//   ⑤ a phone's own cookie cannot satisfy the inner check — the Host has no
+//      loopback exemption, which is the whole reason the credential exists.
 //
 // Self-contained on purpose: `test/helpers.js` is shared with the pages chain
 // while this change runs, and editing it would make both workers red at once.
@@ -23,11 +30,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { LanMobileBridge } from '../lib/bridge.js'
-import { createInnerAuth } from '../lib/inner-auth.js'
+import { createInnerAuth, createInnerAuthProvider } from '../lib/inner-auth.js'
 
-const INNER_PAIR = 'dsh-auth-' + 'A'.repeat(43) + '=INNER-CREDENTIAL-DO-NOT-LEAK'
-const INNER_VALUE = 'INNER-CREDENTIAL-DO-NOT-LEAK'
-const LAUNCH_TOKEN = 'launch-token-1'
+/** One process secret: 32 random bytes, hex. */
+const SECRET_PATTERN = /^[0-9a-f]{64}$/
 
 /** fetch-shaped request over node:http with no keep-alive pool. */
 function request(url, options = {}) {
@@ -72,15 +78,23 @@ function request(url, options = {}) {
   })
 }
 
+/** The single header name and value the handle produces. */
+async function credentialOf(innerAuth) {
+  const credential = await innerAuth.ready()
+  const names = Object.keys(credential)
+  assert.equal(names.length, 1, `exactly one header, saw ${names.join(',')}`)
+  return { name: names[0], value: credential[names[0]] }
+}
+
 /**
- * A Host that redeems a launch token into the browser-auth cookie and refuses
- * every `/api` call that does not carry it — the way the connection plugin does.
- * Records each inbound request so the assertions can read the wire, not the code.
+ * A Host that refuses every `/api` call which does not present the process
+ * credential — the way the connection plugin refuses one no registered provider
+ * admits. Records each inbound request so the assertions read the wire, not the
+ * code. `turn` is armed only for the credential the Host was told to accept.
  */
-function startFakeHost() {
+function startFakeHost(credential) {
   /** @type {Array<{ method: string, path: string, headers: Record<string, string|string[]> }>} */
   const inbound = []
-  let redemptions = 0
 
   const server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://fake-host')
@@ -88,28 +102,14 @@ function startFakeHost() {
     req.on('data', (chunk) => chunks.push(chunk))
     req.on('end', () => {
       inbound.push({ method: req.method ?? '?', path: u.pathname, headers: req.headers })
-      // v2 API exchange: /connect carries the token and exactly one interactions=none.
-      if (u.pathname === '/connect' && u.searchParams.get('token') === LAUNCH_TOKEN && u.searchParams.getAll('interactions').length === 1 && u.searchParams.get('interactions') === 'none') {
-        redemptions += 1
-        // Two cookies in one header, the second with an `Expires` that contains a
-        // comma — the exact shape a naive split would break on.
-        res.writeHead(302, {
-          'cache-control': 'no-store',
-          location: './api/remote.mux',
-          'set-cookie': `${INNER_PAIR}; Path=/; HttpOnly; SameSite=Strict, other=1; Path=/; Expires=Wed, 29 Oct 2026 10:00:00 GMT`,
-        })
-        res.end()
-        return
-      }
       if (!u.pathname.startsWith('/api/')) {
         res.writeHead(404).end()
         return
       }
-      const cookie = String(req.headers.cookie ?? '')
-      if (!cookie.includes('dsh-auth-')) {
+      if (req.headers[credential.name] !== credential.value) {
         // The inner check has no loopback exemption on this line: a phone cookie
         // cannot satisfy it, and the bridge has to present its own credential.
-        res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' }).end('browser auth required')
+        res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' }).end('inner credential required')
         return
       }
       // The Host endpoint is the dotted one; the phone-facing route is
@@ -146,7 +146,6 @@ function startFakeHost() {
     server.listen(0, '127.0.0.1', () => resolve({
       url: `http://127.0.0.1:${String(server.address().port)}`,
       inbound,
-      redemptions: () => redemptions,
       stop: () => new Promise((done) => {
         server.closeAllConnections()
         server.close(() => done())
@@ -155,16 +154,18 @@ function startFakeHost() {
   })
 }
 
-/** Boot the real bridge with the REAL inner-auth chain against the fake Host. */
-async function startRealChain(hostUrl) {
+/** Boot the real bridge with the real credential handle against the fake Host. */
+async function startRealChain() {
   const root = mkdtempSync(join(tmpdir(), 'pocket-inner-auth-'))
   const savedDshHome = process.env.DSH_HOME
   const savedDshMobilePort = process.env.DSH_MOBILE_PORT
   process.env.DSH_HOME = root
   process.env.DSH_MOBILE_PORT = ''
-  const innerAuth = createInnerAuth(() => `${hostUrl}/?token=${LAUNCH_TOKEN}`)
+  const innerAuth = createInnerAuth()
+  const credential = await credentialOf(innerAuth)
+  const host = await startFakeHost(credential)
   const bridge = new LanMobileBridge({
-    harnessUrl: () => hostUrl,
+    harnessUrl: () => host.url,
     innerAuth,
     locale: 'zh',
     port: 0,
@@ -184,6 +185,7 @@ async function startRealChain(hostUrl) {
 
   async function stop() {
     await bridge.stop()
+    await host.stop()
     if (savedDshHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = savedDshHome
     if (savedDshMobilePort === undefined) delete process.env.DSH_MOBILE_PORT
@@ -191,29 +193,68 @@ async function startRealChain(hostUrl) {
     rmSync(root, { recursive: true, force: true })
   }
 
-  return { bridge, base, mobileCookie, innerAuth, stop }
+  return { bridge, base, mobileCookie, innerAuth, credential, host, stop }
 }
 
-test('inner-auth redeems the launch token and keeps only the browser-auth pair', async () => {
-  const host = await startFakeHost()
-  try {
-    const innerAuth = createInnerAuth(() => `${host.url}/?token=${LAUNCH_TOKEN}`)
-    const cookie = await innerAuth.ready()
-    assert.equal(cookie, INNER_PAIR, 'exactly the name=value pair, no attributes')
-    assert.equal(await innerAuth.ready(), cookie, 'cached: the token is single-use and is not burned twice')
-    assert.equal(host.redemptions(), 1, 'one redemption per credential')
-    assert.ok(host.inbound.every((entry) => entry.path !== '/'), 'the v1 root exchange is never requested')
-    innerAuth.invalidate()
-    assert(await innerAuth.ready(), 'and a re-issue works after invalidation')
-    assert.equal(host.redemptions(), 2)
-  } finally {
-    await host.stop()
-  }
+test('the process credential is one constant hex header for the life of the handle', async () => {
+  const innerAuth = createInnerAuth()
+  const first = await innerAuth.ready()
+  const { name, value } = await credentialOf(innerAuth)
+  assert.match(value, SECRET_PATTERN, `32 random bytes as hex, saw ${value.length} chars`)
+  assert.equal(await innerAuth.ready(), first, 'the same frozen object every time, not a copy')
+  assert.equal(Object.isFrozen(first), true, 'a consumer cannot write the credential back')
+  innerAuth.invalidate()
+  assert.equal(await innerAuth.ready(), first, 'invalidating cannot make a constant credential drift')
+  assert.equal(Object.keys(await innerAuth.ready())[0], name, 'and the header name is stable too')
 })
 
-test('every bridge→Host /api call carries the json content type and the inner cookie', async () => {
-  const host = await startFakeHost()
-  const chain = await startRealChain(host.url)
+test('the provider admits exactly the request that presents the secret', async () => {
+  const secret = 'a'.repeat(64)
+  const header = Object.keys(createInnerAuth().credential)[0]
+  const peer = { principal: { kind: 'owner' }, signal: { aborted: false } }
+  const minted = []
+  const provider = createInnerAuthProvider({
+    connection: {
+      createPeer: (options) => {
+        minted.push(options)
+        return peer
+      },
+    },
+    credential: { [header]: secret },
+  })
+
+  assert.equal(provider.authenticate({ headers: new Headers({ [header]: secret }) }), peer, 'the Fetch representation is read with get()')
+  assert.equal(provider.authenticate({ headers: { [header]: secret } }), peer, 'a plain record is read too')
+  assert.equal(
+    provider.authenticate({ headers: { [header.toUpperCase()]: secret } }),
+    peer,
+    'record header names keep the caller casing, so the lookup ignores it',
+  )
+  assert.equal(minted.length, 1, 'one owner Peer, minted on first admission and reused after')
+  assert.deepEqual(minted[0], { principal: { kind: 'owner' } }, 'the Peer speaks for the owner principal')
+
+  assert.equal(provider.authenticate({ headers: new Headers() }), undefined, 'no header, no claim')
+  assert.equal(provider.authenticate({ headers: { [header]: 'b'.repeat(64) } }), undefined, 'a same-length wrong value is refused')
+  assert.equal(provider.authenticate({ headers: { [header]: `${secret}0` } }), undefined, 'a longer value is refused, not truncated')
+  assert.equal(provider.authenticate({ headers: { [header]: secret.slice(0, 32) } }), undefined, 'a prefix is refused')
+  assert.equal(provider.authenticate({ headers: undefined }), undefined, 'a request with no headers at all is simply not ours')
+  assert.equal(minted.length, 1, 'a refusal never mints a Peer')
+
+  const broken = createInnerAuthProvider({
+    connection: { createPeer: () => { throw new Error('connection: cannot create a Peer after disposal') } },
+    credential: { [header]: secret },
+  })
+  assert.equal(broken.authenticate({ headers: { [header]: secret } }), undefined, 'a Host that cannot mint answers "not mine", it does not throw')
+
+  assert.throws(
+    () => createInnerAuthProvider({ connection: {}, credential: {} }),
+    /exactly one header/,
+    'a credential with no header is a programming error, caught at construction',
+  )
+})
+
+test('every bridge→Host /api call carries the credential header and the json content type', async () => {
+  const chain = await startRealChain()
   try {
     const headers = { cookie: chain.mobileCookie, 'content-type': 'application/json' }
     const status = await request(`${chain.base}/api/status`, { headers })
@@ -229,8 +270,8 @@ test('every bridge→Host /api call carries the json content type and the inner 
     const exportRes = await request(`${chain.base}/api/session-export?sessionId=sess-inner`, { headers })
     assert.equal(exportRes.status, 200)
 
-    const inner = host.inbound.filter((entry) => entry.path.startsWith('/api/'))
-    assert.ok(inner.length >= 3, `the Host was reached at least three times, saw ${String(inner.length)} — the boot history probe retired with the focus jump`)
+    const inner = chain.host.inbound.filter((entry) => entry.path.startsWith('/api/'))
+    assert.ok(inner.length >= 3, `the Host was reached at least three times, saw ${String(inner.length)}`)
     for (const entry of inner) {
       const declared = Object.keys(entry.headers).find((name) => name.toLowerCase() === 'content-type')
       assert.equal(
@@ -238,20 +279,22 @@ test('every bridge→Host /api call carries the json content type and the inner 
         'application/json',
         `${entry.method} ${entry.path} must declare the json wire it is speaking`,
       )
-      assert.match(String(entry.headers.cookie ?? ''), /dsh-auth-/, `${entry.path} must carry the process credential`)
+      assert.equal(
+        entry.headers[chain.credential.name],
+        chain.credential.value,
+        `${entry.method} ${entry.path} must carry the process credential`,
+      )
     }
     // Both verb shapes are covered: the RPC is a POST with a body, the export a
     // GET with none — the one that used to leave without a content type.
     assert.ok(inner.some((entry) => entry.method === 'GET'), 'a body-less GET is in the set being asserted')
   } finally {
     await chain.stop()
-    await host.stop()
   }
 })
 
 test('the inner credential never travels back out to a phone', async () => {
-  const host = await startFakeHost()
-  const chain = await startRealChain(host.url)
+  const chain = await startRealChain()
   try {
     const headers = { cookie: chain.mobileCookie, 'content-type': 'application/json' }
     const surfaces = [
@@ -268,10 +311,10 @@ test('the inner credential never travels back out to a phone', async () => {
     assert.ok(surfaces.every((entry) => entry.status < 500), `the surfaces answered, got ${surfaces.map((entry) => String(entry.status)).join(',')}`)
     for (const entry of surfaces) {
       const headerBlob = JSON.stringify(entry.headers.raw)
-      assert.ok(!headerBlob.includes(INNER_VALUE), 'no response header carries the inner credential')
-      assert.ok(!headerBlob.includes('dsh-auth-'), 'no response header carries the inner cookie name either')
-      assert.ok(!entry.bodyBytes.includes(INNER_VALUE), 'no response body carries it')
-      // What a phone IS handed stays exactly the two cookies it should have.
+      assert.ok(!headerBlob.includes(chain.credential.value), 'no response header carries the process credential')
+      assert.ok(!headerBlob.includes(chain.credential.name), 'not even its header name is echoed back')
+      assert.ok(!entry.bodyBytes.includes(chain.credential.value), 'no response body carries it')
+      // What a phone IS handed stays exactly the cookies it should have.
       const setCookie = String(entry.headers.get('set-cookie') ?? '')
       assert.ok(!/dsh-auth-/.test(setCookie), `the browser-auth cookie is never issued to a handset: ${setCookie}`)
     }
@@ -279,16 +322,13 @@ test('the inner credential never travels back out to a phone', async () => {
     assert.match(chain.mobileCookie, /^dsh_mobile=/)
   } finally {
     await chain.stop()
-    await host.stop()
   }
 })
 
 test('a phone cookie presented to the Host surface is not the inner credential', async () => {
-  // The reason the redemption exists: the bridge may not satisfy the inner check
-  // by forwarding whatever the handset sent. Assert the Host sees the inner pair
-  // even when the phone asked with a cookie that has no authority of its own.
-  const host = await startFakeHost()
-  const chain = await startRealChain(host.url)
+  // The bridge may not satisfy the inner check by forwarding whatever the handset
+  // sent: a phone's cookie has no authority on the Host's own `/api` surface.
+  const chain = await startRealChain()
   try {
     // D1（2026-12-01 cold-open prewarm gate）：start() 的预热读在 startRealChain 返回后才落地，
     // 与被测的未配对请求无关；压平退避收干后，Host 侧留下的是**预热那趟桥凭据读**——
@@ -302,10 +342,7 @@ test('a phone cookie presented to the Host surface is not the inner credential',
       headers: { cookie: 'dsh_mobile=not-a-real-session', 'content-type': 'application/json' },
     })
     assert.equal(rpc.status, 401, 'an unpaired handset gets refused by the bridge before any inner call')
-    // (a) Host 侧 /api 条目恰好是 D1 预热那趟的三条桥凭据读（session/list + settings/describe
-    // + modelCatalog，lib/bridge.js:9290-9301 的一次 Promise.all）。精确排除这三条——
-    // 不是把「Host 一条 /api 都没见过」降级成「手机那个 cookie 值没被转发」。
-    const apiEntries = host.inbound.filter((entry) => entry.path.startsWith('/api/'))
+    const apiEntries = chain.host.inbound.filter((entry) => entry.path.startsWith('/api/'))
     assert.equal(apiEntries.length, 3, 'the Host saw exactly the prewarm reads and nothing else: ' + JSON.stringify(apiEntries.map((entry) => entry.path)))
     assert.deepEqual(
       apiEntries.map((entry) => entry.path).sort(),
@@ -313,173 +350,21 @@ test('a phone cookie presented to the Host surface is not the inner credential',
       'the three Host reads are the prewarm ones, in full'
     )
     for (const entry of apiEntries) {
-      const cookie = String(entry.headers?.cookie ?? '')
-      assert.match(cookie, /dsh-auth-/, `${entry.path} must carry the bridge's own inner credential`)
-      assert.ok(cookie.includes(INNER_VALUE), `${entry.path} must carry the redeemed inner credential, not the phone's`)
+      assert.equal(
+        entry.headers[chain.credential.name],
+        chain.credential.value,
+        `${entry.path} must carry the bridge's own inner credential`,
+      )
     }
     // (b) 手机递来的那个 cookie 值，一次都没有到过 Host——换值的 cookie、别的头、别的形态
     // 都一样。这半条不许退化成「只看 cookie 头」。
     const phoneValue = 'not-a-real-session'
     assert.deepEqual(
-      host.inbound.filter((entry) => JSON.stringify(entry.headers ?? {}).includes(phoneValue)),
+      chain.host.inbound.filter((entry) => JSON.stringify(entry.headers ?? {}).includes(phoneValue)),
       [],
       'the Host was never asked to trust anything the phone presented'
     )
   } finally {
     await chain.stop()
-    await host.stop()
   }
-})
-
-// ---------------------------------------------------------------------------
-// RA-1 / RA-4 (rescan-auth): the redemption must be bounded, and invalidating
-// it must actually take effect.
-//
-// Before this change `redeem()` sent no signal and `ready()` handed out one
-// promise that could stay pending forever, while `invalidate()` cleared only
-// the settled cache — so a stalled exchange pinned every caller, could not be
-// discarded, and its (already rejected) credential was written back into the
-// cache the moment it did settle.
-//
-// `node --test` has no default per-test timeout, so every await on a possibly
-// hung promise below is wrapped in a race against a local deadline: a
-// regression fails the assertion instead of hanging the run.
-// ---------------------------------------------------------------------------
-
-/** Resolve to `{ settled, value }` instead of hanging when the promise never settles. */
-function settlesWithin(promise, milliseconds) {
-  return Promise.race([
-    promise.then((value) => ({ settled: true, value })),
-    new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ settled: false }), milliseconds)
-      timer.unref?.()
-    }),
-  ])
-}
-
-test('a redemption that never answers releases its caller instead of pinning it', async () => {
-  // An honest stalled Host: the launch request is accepted and simply never
-  // answered, so only the redemption deadline can end the wait. The production
-  // deadline is 30 s; `AbortSignal.timeout` is a live, writable static that the
-  // module reads at call time, so it is shortened for the test and restored.
-  const held = []
-  const server = http.createServer(() => {
-    // Never respond.
-  })
-  server.on('connection', (socket) => held.push(socket))
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const { port } = server.address()
-  const originalTimeout = AbortSignal.timeout
-  AbortSignal.timeout = (milliseconds) => originalTimeout(Math.min(milliseconds, 50))
-  try {
-    const innerAuth = createInnerAuth(
-      () => `http://127.0.0.1:${String(port)}/connection/launch?token=${LAUNCH_TOKEN}`,
-    )
-    const first = await settlesWithin(innerAuth.ready(), 2000)
-    assert.equal(first.settled, true, 'the deadline ended the stalled redemption')
-    assert.equal(first.value, undefined, 'a stalled redemption yields no credential, it does not throw')
-    // The in-flight slot was cleared too, so the handle is usable rather than
-    // permanently attached to a dead exchange.
-    const second = await settlesWithin(innerAuth.ready(), 2000)
-    assert.equal(second.settled, true, 'the next call is not stuck behind the dead exchange')
-  } finally {
-    AbortSignal.timeout = originalTimeout
-    for (const socket of held) socket.destroy()
-    await new Promise((resolve) => server.close(resolve))
-  }
-})
-
-test('the redemption always carries a deadline, and a caller signal joins it', async () => {
-  /** @type {any} */
-  let seen
-  const innerAuth = createInnerAuth(
-    () => 'http://inner.invalid/connection/launch?token=t',
-    async (_url, init) => {
-      seen = init
-      return { headers: { get: () => null } }
-    },
-  )
-  await innerAuth.ready()
-  assert.ok(seen.signal instanceof AbortSignal, 'the exchange is always cancellable')
-
-  const controller = new AbortController()
-  const other = createInnerAuth(
-    () => 'http://inner.invalid/connection/launch?token=t',
-    async (_url, init) => {
-      seen = init
-      return { headers: { get: () => null } }
-    },
-  )
-  await other.ready(controller.signal)
-  controller.abort()
-  assert.equal(seen.signal.aborted, true, 'the caller signal is combined into the redemption signal')
-
-  const already = new AbortController()
-  already.abort()
-  assert.equal(await other.ready(already.signal), undefined, 'an already-aborted caller starts nothing')
-})
-
-test('invalidate() discards an exchange that is still in flight', async () => {
-  let redemptions = 0
-  /** @type {() => void} */
-  let releaseFirst
-  const firstGate = new Promise((resolve) => {
-    releaseFirst = resolve
-  })
-  const innerAuth = createInnerAuth(
-    () => `http://inner.invalid/connection/launch?token=${LAUNCH_TOKEN}`,
-    async () => {
-      redemptions += 1
-      const mine = redemptions
-      if (mine === 1) await firstGate
-      return { headers: { get: () => `dsh-auth-g${String(mine)}=value-${String(mine)}` } }
-    },
-  )
-  const stale = innerAuth.ready() // exchange #1, still pending
-  innerAuth.invalidate() // the Host just rejected generation 1
-  const fresh = innerAuth.ready() // must not join the rejected exchange
-  releaseFirst()
-  assert.equal(await fresh, 'dsh-auth-g2=value-2', 'invalidation started a fresh redemption')
-  assert.equal(await stale, 'dsh-auth-g1=value-1', 'the older exchange still answers its own caller')
-  assert.equal(redemptions, 2, 'exactly one new redemption, no concurrent duplicate')
-  assert.equal(await innerAuth.ready(), 'dsh-auth-g2=value-2', 'the stale value did not repopulate the cache')
-  assert.equal(redemptions, 2, 'and nothing was redeemed again')
-})
-
-test('a cached credential expires so the next call re-redeems', async () => {
-  // RA-3 (rescan-auth): the cache used to have no age, so a consumer that has
-  // no 401 retry of its own (the mux carrier, the session stream) kept
-  // presenting a credential the Host had already rotated away.
-  let redemptions = 0
-  const innerAuth = createInnerAuth(
-    () => `http://inner.invalid/connection/launch?token=${LAUNCH_TOKEN}`,
-    async () => {
-      redemptions += 1
-      return { headers: { get: () => `dsh-auth-g${String(redemptions)}=value-${String(redemptions)}` } }
-    },
-    { ttlMs: 40 },
-  )
-  assert.equal(await innerAuth.ready(), 'dsh-auth-g1=value-1')
-  assert.equal(await innerAuth.ready(), 'dsh-auth-g1=value-1', 'inside the TTL the copy is reused')
-  assert.equal(redemptions, 1, 'so the single-use token is not burned on every call')
-  await new Promise((resolve) => setTimeout(resolve, 60))
-  assert.equal(await innerAuth.ready(), 'dsh-auth-g2=value-2', 'past the TTL it is re-redeemed')
-  assert.equal(redemptions, 2, 'exactly once, not once per caller')
-})
-
-test('the cached credential is bounded well inside the host cookie lifetime', async () => {
-  // The host issues the browser-auth cookie for 30 days by default. The bridge
-  // must distrust its own copy long before the host would reject it, otherwise
-  // a rotation leaves the retry-less consumers stuck on a dead credential.
-  const { INNER_AUTH_TTL_MS, INNER_AUTH_TIMEOUT_MS } = await import('../lib/inner-auth.js')
-  assert.ok(INNER_AUTH_TTL_MS > 0, 'there is a TTL at all')
-  assert.ok(
-    INNER_AUTH_TTL_MS < 24 * 60 * 60 * 1000,
-    `the TTL is shorter than a day, saw ${String(INNER_AUTH_TTL_MS)}ms`,
-  )
-  assert.ok(INNER_AUTH_TIMEOUT_MS > 0, 'the redemption deadline is real')
-  assert.ok(
-    INNER_AUTH_TIMEOUT_MS <= 60_000,
-    `the deadline is bounded, saw ${String(INNER_AUTH_TIMEOUT_MS)}ms`,
-  )
 })
