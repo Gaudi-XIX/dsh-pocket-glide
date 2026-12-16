@@ -1990,6 +1990,83 @@ test('start retry: a spawn error is not re-dialled', async () => {
   })
 })
 
+// The two takeover windows the redial has to stand down in: during the wait
+// (the new post-sleep check) and inside the failure tick (the check in `catch`).
+test('start retry: a takeover during the wait is not redialled and keeps its carrier', async () => {
+  const made = []
+  const logs = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    startRetryDelays: [40],
+    timeoutMs: 400,
+    log: (line) => logs.push(line),
+  })
+  const settled = pending.then((value) => ({ value }), (error) => ({ error }))
+  await waitForDial(() => made.length === 1, 'the first dial')
+  made[0].stderr.push(Buffer.from('failed to request quick Tunnel: lookup api.trycloudflare.com: no such host\n', 'utf8'))
+  made[0].exitCode = 1
+  made[0].emit('close', 1, null)
+
+  // The second tap lands inside the 40 ms wait and owns the slot from then on.
+  const second = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    timeoutMs: 400,
+  })
+  await waitForDial(() => made.length === 2, 'the takeover dial')
+  made[1].stderr.push(Buffer.from('compiling https://bbb-22.trycloudflare.com for 127.0.0.1:43127\n', 'utf8'))
+  const carrier = await second
+
+  const outcome = await settled
+  assert.equal(carrier.url, 'https://bbb-22.trycloudflare.com', 'the takeover owns the tunnel')
+  assert.equal(made.length, 2, 'the surrendered start must not dial a third time')
+  assert.deepEqual(made[1].killed, [], 'the live carrier is left alone')
+  assert.equal(outcome.error.startAttempts, 1, 'the caller can see the rung that was spent before yielding')
+  assert.match(outcome.error.message, /failed to request quick Tunnel/, 'the error keeps its own tail')
+  assert.ok(logs.some((line) => line.includes('reason=takeover')), 'the surrender is named in the log')
+  await carrier.stop()
+})
+
+test('start retry: a takeover inside the failure tick owns the slot and the redial stands down', async () => {
+  const made = []
+  const logs = []
+  const pending = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    startRetryDelays: [0],
+    timeoutMs: 400,
+    log: (line) => logs.push(line),
+  })
+  const settled = pending.then((value) => ({ value }), (error) => ({ error }))
+  await waitForDial(() => made.length === 1, 'the first dial')
+  // Queue the second tap first, so its ensure continuation reaches the slot
+  // ahead of the catch continuation this same tick is about to release.
+  const second = startCloudflareQuickTunnel({
+    port: 43127,
+    ensureImpl: NAMED_STUB_ENSURE,
+    spawnImpl: recordingSpawn(made),
+    timeoutMs: 400,
+  })
+  made[0].stderr.push(Buffer.from('failed to request quick Tunnel: lookup api.trycloudflare.com: no such host\n', 'utf8'))
+  made[0].exitCode = 1
+  made[0].emit('close', 1, null)
+  await waitForDial(() => made.length === 2, 'the takeover dial')
+  made[1].stderr.push(Buffer.from('compiling https://bbb-22.trycloudflare.com for 127.0.0.1:43127\n', 'utf8'))
+  const carrier = await second
+
+  const outcome = await settled
+  assert.equal(carrier.url, 'https://bbb-22.trycloudflare.com', 'the same-tick tap owns the tunnel')
+  assert.equal(made.length, 2, 'the catch-time check stands the redial down')
+  assert.deepEqual(made[1].killed, [], 'the live carrier is left alone')
+  assert.equal(outcome.error.startAttempts, undefined, 'no rung was entered, so there is no count to report')
+  assert.equal(logs.some((line) => line.includes('retrying attempt=')), false, 'the redial never started')
+  await carrier.stop()
+})
+
 test('P0-2: the idle window is raised to 20 s; the probe never lands after the timeout it shares (AC3.5)', () => {
   const src = fs.readFileSync(fileURLToPath(new URL('../lib/bridge.js', import.meta.url)), 'utf8')
   const probe = Number(/setKeepAlive\(true, ([\d_]+)\)/.exec(src)[1].replaceAll('_', ''))
