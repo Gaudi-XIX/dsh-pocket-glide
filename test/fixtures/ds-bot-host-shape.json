@@ -1,13 +1,13 @@
 {
   "package": "ds-bot",
-  "pinnedAt": "2026-12-15",
-  "version": "0.4.12",
+  "pinnedAt": "2026-12-16",
+  "version": "0.4.13",
   "measuredFrom": "F:/AgentData/dsh/data/profiles/desktop/node_modules/ds-bot",
   "sources": {
     "src/host/channel.js": "0eda2f31831e903a086928015248bcc80f935d18a1f27c72b2b62089279dd3bb",
     "src/host/turns.js": "fc6ef2131d9d849ff90fc6df1e2800c74a140280012abf4f4707d658d586f20c",
     "src/host/approvals.js": "e487f6f864bef3babb6c330b0daacfd15e628397f0d33f0468c6fb1bbca7d373",
-    "src/host/parts.js": "1614eaf9452084c21f5b8408f932c92b8ee4ec213aa9b77b8f480ffaa071c9c2",
+    "src/host/parts.js": "16d36b385985ec0316f3e7c507688df4412bc438457c81af2c4098daa310473c",
     "src/host/store.js": "8409eb3ffa616a83079b1e8b3a772d664204f97f1c25cb152181f211198fdde2"
   },
   "contracts": [
