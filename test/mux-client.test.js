@@ -27,6 +27,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createMuxMonitor } from '../lib/mux-client.js'
 import { streamSession } from '../lib/session-stream.js'
+import { INNER_AUTH_HEADER } from '../lib/inner-auth.js'
 
 // ---------------------------------------------------------------------------
 // Fake platform WebSocket
@@ -158,7 +159,7 @@ function muxHarness(bases) {
       // reaches innerAuth.ready so a test can assert it is forwarded verbatim.
       ready: async (signal) => {
         seen.readySignal = signal
-        return 'dsh-auth-test=1'
+        return { [INNER_AUTH_HEADER]: 'dsh-auth-test=1' }
       },
       invalidate: () => invalidations.push(1),
     },
@@ -320,7 +321,7 @@ function sseHarness() {
     options: {
       harnessUrl: () => 'http://127.0.0.1:46001',
       innerAuth: {
-        ready: async () => 'dsh-auth-test=1',
+        ready: async () => ({ [INNER_AUTH_HEADER]: 'dsh-auth-test=1' }),
         invalidate: () => invalidations.push(1),
       },
     },

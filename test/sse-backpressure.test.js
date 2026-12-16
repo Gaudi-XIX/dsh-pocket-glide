@@ -19,6 +19,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { streamSession, SSE_DRAIN_TIMEOUT_MS } from '../lib/session-stream.js'
+import { INNER_AUTH_HEADER } from '../lib/inner-auth.js'
 
 // ---------------------------------------------------------------------------
 // A response that can be told to stop draining, exactly like a socket whose
@@ -119,7 +120,7 @@ function harness({ drainTimeoutMs = SSE_DRAIN_TIMEOUT_MS } = {}) {
   const bridge = {
     options: {
       harnessUrl: () => 'http://127.0.0.1:46999',
-      innerAuth: { ready: async () => 'dsh-auth-test=1', invalidate: () => {} },
+      innerAuth: { ready: async () => ({ [INNER_AUTH_HEADER]: 'dsh-auth-test=1' }), invalidate: () => {} },
     },
     sessionStreamAborts: new Set(),
     // No status frame on a timer: these tests are about the frames under test.
