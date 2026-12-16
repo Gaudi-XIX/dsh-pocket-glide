@@ -166,10 +166,10 @@ test('⑥ 插件仓内不放归档（死码不得躺在可加载树里）', () =
 // 钉的是哪句语义：本仓的实际形态（README 形态节 + `dsh.bundle.patch` 装载链）。旧值
 // 「Independent lightweight bridge」在 npm 页与宿主插件列表里会被读成「独立进程的桥」，
 // 而 README 已经用整节压住这个误读；「phone-native」是退役身份（AGENTS.md 硬约束 1/6：
-// `dsh-phone-native` 目录已不存在，pocket 由它更名演进）。钉的是**类别词**（plugin）与两个
+// `dsh-phone-native` 目录已不存在，pocket 由它更名演进）。钉的是**类别词**（plugin／插件）与两个
 // 会撒谎的字面，不钉整句措辞——句子可以润色，撒谎不许。
 test('⑦ 包描述自述为插件，不暗示独立服务，不带退役身份', () => {
-  assert.match(pkg.description, /\bplugin\b/i, '元数据必须把这东西说成插件')
+  assert.match(pkg.description, /\bplugin\b|插件/i, '元数据必须把这东西说成插件')
   assert.doesNotMatch(pkg.description, /independent/i, '旧措辞的「Independent」= 独立进程暗示，与 README 形态节相反')
   assert.doesNotMatch(pkg.description, /standalone/i, '同上：不许换皮回「可单独起」')
   assert.doesNotMatch(pkg.description, /phone-native/i, '退役包身份不得回到元数据')
