@@ -82,15 +82,15 @@ function fakeContainer(options = {}) {
         peers.push(peer)
         return peer
       },
-      authentication: {
-        register(provider) {
-          const entry = { provider, withdrawn: false, withdrawals: 0 }
-          registrations.push(entry)
-          return () => {
-            entry.withdrawn = true
-            entry.withdrawals += 1
-          }
-        },
+    },
+    'connection.authentication': {
+      register(provider) {
+        const entry = { provider, withdrawn: false, withdrawals: 0 }
+        registrations.push(entry)
+        return () => {
+          entry.withdrawn = true
+          entry.withdrawals += 1
+        }
       },
     },
     webServer: options.webServer ?? {
