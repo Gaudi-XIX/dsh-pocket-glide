@@ -2,7 +2,7 @@
  * Register dsh-pocket-glide in a DSH profile (default: `desktop`).
  *
  * What it edits — exactly two places in `<DSH_HOME>/profiles/<profile>/package.json`:
- *   1. `dependencies["dsh-pocket-glide"] = "link:F:/defws/dsh-pocket-glide"`
+ *   1. `dependencies["dsh-pocket-glide"] = "link:D:/defws/dsh-pocket-glide"`
  *   2. `dsh.profile.bundles` — append the same package name if absent
  * It backs the file up first, and it never touches anything else in the profile.
  *
@@ -16,7 +16,7 @@
  *     source path is the whole hazard: writing an unresolvable `link:` into the
  *     live profile makes `pnpm install` fail with the registration already in
  *     place. This used to be possible here — the script shipped pointing at
- *     `F:/defws/dsh-phone-native`, a directory that no longer exists.
+ *     `D:/defws/dsh-phone-native`, a directory that no longer exists.
  *   - the profile package.json must parse as JSON.
  *
  * Usage:
@@ -43,7 +43,7 @@ import { fileURLToPath } from 'node:url'
 
 const PACKAGE_NAME = 'dsh-pocket-glide'
 /** Must match `package.json name`; the link target is this repo's source tree. */
-const LINK_PATH = 'link:F:/defws/dsh-pocket-glide'
+const LINK_PATH = 'link:D:/defws/dsh-pocket-glide'
 /** Files that make a directory a loadable copy of this plugin. */
 const REQUIRED_SOURCE_FILES = ['package.json', 'lib/index.js', 'client/client.js', 'cordis.patch.yml']
 

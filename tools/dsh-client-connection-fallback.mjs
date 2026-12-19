@@ -1,7 +1,7 @@
 // 重启/升级期补齐 profile 的 @deepseek-ai/dsh-client-connection。
 //
 // 背景（2026-12-02 定案）：profile 里这个包已退役——package.json 不留任何形式的
-// 依赖条目（用户决定，见 F:/DSBOT/docs/profile-client-connection-link-origin-20261202.md:60）。
+// 依赖条目（用户决定，见 D:/DSBOT/docs/profile-client-connection-link-origin-20261202.md:60）。
 // 但它是**宿主启动必需**：解析不到就 `DesktopHostFatalError: dsh: startup failed:
 // 1 required plugin did not activate`（实录见该文档 :64）。退役之后 pnpm 每次
 // install/update 都把它当孤儿移进 node_modules/.ignored（:41），所以「脚本拉起

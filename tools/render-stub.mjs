@@ -82,7 +82,7 @@ const server = createServer((req, res) => {
       const { method } = JSON.parse(body || '{}');
       let value;
       if (method === 'session.list') value = { items: [{ sessionId: 's-probe', running: true, projections: { asOfSeq: 10, values: { title: CONFIG.sessionTitle } } }], archivedSessionIds: [] };
-      else if (method === 'workspace.list') value = { items: [{ workspaceId: 'w1', title: 'defws', path: 'F:/defws', sessionIds: ['s-probe'] }] };
+      else if (method === 'workspace.list') value = { items: [{ workspaceId: 'w1', title: 'defws', path: 'D:/defws', sessionIds: ['s-probe'] }] };
       else if (method === 'settings.describe') value = { namespaces: [] };
       else if (method === 'session.history') value = { events: EVENTS, projections: PROJECTIONS, hasMore: false };
       else if (method === 'interaction.pending') value = CONFIG.pendingQuestion ?? null;

@@ -21,6 +21,14 @@
 .PARAMETER BridgePort
   Pocket 桥的真端口。不给（0）时在 DSH 进程的监听端口里用 GET /sw.js 认桥。
 
+.PARAMETER TaskName
+  发起方用的实际任务名。dsh-restart-now.ps1 按时间戳起名并传下来，本脚本跑完按这个名字
+  注销自己；不给时回落到 DSH-ReviveOnce（人工直跑不受影响）。
+
+.PARAMETER PostKillScript
+  停止宿主后、拉起前要执行的 PowerShell 脚本（绝对路径）。宿主本来就没在跑时同样执行；
+  -Rehearse 或强杀后仍有残留进程时跳过，并在日志里写明原因。
+
 .PARAMETER DryRun
   只打印解析出的 exe 与桥端口及其来源后退出 0：不关进程、不注册任务、不推送。
 
@@ -43,12 +51,15 @@ param(
   # 可选钩子：在「关掉 DSH 之后、拉起之前」执行。用来做只能趁宿主停止时干的活
   # （例如改 C:\Users\toast\.dsh\storages\workspace.json 的工作区路径 —— 运行中改
   # 会被宿主内存态回写还原，2026-10-19 18:02 实测）。不给就走原行为，一行不变。
-  [string]$PostKillScript,
+  [string]$PostKillScript = '',
   # 宿主自己的 exe 绝对路径：由 Pocket 桥在 arming 时刻经命令行传下来（那一刻宿主
   # 必然活着）。人工直接跑本脚本时不给，由下面「运行时解析」从运行中的宿主进程取。
   [string]$HostExePath = '',
   # Pocket 桥的真端口：同样由桥传下来。不给（0）时在 DSH 进程的监听端口里用 /sw.js 认桥。
   [int]$BridgePort = 0,
+  # 发起方用的实际任务名：dsh-restart-now.ps1 现在按时间戳起名并传过来，
+  # 本脚本跑完按这个名字注销自己。不给时回落到旧名字，人工直跑不受影响。
+  [string]$TaskName = 'DSH-ReviveOnce',
   # 只打印解析出的 exe 与桥端口及其来源，然后退出：不关任何进程、不注册任务、不推送。
   [switch]$DryRun
 )
@@ -63,7 +74,7 @@ $exePath     = $HostExePath
 $exeSource   = if ($HostExePath) { '-HostExePath 参数' } else { '' }
 $bridgePorts = @()
 if ($BridgePort -gt 0) { $bridgePorts = @($BridgePort) }
-$taskName    = 'DSH-ReviveOnce'
+$taskName    = $TaskName
 # 推送脚本住在消费方那一侧（pocket\tools\），因为它整条行为都来自 pocket\lib\ ——
 # 放在本目录会变成「脚本在这儿、lib 写死在别处」，一搬家就断。2026-10-11 搬迁。
 $selfDir     = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -197,25 +208,6 @@ try {
     }
     Log 'DSH 已关闭。'
 
-    # 钩子：宿主已停、还没拉起。整段自兜异常，绝不让它穿透到下面的「拉起」——
-    # 2026-10-09 11:30:28 的教训就是杀与拉之间抛了个错，机器停在「已死且无人拉」。
-    if ($PostKillScript) {
-      Log "执行 PostKill 钩子：$PostKillScript"
-      try {
-        if (-not (Test-Path -LiteralPath $PostKillScript)) {
-          throw "钩子脚本不存在: $PostKillScript"
-        }
-        $prevPref = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        $hookOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PostKillScript 2>&1) -join ' | '
-        $hookExit = $LASTEXITCODE
-        $ErrorActionPreference = $prevPref
-        Log "PostKill 结果：$hookOut (exit=$hookExit)"
-      } catch {
-        Log "[warn] PostKill 钩子抛错，仍继续拉起：$($_.Exception.Message)"
-      }
-    }
-
     # 清理累积的 dsh-auth-* cookies（防止 127.0.0.1 端口随机累积突破 16KB 导致 431 启动崩溃）
     try {
       $cleanScript = Join-Path $selfDir 'clean-auth-cookies.mjs'
@@ -234,6 +226,31 @@ try {
   } catch {
     # 关闭阶段无论出什么错，都必须往下走到第 2 步的拉起。
     Log "[warn] 关闭阶段抛错，仍继续拉起：$($_.Exception.Message)"
+  }
+
+  # 钩子：宿主已停、还没拉起。放在关闭分支之外，任务触发时 DSH 已经不在跑也要执行；
+  # 否则搬迁类钩子会被整段跳过（2026-12-19 20:05 实测：DSH 没在跑时迁移未执行）。
+  # 跳过也落一条日志：静默跳过会让「钩子没跑」事后与「钩子跑了没效果」分不开。
+  # 整段自兜异常，绝不让它穿透到下面的「拉起」。
+  if ($Rehearse -and $PostKillScript) {
+    Log '[rehearse] 跳过 PostKill 钩子（演练不动宿主）。'
+  } elseif ($PostKillScript -and (Get-DshPids).Count -eq 0) {
+    Log "执行 PostKill 钩子：$PostKillScript"
+    try {
+      if (-not (Test-Path -LiteralPath $PostKillScript)) {
+        throw "钩子脚本不存在: $PostKillScript"
+      }
+      $prevPref = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      $hookOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PostKillScript 2>&1) -join ' | '
+      $hookExit = $LASTEXITCODE
+      $ErrorActionPreference = $prevPref
+      Log "PostKill 结果：$hookOut (exit=$hookExit)"
+    } catch {
+      Log "[warn] PostKill 钩子抛错，仍继续拉起：$($_.Exception.Message)"
+    }
+  } elseif ($PostKillScript) {
+    Log '[warn] 宿主仍有残留进程，跳过 PostKill 钩子（不在运行中搬迁）。'
   }
 
   # 1.5) 投影缓存分批清理（2026-12-01）
