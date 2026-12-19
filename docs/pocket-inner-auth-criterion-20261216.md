@@ -6,7 +6,7 @@
 > **判据来源卡**：`b3cea980` → `58135e3e` → `1a41ea92`；归档卡 `F:/defws/.agents/flow/changes/archive/2026-12-16-fix-pocket-inner-auth-401/`。
 > **复核方式**：仓内命令在仓根直接重跑；宿主包在 `app.asar` 内（不是普通目录），`grep` 目标是按 asar 头解包后的 `dsh/node_modules/@deepseek-ai/dsh-client-connection/src`。
 > **写域声明**：本卡只新建本文件；`docs/` 既有文件与 `docs/` 之外零改动。
-> **相抵声明**：与 `docs/SPEC-ARCHITECTURE.md:131`「宿主内环凭证（`dsh-auth-` cookie / launch token）只存在于桥到宿主的服务端链路」相抵，以本文为准；SPEC 该句待后续卡更新，本卡不改既有文件。
+> **相抵声明**：本文原与 `docs/SPEC-ARCHITECTURE.md` 安全模型节「凭据隔离」条相抵；该条已由后续卡 `2026-12-17-fix-docs-inner-credential-spec` 就地更新为本文口径（不再称 `dsh-auth-` cookie / launch token，改述为进程内 `x-dsh-pocket-inner` 配对、由桥自注册 Provider 认回），SPEC 与本文现已一致，以本文为判据正本。
 
 ## 一句话判据
 

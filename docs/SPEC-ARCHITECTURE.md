@@ -128,8 +128,11 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
   页面只展示「本设备将于 … 失效」。桌面配对会话 `dsh_desktop` 是一个工作日档（`DESKTOP_COOKIE_TTL_MS` = 12h，
   `desktopCookieAttributes()` 现在把 `Max-Age=43200` 一起写出去，非 loopback 时同样加 `Secure`；过了这一档
   桌面重新兑换一次性的 `/desktop?k=` 链接）。
-- **凭据隔离**：宿主内环凭证（`dsh-auth-` cookie / launch token）只存在于桥到宿主的服务端链路，
-  **永不到达手机**；手机只持有 `dsh_mobile`，且只能调上面那张方法面。
+- **凭据隔离**：宿主内环凭证不再是可兑换的 `dsh-auth-` cookie / launch token——桥在进程内自造 32 字节 secret，
+  用常量 header `x-dsh-pocket-inner`（`lib/inner-auth.js` 的 `INNER_AUTH_HEADER`）随每次回环调用带上，
+  由桥自己在宿主 `connection.authentication.register` 注册的 Provider（`createInnerAuthProvider`）认回；
+  它是桥与宿主进程内的一对配对，没有兑换、没有缓存、没有 TTL，**永不到达手机**；手机只持有 `dsh_mobile`，
+  且只能调上面那张方法面。（`/connect` 换票仍在宿主里，但只给桌面客户端发票，插件拿不到 launch token。）
 - **SSE**：`/api/session/stream` 需 `dsh_mobile` + 可信来源；桥每 15s（`SSE_KEEPALIVE_MS`）写 `: ping` 保活，
   并每 30s（`SSE_STATUS_MS`）推连接状态帧；断线 EventSource 自动重连，快照对齐。`retry:` 不再是常量、
   以及载体丢失时补发的 `event: failure`，见下面「状态与错误面」那一节。
