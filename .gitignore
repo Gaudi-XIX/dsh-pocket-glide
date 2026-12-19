@@ -26,3 +26,9 @@ vendor/
 # host's `link:` loadable target, so an untracked scratch file here is also
 # loadable surface: keeping it out of `git status` keeps real changes visible.
 tmp/
+
+# Release residue (2026-12-20): legacy worktree checkouts, a stray test-created %SystemDrive%/, and pre-change backup batches — ignored, not deleted.
+.wt/
+_wt/
+%SystemDrive%/
+docs/backup/
