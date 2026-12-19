@@ -15,6 +15,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { startBridge } from './helpers.js'
 import { INNER_AUTH_HEADER } from '../lib/inner-auth.js'
+const oneHeaderCredential = (credential) => {
+  assert.deepEqual(Object.keys(credential), [INNER_AUTH_HEADER], 'the stub credential must be the single inner-auth header object')
+  return credential }
 
 /**
  * A Response that records what became of its body.
@@ -101,7 +104,7 @@ test('S2: the 401 that a retry replaces is released', async () => {
   const accepted = tracked(200, '{"ok":true}')
   const stub = useFetchStub([denied, accepted])
   t.bridge.options.innerAuth = {
-    ready: async () => ({ [INNER_AUTH_HEADER]: 'dsh-auth-credential' }),
+    ready: async () => oneHeaderCredential({ [INNER_AUTH_HEADER]: 'dsh-auth-credential' }),
     invalidate: () => {},
   }
   try {
