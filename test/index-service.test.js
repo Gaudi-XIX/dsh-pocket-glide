@@ -22,6 +22,7 @@ import { createServer } from 'node:http'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { Readable, Writable } from 'node:stream'
 import { apply, notReadyBody, describeListenFailure, __pocketTestState } from '../lib/index.js'
 import { defaultDshHome } from '../lib/constants.js'
 
@@ -644,6 +645,58 @@ function fakeResponse() {
     },
   }
 }
+
+/** A response sink the proxy can pipe into, carrying the ServerResponse surface it uses. */
+function pipedResponse() {
+  const chunks = []
+  const sink = new Writable({ write(chunk, _encoding, done) { chunks.push(Buffer.from(chunk)); done() } })
+  sink.writeHead = (statusCode, headers) => { sink.statusCode = statusCode; sink.headers = headers; return sink }
+  sink.body = () => Buffer.concat(chunks).toString('utf8')
+  return sink
+}
+
+test('both host routes disclose required admission instead of inheriting it', async () => {
+  // The host defaults to `required` today, so an undeclared route looks identical;
+  // the declaration is what is pinned, and what survives that default moving.
+  const root = mkdtempSync(join(tmpdir(), 'pocket-index-admission-'))
+  const savedDshHome = process.env.DSH_HOME
+  const container = fakeContainer()
+  try {
+    process.env.DSH_HOME = root
+    apply(container.ctx, { locale: 'zh', port: 0 })
+    for (const route of container.routes) assert.equal(route.auth, 'required', `${route.path} states its policy`)
+    assert.deepEqual(container.routes.map((route) => route.path), ['/desktop', '/brand-logo'], 'both routes, in loop order')
+  } finally {
+    await dispose(container)
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('same-origin GET rides the proxy through to the pairing page', async () => {
+  // The other half: the declared posture must not close the door the desktop GUI uses. 宿主准入层由实机三读数覆盖（`/desktop` 401 + `Host: evil.com` 403 + 随机路径 404）
+  const root = mkdtempSync(join(tmpdir(), 'pocket-index-same-origin-'))
+  const savedDshHome = process.env.DSH_HOME
+  const container = fakeContainer()
+  try {
+    process.env.DSH_HOME = root
+    apply(container.ctx, { locale: 'zh', port: 0 })
+    await waitFor(() => container.lines.some((line) => line.includes('Pocket bridge ready')))
+    const handler = container.routes.find((route) => route.path === '/desktop')?.handler
+    const req = Object.assign(Readable.from([]), { method: 'GET', url: '/desktop', headers: { 'sec-fetch-site': 'same-origin' } })
+    const answered = pipedResponse()
+    handler(req, answered)
+    await waitFor(() => answered.writableEnded)
+    assert.equal(answered.statusCode, 200, `the GET reached the bridge: ${answered.body()}`)
+    assert.match(answered.body(), /<!doctype html>/, 'and the answer is the pairing page')
+  } finally {
+    await dispose(container)
+    if (savedDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = savedDshHome
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 test.afterEach(() => {
   process.env.DSH_MOBILE_PORT = savedDshMobilePort ?? ''
