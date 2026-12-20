@@ -109,7 +109,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 dsh plugin --profile <你的 profile> add dsh-pocket-glide
 ```
 
-装完重启 DSH，桌面侧栏出现 Pocket 图标。需要 DSH `>= 0.2.0-rc.1`。
+装完重启 DSH，桌面侧栏出现 Pocket 图标。需要 DSH `^0.3.0-rc.2`（0.3.0-rc.2 及以上、0.4.0 以下）。
 
 ### 从仓库装（开发调试用）
 
@@ -139,7 +139,7 @@ node tools/install-to-profile.mjs
 
 ## 八、运行环境
 
-* **宿主依赖**：DeepSeek Harness `v0.2.0-rc.1` 及以上，Node.js `^22.19.0 || >=24.0.0`；
+* **宿主依赖**：DeepSeek Harness `v0.3.0-rc.2` 及以上（`<0.4.0`），Node.js `^22.19.0 || >=24.0.0`；
 * **架构形态**：宿主进程内加载（In-Process Cordis Plugin），不是独立进程，随 DSH 启动而起、随退出而止，没有独立后台守护；
 * **改动生效**：改 `lib/**` 或新增 bundle 必须**重启 DeepSeek Harness**；手机端还要**完全关闭重开**页面才能拿到新壳，下拉刷新拿到的仍是旧壳；
 * **架构细则**：形态、桥的宿主内生命周期、目录与关键常量见 [`docs/SPEC-ARCHITECTURE.md`](docs/SPEC-ARCHITECTURE.md)；

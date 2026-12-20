@@ -27,12 +27,10 @@
     "url": "git+https://github.com/Gaudi-XIX/dsh-pocket-glide.git"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.2"
   },
   "dsh": {
-    "engines": {
-      "dsh": ">=0.2.0-rc.1"
-    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
