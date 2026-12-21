@@ -29,7 +29,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 |---|---|---|
 | 运行位置 | 宿主进程内的 Cordis 插件，随 DSH 起停，无独立进程、无守护、无云端 | 装一次就接上，不用另起服务；代价是宿主不跑，手机页也不在 |
 | 页面交付 | 宿主现场产出 HTML/CSS/JS，零构建步骤、零前端框架运行时 | 首屏字节完全可控；代价是页面逻辑手写，改版门槛比组件框架高 |
-| 体积纪律 | 逐语言的壳资产预算 331,000 B、最低余量 8,000 B（正本＝`test/mobile-assets.test.js` 的 `ASSET_BUDGET_BYTES` / `ASSET_MIN_HEADROOM_BYTES`）；首帧薄文档另有 `THIN_MAX_BYTES` 21,600 B（`test/first-frame-handoff-ledger.test.js`），全部写成测试断言 | 每次冷启动都是可预期的轻；代价是加任何功能先得省出等量字节，撞预算硬底时按 `test/mobile-assets.test.js` 的撞线处置路径先瘦身或走例外审批，不得直接抬线 |
+| 体积纪律 | 逐语言的壳资产预算 332,000 B、最低余量 8,000 B（正本＝`test/mobile-assets.test.js` 的 `ASSET_BUDGET_BYTES` / `ASSET_MIN_HEADROOM_BYTES`）；首帧薄文档另有 `THIN_MAX_BYTES` 21,600 B（`test/first-frame-handoff-ledger.test.js`），全部写成测试断言 | 每次冷启动都是可预期的轻；代价是加任何功能先得省出等量字节，撞预算硬底时按 `test/mobile-assets.test.js` 的撞线处置路径先瘦身或走例外审批，不得直接抬线 |
 | 取数 | 进页先算这一趟要显示的清单，按清单取，拿齐才落首帧；清单外的东西点到再取 | 首屏只传该传的：会话列表一次传完的载荷实测 429,602 B → 42,683 B；代价是每种新内容都要单独定一份范围与上限 |
 | 链路 | 局域网内手机到桥走 SSE（`EventSource`）；走出站隧道时改走增量事件轮询——活跃 1.5 s 一次，空闲 3 s 起、按 1.5 倍退到 5 s 上限（`lib/pages.js` 的 `HISTORY_POLL_ACTIVE_MS` / `IDLE_MS` / `IDLE_CAP_MS`）；桥到宿主是出站 WebSocket 多路复用通道 | 局域网下有实时单向流；隧道态不被中间层吞帧，代价是秒级延迟；桥到宿主那半条是出站的，宿主不开入站端口 |
 | 首帧 | 文档带 `handoff` / `shell` / `embedded` 三态；薄文档 4.5 s 内自取 `/api/boot`，配对冷开最多等 300 ms 预热飞行；进页过渡卡在露面那一帧就把四格数画上，每 200 ms 轮询；6 s（Wi-Fi）/ 10 s（弱网）必落 `painted` 或 `failed` | 不出现没有尽头的白屏，失败也说得清是哪一种；代价是多一套首帧状态机和诊断埋点 |

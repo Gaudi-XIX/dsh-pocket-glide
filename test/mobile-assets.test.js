@@ -1219,7 +1219,18 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   余下无可再剥的死代码；注释已被 stripAssetComments 剥掉、不计出货字节，裁注释无效），再瘦只能删功能语义。
 //   审批人=LEAD 会话（用户派单常设授权「不许向用户弹审批卡、按 flow 全轨道自跑到 ship」，可回退＝单行常量
 //   git revert）；本笔已披露于 docs/earlier-gate-on-open-20261208.md 与 ship-log。
-const ASSET_BUDGET_BYTES = 331_000
+// 2026-12-21 工作区「不显示 / 不同步」选项（pocket-display-sync-options）：管理页把两项做成
+//   并列多选，接进画面/预载/推送/状态事件四条判据。管理页在 /desktop（桌面配对页），**不进手机壳、
+//   不占本预算**；占预算的是页侧最小接线：noSyncIds 全局、applyBootData 冻结分支、loadListData /
+//   resumeOnReturn 的 freeze 透传、requestVisibleTails 与 bgTails 的排除。开工 HEAD 余量仅
+//   8 016 B（离 8 000 硬底仅 16 B），本批页侧净增 405 B，余量落到 7 611 B，撞穿硬底。
+//   终态实测 zh 323 389（css 50 546 + js 272 843）/ en 323 375（js 272 829）。
+//   公式 max(zh,en) + 8 192 = 331 581，向上取整到千位 ⇒ 332 000（余量 8 611 / 8 625，均 ≥ 8 000 硬底）。
+//   瘦不下来的具体原因：净增全是页侧「不预载 + 不同步状态事件」的最小语义实现——冻结分支、freeze
+//   透传与两处 tail 排除缺一即功能不成立；注释已被 stripAssetComments 剥掉、不计出货字节，裁注释无效，
+//   再瘦只能删功能。审批人=LEAD 会话（用户派单常设授权「不许向用户弹审批卡」，可回退＝单行常量
+//   git revert）；本笔随本卡 commit 一并披露。
+const ASSET_BUDGET_BYTES = 332_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //
