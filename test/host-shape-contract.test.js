@@ -126,7 +126,10 @@ const stateAnswer = () => ({
 })
 
 test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => {
-  if (!DS_BOT) return t.skip('ds-bot source is not installed beside this host')
+  if (!DS_BOT) {
+    t.diagnostic('ds-bot host source not found; probed candidates: DSH_BOT_SRC, $DSH_HOME/profiles/desktop/node_modules/ds-bot, F:/data/profiles/desktop/node_modules/ds-bot; set DSH_BOT_SRC or DSH_HOME to the installed ds-bot')
+    assert.fail('ds-bot host source is not installed beside this host — the contract gate cannot verify anything; set DSH_BOT_SRC or DSH_HOME')
+  }
   const channel = hostSource('channel.js')
   const turns = hostSource('turns.js')
   const approvals = hostSource('approvals.js')
@@ -361,7 +364,10 @@ test('a working flag on the Bot record itself is not what the phone reads', () =
 // 用一串看不懂的差集失败。恢复动作写进消息里：先跑语义探针确认桥没坏，再重新钉 fixture。
 // DSH_BOT_HOST_SHAPE 只覆盖 fixture 路径（AC2 用它注入一次漂移），安装目录永远从 ds-bot 真源读。
 test('the pinned contract snapshot matches the installed ds-bot', (t) => {
-  if (!DS_BOT) return t.skip('ds-bot source is not installed beside this host')
+  if (!DS_BOT) {
+    t.diagnostic('ds-bot host source not found; probed candidates: DSH_BOT_SRC, $DSH_HOME/profiles/desktop/node_modules/ds-bot, F:/data/profiles/desktop/node_modules/ds-bot; set DSH_BOT_SRC or DSH_HOME to the installed ds-bot')
+    assert.fail('ds-bot host source is not installed beside this host — the contract gate cannot verify anything; set DSH_BOT_SRC or DSH_HOME')
+  }
   const fixture = process.env.DSH_BOT_HOST_SHAPE ?? fileURLToPath(new URL('./fixtures/ds-bot-host-shape.json', import.meta.url))
   assert.ok(existsSync(fixture), 'the contract snapshot is missing at ' + fixture + ' — regenerate it from the installed ds-bot')
   const pinned = JSON.parse(readFileSync(fixture, 'utf8'))
