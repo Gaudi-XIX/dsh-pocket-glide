@@ -47,6 +47,7 @@
   },
   "files": [
     "lib/**/*.js",
+    "lib/**/*.mjs",
     "client/**/*.js",
     "test",
     "tools",

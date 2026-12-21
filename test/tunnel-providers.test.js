@@ -1,0 +1,340 @@
+// Unit coverage for the SSH tunnel providers (serveo / localhost.run) and the
+// tunnel provider chain. Everything is injected: no ssh is spawned, no socket is
+// opened, nothing is downloaded. The memory-file tests run inside mkdtemp dirs.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+
+import {
+  extractServeoUrl,
+  extractLocalhostRunUrl,
+  buildSshArgs,
+  verifyPublicUrl,
+  terminateProcessTree,
+  startServeoTunnel,
+  startLocalhostRunTunnel,
+} from '../lib/tunnel-ssh.js'
+import {
+  TUNNEL_PROVIDERS,
+  orderTunnelProviders,
+  readLastTunnelProvider,
+  writeLastTunnelProvider,
+  tunnelProviderFilePath,
+  runTunnelProviderChain,
+} from '../lib/tunnel-provider.js'
+import {
+  parseProxySpec,
+  parseRegistryProxyServer,
+  resolveProxyConfig,
+  buildProxyCommand,
+} from '../lib/http-connect-proxy.mjs'
+
+const SERVEO_URL = 'https://3ffd5f2423701e3c-141-11-127-91.serveousercontent.com'
+
+function fakeSsh() {
+  const child = new EventEmitter()
+  child.pid = 4321
+  child.stdout = new PassThrough()
+  child.stderr = new PassThrough()
+  return child
+}
+
+function memoryDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'pocket-prov-'))
+}
+
+// ---- URL extraction --------------------------------------------------------
+
+test('serveo URL extraction pulls the serveousercontent host', () => {
+  const text = 'Forwarding HTTP traffic from ' + SERVEO_URL + '\n'
+  assert.equal(extractServeoUrl(text), SERVEO_URL)
+  assert.equal(extractServeoUrl('no url here'), null)
+});
+
+test('localhost.run URL extraction covers app.lhr.life and bare lhr.life', () => {
+  assert.equal(extractLocalhostRunUrl('https://abcd1234.app.lhr.life'), 'https://abcd1234.app.lhr.life')
+  assert.equal(extractLocalhostRunUrl('tunneled as https://wxyz.lhr.life now'), 'https://wxyz.lhr.life')
+  assert.equal(extractLocalhostRunUrl('https://x.trycloudflare.com'), null)
+});
+
+// ---- ssh argument builder --------------------------------------------------
+
+test('buildSshArgs forwards public 80 to 127.0.0.1 and only adds ProxyCommand when proxied', () => {
+  const proxied = buildSshArgs({ port: 43127, host: 'serveo.net', proxyCommand: 'node helper.mjs %h %p', platform: 'win32' })
+  assert.deepEqual(proxied.slice(-3), ['-R', '80:127.0.0.1:43127', 'serveo.net'])
+  assert.ok(proxied.includes('ProxyCommand=node helper.mjs %h %p'))
+  assert.ok(proxied.includes('UserKnownHostsFile=NUL'))
+  const direct = buildSshArgs({ port: 9, host: 'localhost.run', proxyCommand: null, platform: 'win32' })
+  assert.equal(direct.some((arg) => String(arg).startsWith('ProxyCommand=')), false)
+});
+
+// ---- proxy resolution ------------------------------------------------------
+
+test('resolveProxyConfig prefers env keys over the registry', () => {
+  const resolved = resolveProxyConfig({
+    env: { HTTPS_PROXY: 'http://10.1.2.3:8080' },
+    platform: 'win32',
+    readRegistry: () => ({ enabled: true, server: 'http://127.0.0.1:12450' })
+  })
+  assert.deepEqual({ host: resolved.host, port: resolved.port, source: resolved.source }, { host: '10.1.2.3', port: 8080, source: 'env:HTTPS_PROXY' })
+});
+
+test('resolveProxyConfig falls back to the Windows system proxy', () => {
+  const resolved = resolveProxyConfig({
+    env: {},
+    platform: 'win32',
+    readRegistry: () => ({ enabled: true, server: 'http://127.0.0.1:12450' })
+  })
+  assert.deepEqual({ host: resolved.host, port: resolved.port }, { host: '127.0.0.1', port: 12450 })
+});
+
+test('resolveProxyConfig returns null (direct) when no proxy is configured', () => {
+  const resolved = resolveProxyConfig({ env: {}, platform: 'win32', readRegistry: () => ({ enabled: false, server: '' }) })
+  assert.equal(resolved, null)
+});
+
+test('parseRegistryProxyServer reads the http=/https= form', () => {
+  assert.deepEqual(parseRegistryProxyServer('http=127.0.0.1:7890;https=127.0.0.1:7891'), { host: '127.0.0.1', port: 7891 })
+  assert.deepEqual(parseRegistryProxyServer('127.0.0.1:12450'), { host: '127.0.0.1', port: 12450 })
+  assert.equal(parseRegistryProxyServer(''), null)
+  assert.deepEqual(parseProxySpec('socks5://127.0.0.1:7891'), { host: '127.0.0.1', port: 7891 })
+});
+
+test('buildProxyCommand quotes spaced paths and normalizes backslashes', () => {
+  assert.equal(buildProxyCommand('D:\\nodejs\\node.exe', 'D:\\repo\\lib\\http-connect-proxy.mjs'), 'D:/nodejs/node.exe D:/repo/lib/http-connect-proxy.mjs %h %p')
+  const spaced = buildProxyCommand('C:\\Program Files\\nodejs\\node.exe', 'D:\\repo\\lib\\h.mjs')
+  assert.ok(spaced.startsWith('"C:/Program Files/nodejs/node.exe"'))
+  assert.ok(spaced.endsWith(' %h %p'))
+});
+
+// ---- provider memory -------------------------------------------------------
+
+test('provider memory round-trips atomically as UTF-8 without BOM', () => {
+  const dir = memoryDir()
+  try {
+    assert.equal(readLastTunnelProvider(dir), null, 'missing file reads as null')
+    assert.equal(writeLastTunnelProvider('serveo', dir), true)
+    assert.equal(readLastTunnelProvider(dir), 'serveo')
+    const raw = fs.readFileSync(tunnelProviderFilePath(dir))
+    assert.equal(raw[0], 0x7b, 'starts with { — no BOM')
+    assert.notDeepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf])
+    assert.deepEqual(fs.readdirSync(dir), ['tunnel-provider.json'], 'temp file is renamed away, no leftovers')
+    assert.equal(writeLastTunnelProvider('localhost.run', dir), true)
+    assert.equal(readLastTunnelProvider(dir), 'localhost.run', 'second write replaces the first')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+});
+
+test('corrupt or unknown provider memory reads as null', () => {
+  const dir = memoryDir()
+  try {
+    fs.writeFileSync(tunnelProviderFilePath(dir), 'not json', 'utf8')
+    assert.equal(readLastTunnelProvider(dir), null, 'bad JSON is tolerated')
+    fs.writeFileSync(tunnelProviderFilePath(dir), JSON.stringify({ provider: 'bogus' }), 'utf8')
+    assert.equal(readLastTunnelProvider(dir), null, 'unknown provider falls back to default order')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+});
+
+test('orderTunnelProviders puts the remembered provider first', () => {
+  assert.deepEqual(orderTunnelProviders(null), ['cloudflare', 'serveo', 'localhost.run'])
+  assert.deepEqual(orderTunnelProviders('bogus'), [...TUNNEL_PROVIDERS])
+  assert.deepEqual(orderTunnelProviders('serveo'), ['serveo', 'cloudflare', 'localhost.run'])
+  assert.deepEqual(orderTunnelProviders('localhost.run'), ['localhost.run', 'cloudflare', 'serveo'])
+});
+
+// ---- provider chain --------------------------------------------------------
+
+test('provider chain fails over and records the winner', async () => {
+  const calls = []
+  const writes = []
+  const instance = await runTunnelProviderChain({
+    port: 43127,
+    startFor: async (provider) => {
+      calls.push(provider)
+      if (provider === 'cloudflare') throw new Error('cloudflare 429')
+      return { provider, url: 'https://' + provider, stop: async () => {} }
+    },
+    readLast: () => null,
+    writeLast: (provider) => { writes.push(provider) },
+    log: () => {}
+  })
+  assert.deepEqual(calls, ['cloudflare', 'serveo'])
+  assert.equal(instance.provider, 'serveo')
+  assert.deepEqual(writes, ['serveo'])
+});
+
+test('provider chain honours the remembered provider first', async () => {
+  const calls = []
+  const instance = await runTunnelProviderChain({
+    port: 1,
+    startFor: async (provider) => {
+      calls.push(provider)
+      return { provider, url: 'https://' + provider, stop: async () => {} }
+    },
+    readLast: () => 'localhost.run',
+    writeLast: () => {},
+    log: () => {}
+  })
+  assert.equal(calls[0], 'localhost.run')
+  assert.equal(instance.provider, 'localhost.run')
+});
+
+test('provider chain names every provider when all fail', async () => {
+  await assert.rejects(
+    runTunnelProviderChain({
+      port: 1,
+      startFor: async (provider) => { throw new Error('down-' + provider) },
+      readLast: () => null,
+      writeLast: () => {},
+      log: () => {}
+    }),
+    (error) => {
+      assert.match(error.message, /cloudflare: down-cloudflare/)
+      assert.match(error.message, /serveo: down-serveo/)
+      assert.match(error.message, /localhost\.run: down-localhost\.run/)
+      assert.equal(error.failures.length, 3)
+      return true
+    }
+  )
+});
+
+test('provider chain still returns an instance when the memory write throws', async () => {
+  const instance = await runTunnelProviderChain({
+    port: 1,
+    startFor: async (provider) => ({ provider, url: 'https://' + provider, stop: async () => {} }),
+    readLast: () => null,
+    writeLast: () => { throw new Error('disk full') },
+    log: () => {}
+  })
+  assert.equal(instance.provider, 'cloudflare')
+});
+
+// ---- public URL verification ----------------------------------------------
+
+test('verifyPublicUrl accepts a 2xx page', async () => {
+  const result = await verifyPublicUrl('https://x', {
+    timeoutMs: 200, intervalMs: 10, sleepImpl: async () => {},
+    fetchImpl: async () => ({ status: 200, text: async () => '<html>Pocket 首页</html>' })
+  })
+  assert.deepEqual(result, { url: 'https://x', status: 200 })
+});
+
+test('verifyPublicUrl retries a No tunnel here body then succeeds', async () => {
+  let clock = 0
+  let probes = 0
+  const result = await verifyPublicUrl('https://x', {
+    timeoutMs: 1000, intervalMs: 10,
+    now: () => clock,
+    sleepImpl: async (ms) => { clock += ms },
+    fetchImpl: async () => {
+      probes += 1
+      if (probes === 1) return { status: 200, text: async () => 'No tunnel here' }
+      return { status: 200, text: async () => '<html>ok</html>' }
+    }
+  })
+  assert.equal(result.status, 200)
+  assert.equal(probes, 2)
+});
+
+test('verifyPublicUrl fails fast on 502', async () => {
+  await assert.rejects(
+    verifyPublicUrl('https://x', { timeoutMs: 5000, intervalMs: 10, sleepImpl: async () => {}, fetchImpl: async () => ({ status: 502, text: async () => '' }) }),
+    /502/
+  )
+});
+
+test('verifyPublicUrl times out when the URL never succeeds', async () => {
+  let clock = 0
+  await assert.rejects(
+    verifyPublicUrl('https://x', {
+      timeoutMs: 100, intervalMs: 10,
+      now: () => clock,
+      sleepImpl: async (ms) => { clock += ms },
+      fetchImpl: async () => ({ status: 503, text: async () => '' })
+    }),
+    /not reachable/
+  )
+});
+
+// ---- process tree kill -----------------------------------------------------
+
+test('terminateProcessTree kills the whole tree with taskkill /T on Windows', () => {
+  const calls = []
+  terminateProcessTree({ pid: 4321 }, { platform: 'win32', run: (file, args) => { calls.push([file, args]) } })
+  assert.deepEqual(calls, [['taskkill', ['/PID', '4321', '/T', '/F']]])
+});
+
+// ---- end to end (injected spawn + fetch) -----------------------------------
+
+test('startServeoTunnel resolves the URL, verifies it, and its stop kills the ssh tree', async () => {
+  const child = fakeSsh()
+  const killed = []
+  let spawnedBin = null
+  let spawnedArgs = null
+  const pending = startServeoTunnel({
+    port: 43127,
+    spawnImpl: (bin, args) => { spawnedBin = bin; spawnedArgs = args; return child },
+    resolveSsh: () => 'ssh.exe',
+    resolveProxy: () => ({ host: '127.0.0.1', port: 12450 }),
+    nodeBinary: 'node',
+    helperPath: 'D:/repo/lib/http-connect-proxy.mjs',
+    killTree: (c) => { killed.push(c.pid) },
+    timeoutMs: 1000,
+    fetchImpl: async () => ({ status: 200, text: async () => '<html>Pocket 首页</html>' }),
+    verifyTimeoutMs: 200, verifyIntervalMs: 10, sleepImpl: async () => {}
+  })
+  child.stderr.write('Forwarding HTTP traffic from ' + SERVEO_URL + '\n')
+  const instance = await pending
+  assert.equal(instance.provider, 'serveo')
+  assert.equal(instance.url, SERVEO_URL)
+  assert.equal(instance.process, child)
+  assert.equal(spawnedBin, 'ssh.exe')
+  assert.ok(spawnedArgs.some((arg) => String(arg).startsWith('ProxyCommand=') && String(arg).includes('http-connect-proxy.mjs %h %p')))
+  await instance.stop()
+  assert.deepEqual(killed, [child.pid])
+});
+
+test('startLocalhostRunTunnel extracts the lhr.life URL', async () => {
+  const child = fakeSsh()
+  const pending = startLocalhostRunTunnel({
+    port: 5000,
+    spawnImpl: () => child,
+    resolveSsh: () => 'ssh',
+    resolveProxy: () => null,
+    nodeBinary: 'node',
+    killTree: () => {},
+    timeoutMs: 1000,
+    fetchImpl: async () => ({ status: 200, text: async () => '<html>ok</html>' }),
+    verifyTimeoutMs: 200, verifyIntervalMs: 10, sleepImpl: async () => {}
+  })
+  child.stderr.write('tunneled with https://abcd1234.app.lhr.life\n')
+  const instance = await pending
+  assert.equal(instance.provider, 'localhost.run')
+  assert.equal(instance.url, 'https://abcd1234.app.lhr.life')
+});
+
+test('startServeoTunnel kills ssh when public verification fails', async () => {
+  const child = fakeSsh()
+  const killed = []
+  const pending = startServeoTunnel({
+    port: 1,
+    spawnImpl: () => child,
+    resolveSsh: () => 'ssh',
+    resolveProxy: () => null,
+    nodeBinary: 'node',
+    killTree: (c) => { killed.push(c.pid) },
+    timeoutMs: 1000,
+    fetchImpl: async () => ({ status: 502, text: async () => '' }),
+    verifyTimeoutMs: 50, verifyIntervalMs: 5, sleepImpl: async () => {}
+  })
+  child.stderr.write('Forwarding HTTP traffic from https://abc.serveousercontent.com\n')
+  await assert.rejects(pending, /502/)
+  assert.deepEqual(killed, [child.pid])
+});
