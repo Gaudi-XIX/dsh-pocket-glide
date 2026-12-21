@@ -10,7 +10,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { startBridge, httpFetch } from './helpers.js'
 
@@ -300,10 +300,58 @@ test('arming hands the invoker the host exe and the real bridge port, not just a
 
 test('the arming script forwards both values into the scheduled task argument line', (t) => {
   if (process.platform !== 'win32') return t.skip('Task Scheduler arming is Windows-only')
-  const out = runPs(RESTART_NOW_PS1, ['-DryRun', '-HostExePath', 'C:\\tmp\\a b.exe', '-BridgePort', '43210'])
+  const out = runPs(RESTART_NOW_PS1, ['-DryRun', '-HostExePath', 'C:\\tmp\\a b.exe', '-BridgePort', '43210', '-PostKillScript', 'C:\\tmp\\hook.ps1'])
   assert.match(out, /-HostExePath "C:\\tmp\\a b\.exe"/, 'a path with spaces stays quoted through the task argument line')
   assert.match(out, /-BridgePort 43210/)
   assert.match(out, /dsh-revive\.ps1/, 'it still arms the one revive script')
+  assert.match(out, /-TaskName "DSH-ReviveOnce-\d{14}"/, 'the timestamped task name rides the argument line')
+  assert.match(out, /-PostKillScript "C:\\tmp\\hook\.ps1"/, 'the PostKill hook script is forwarded into the task argument line')
+})
+
+test('the PostKill hook gate sits outside any closing branch (AST guard on revive)', (t) => {
+  if (process.platform !== 'win32') return t.skip('revive is Windows-only')
+  const psProbe = `$tokens = $null; $errs = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('${REVIVE_PS1}', [ref]$tokens, [ref]$errs)
+$ifs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] }, $true)
+$gates = @($ifs | Where-Object { $_.Clauses.Count -ge 1 -and $_.Clauses[0].Item1.Extent.Text -match 'Rehearse' -and $_.Clauses[0].Item1.Extent.Text -match 'PostKillScript' })
+Write-Output "GATES=$($gates.Count)"
+if ($gates.Count -ge 1) {
+  $ancestorIfs = 0
+  $node = $gates[0].Parent
+  while ($node) {
+    if ($node -is [System.Management.Automation.Language.IfStatementAst]) { $ancestorIfs++ }
+    $node = $node.Parent
+  }
+  Write-Output "GATE_IF_ANCESTORS=$ancestorIfs"
+} else {
+  Write-Output "GATE_IF_ANCESTORS=NA"
+}
+Write-Output "PARSE_ERRORS=$($errs.Count)"`
+  const buf = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psProbe], {
+    encoding: 'buffer', timeout: 60000, windowsHide: true,
+  })
+  const out = new TextDecoder('gbk').decode(buf)
+  assert.match(out, /GATES=1\b/, `exactly one PostKill hook gate: ${out}`)
+  assert.match(out, /GATE_IF_ANCESTORS=0\b/, `the hook gate must sit outside any enclosing if branch: ${out}`)
+  assert.match(out, /PARSE_ERRORS=0\b/, `the revive script must parse cleanly: ${out}`)
+})
+
+test('every shipped powershell script keeps its utf-8 BOM', () => {
+  const toolsDir = fileURLToPath(new URL('../tools', import.meta.url))
+  const ps1 = readdirSync(toolsDir).filter((name) => name.toLowerCase().endsWith('.ps1'))
+  assert.ok(ps1.length >= 3, `tools/ ships at least three .ps1 scripts: ${ps1.join(', ')}`)
+  for (const name of ps1) {
+    const head = readFileSync(fileURLToPath(new URL('../tools/' + name, import.meta.url))).subarray(0, 3)
+    assert.deepEqual([...head], [0xef, 0xbb, 0xbf], `${name} must keep its UTF-8 BOM (PowerShell 5.1 reads code pages without it)`)
+  }
+})
+
+test('revive -DryRun recognises the host by exe path even when the process name differs', (t) => {
+  if (process.platform !== 'win32') return t.skip('revive is Windows-only')
+  const out = runPs(REVIVE_PS1, ['-DryRun', '-HostExePath', process.execPath])
+  const m = out.match(/按宿主 exe 路径识别到的进程数：(\d+)/)
+  assert.ok(m, `the dry-run reports how many processes match the host exe path: ${out}`)
+  assert.ok(Number(m[1]) >= 1, `the running node process itself matches its own exe path: ${out}`)
 })
 
 test('revive -DryRun prefers the parameters it was handed and says where they came from', (t) => {
