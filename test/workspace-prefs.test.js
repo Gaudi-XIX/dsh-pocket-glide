@@ -222,7 +222,7 @@ test('workspacePrefsView: lists every workspace + the ungrouped sentinel, and ec
   })
   try {
     t.bridge.workspaceSnapshot = snapshot()
-    const view = t.bridge.workspacePrefsView()
+    const view = await t.bridge.workspacePrefsView()
     const ids = view.options.map((o) => o.id)
     assert.ok(ids.includes('w1') && ids.includes('w2'), 'every workspace is offered')
     assert.ok(ids.includes(UNGROUPED_PREF_ID), 'the ungrouped bucket is offered as one option')
@@ -232,5 +232,77 @@ test('workspacePrefsView: lists every workspace + the ungrouped sentinel, and ec
     assert.equal(w1.title, '工作区一', 'the title rides along so the row is readable')
   } finally {
     await t.stop()
+  }
+})
+
+test('workspacePrefsView: with no live snapshot it lists the Host store workspaces', async () => {
+  const dir = tempDir()
+  const storeFile = path.join(dir, 'workspace.json')
+  fs.writeFileSync(
+    storeFile,
+    JSON.stringify({
+      version: 2,
+      tables: {
+        workspaces: {
+          wA: { title: '工作区甲', path: 'D:/alpha', sessionIds: ['s1'] },
+          wB: { title: '', path: 'D:/beta', sessionIds: ['s2'] },
+          wC: { title: '', path: '', sessionIds: ['s3'] }
+        }
+      }
+    }),
+    'utf8'
+  )
+  const t = await startBridge({
+    harness: 'fake',
+    bridgeOptions: {
+      settingsStore: prefStore({ hidden: ['wA'], noSync: ['wB'] }),
+      workspaceStorePath: storeFile
+    }
+  })
+  try {
+    const view = await t.bridge.workspacePrefsView()
+    assert.deepEqual(
+      view.options.map((o) => o.id),
+      ['wA', 'wB', 'wC', UNGROUPED_PREF_ID],
+      'the store order comes through, then the ungrouped sentinel'
+    )
+    assert.deepEqual(
+      view.options.map((o) => o.title),
+      ['工作区甲', 'D:/beta', 'wC', '未分组'],
+      'a title falls back to path then workspace id'
+    )
+    assert.deepEqual(view.hidden, ['wA'], 'hidden still round-trips')
+    assert.deepEqual(view.noSync, ['wB'], 'noSync still round-trips')
+  } finally {
+    await t.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('workspacePrefsView: a live snapshot wins over the Host store', async () => {
+  const dir = tempDir()
+  const storeFile = path.join(dir, 'workspace.json')
+  fs.writeFileSync(
+    storeFile,
+    JSON.stringify({
+      tables: { workspaces: { storedOnly: { title: '落盘工作区', path: 'D:/stored', sessionIds: ['s9'] } } }
+    }),
+    'utf8'
+  )
+  const t = await startBridge({
+    harness: 'fake',
+    bridgeOptions: {
+      settingsStore: prefStore({ hidden: [], noSync: [] }),
+      workspaceStorePath: storeFile
+    }
+  })
+  try {
+    t.bridge.workspaceSnapshot = snapshot()
+    const view = await t.bridge.workspacePrefsView()
+    assert.deepEqual(view.options.map((o) => o.id), ['w1', 'w2', UNGROUPED_PREF_ID])
+    assert.equal(view.options.some((o) => o.id === 'storedOnly'), false, 'the store is only a fallback')
+  } finally {
+    await t.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
