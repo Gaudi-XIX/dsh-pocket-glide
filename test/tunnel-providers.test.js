@@ -14,6 +14,7 @@ import {
   extractLocalhostRunUrl,
   buildSshArgs,
   verifyPublicUrl,
+  ensurePublicReachable,
   terminateProcessTree,
   startServeoTunnel,
   startLocalhostRunTunnel,
@@ -216,6 +217,45 @@ test('provider chain still returns an instance when the memory write throws', as
   assert.equal(instance.provider, 'cloudflare')
 });
 
+// ---- cloudflared quick must be publicly verified before the chain accepts it --
+
+test('ensurePublicReachable keeps a reachable instance running', async () => {
+  let stopped = false
+  const instance = { provider: 'cloudflare', url: 'https://ok.trycloudflare.com', stop: async () => { stopped = true } }
+  const returned = await ensurePublicReachable(instance, {
+    timeoutMs: 200, intervalMs: 10, sleepImpl: async () => {},
+    fetchImpl: async () => ({ status: 200, text: async () => '<html>ok</html>' })
+  })
+  assert.equal(returned, instance)
+  assert.equal(stopped, false, 'a reachable candidate is not torn down')
+});
+
+test('a cloudflared URL that fails public verification is stopped and the chain falls through to serveo', async () => {
+  const runCase = async (verifyOptions) => {
+    const stopped = []
+    const candidate = { provider: 'cloudflare', url: 'https://fake.trycloudflare.com', process: { once() {} }, stop: async () => { stopped.push('cloudflare') } }
+    const winner = await runTunnelProviderChain({
+      port: 43127,
+      startFor: async (provider) => {
+        if (provider === 'cloudflare') return ensurePublicReachable(candidate, verifyOptions)
+        return { provider, url: 'https://serveo.example', stop: async () => {} }
+      },
+      readLast: () => null,
+      writeLast: () => {},
+      log: () => {}
+    })
+    return { winner, stopped }
+  }
+
+  const fail502 = await runCase({ timeoutMs: 2000, intervalMs: 5, sleepImpl: async () => {}, fetchImpl: async () => ({ status: 502, text: async () => '' }) })
+  assert.equal(fail502.winner.provider, 'serveo', 'a 502 cloudflared candidate falls through to serveo')
+  assert.deepEqual(fail502.stopped, ['cloudflare'], 'the dead cloudflared candidate was stopped')
+
+  let clock = 0
+  const failTimeout = await runCase({ timeoutMs: 100, intervalMs: 10, now: () => clock, sleepImpl: async (ms) => { clock += ms }, fetchImpl: async () => ({ status: 503, text: async () => '' }) })
+  assert.equal(failTimeout.winner.provider, 'serveo', 'a timed-out cloudflared candidate falls through to serveo')
+  assert.deepEqual(failTimeout.stopped, ['cloudflare'], 'the timed-out cloudflared candidate was stopped')
+});
 // ---- public URL verification ----------------------------------------------
 
 test('verifyPublicUrl accepts a 2xx page', async () => {
