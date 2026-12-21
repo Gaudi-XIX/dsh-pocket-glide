@@ -1,7 +1,7 @@
 // S2-1 (2026-11-15): the page-driven session/list read pays the Host at most
 // once a minute. What must stay true:
 //   1. two page reads inside 60 s produce only one Host call (the floor);
-//   2. `force` (the notify poll) bypasses the floor, so running status stays 2/min;
+//   2. an explicit force read bypasses the floor without moving it (e.g. reentry / guards);
 //   3. a force read does not push the next page read past its minute;
 //   4. the stale-while-revalidate refresh is also behind the floor;
 //   5. a catalogue-shaping write or frame invalidates the floor, so the very next
@@ -156,14 +156,16 @@ test('a workspace structure frame is not a session write', async () => {
   assert.equal(bridge._sessionListFloorAt, floor, 'order left the floor alone')
 })
 
-test('source guards: notify poll forces, read metering intact, send branch still first', () => {
+test('source guards: notify poll uses background TTL read, read metering intact, send branch still first', () => {
   const readCalls = bridgeSource.match(/noteSessionListRead\(/g) || []
   assert.ok(readCalls.length >= 4, 'the read-metering call sites are still present')
 
   const pollAt = bridgeSource.indexOf('async pollNotifyRunning(')
   assert.ok(pollAt >= 0, 'pollNotifyRunning is gone')
   const pollBody = bridgeSource.slice(pollAt, bridgeSource.indexOf('\n  }', pollAt))
-  assert.match(pollBody, /cachedSessionList\(true\)/, 'the notify poll keeps forcing a real read')
+  // notify 走背景 TTL 读：不再 force，改 background 模式（10 s TTL + 单飞共享，不写地板）。
+  assert.doesNotMatch(pollBody, /cachedSessionList\(true\)/, 'notify poll must not force-read the catalogue')
+  assert.match(pollBody, /cachedSessionList\(false,\s*\{\s*background:\s*true\s*\}\)/, 'notify poll must use background TTL read')
 
   const sendAt = bridgeSource.indexOf("if (method === 'session.prompt' || method === 'command.execute')")
   assert.ok(sendAt >= 0 && sendAt < bridgeSource.indexOf('const route = HARNESS_ENDPOINTS[method]', sendAt),

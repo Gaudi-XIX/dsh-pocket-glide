@@ -583,6 +583,10 @@ test('notify poll: a live phone page never reads the catalogue, and forgets what
     )
     // A stale stamp means the page went away, and the poll resumes from a fresh
     // baseline: nothing watched-then-completed gets pushed late.
+    // The notify tick now reads through the 10 s TTL (background mode), and a real
+    // 30 s tick always finds it expired; the two ticks here run back-to-back, so
+    // expire the window by hand to model that cadence.
+    t.bridge._sessionListCache = undefined
     t.bridge.devices.set('live-device', { lastSeenAt: Date.now() - 10 * 60_000 })
     await t.bridge.pollNotifyRunning()
     assert.equal(reads.length, 1, 'a backgrounded phone puts the poll back to work')
@@ -614,6 +618,9 @@ test('notify poll: a failing Host is retried with a growing gap, not every 30s',
     t.bridge.prewarmDelay = async () => {}
     await t.bridge._prewarmRun
     reads = 0
+    // Background TTL read: a real 30 s tick always finds the 10 s window expired;
+    // these ticks run back-to-back, so expire it here to model the cadence.
+    t.bridge._sessionListCache = undefined
     await t.bridge.pollNotifyRunning()
     assert.equal(reads, 1, 'the first tick reads the catalogue')
     assert.equal(t.bridge.notifyFailStreak, 1, 'a failed read is counted')
