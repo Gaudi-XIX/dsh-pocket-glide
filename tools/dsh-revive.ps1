@@ -121,6 +121,16 @@ function Get-DshPids {
   # Int32、`@()` 变成 $null —— 在 Set-StrictMode -Version Latest 下取 .Count 直接抛
   # 「在此对象上找不到属性"Count"」。2026-10-09 11:30:28 那次「关掉没拉起」就是这个抛：
   # 抛出点在杀进程之后、拉起之前，机器被留在已死且无人拉的状态。逗号包一层可保住数组。
+  # 宿主 exe 已知（脚本作用域 $exePath 非空，正常路径 arming 端必传 -HostExePath）时按 exe 路径匹配：
+  # 宿主改名后进程名会变，再按写死名探测会返回 0，PostKill gate 就会在宿主活着时误判「已停」。
+  if ($script:exePath) {
+    $byPath = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+      $hit = $false
+      try { $hit = ($_.Path -ieq $exePath) } catch { $hit = $false }
+      if ($hit) { $_.Id }
+    })
+    if ($byPath.Count -gt 0) { return ,@($byPath) }
+  }
   return ,@(Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 }
 
@@ -153,6 +163,10 @@ if ($DryRun) {
   $portsText = if ($bridgePorts.Count -gt 0) { $bridgePorts -join ', ' } else { '运行时枚举' }
   Write-Host "[dry-run] 宿主 exe：$exePath（来源：$exeSource）"
   Write-Host "[dry-run] 桥端口：$portsText（来源：$bridgeSource）"
+  if ($exePath) {
+    $probeCount = @(Get-DshPids).Count
+    Write-Host "[dry-run] 按宿主 exe 路径识别到的进程数：$probeCount"
+  }
   Write-Host '[dry-run] 不会关任何进程、不会注册任务、不会推送。'
   exit 0
 }

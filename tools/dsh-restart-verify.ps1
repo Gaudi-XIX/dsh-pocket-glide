@@ -107,8 +107,9 @@ Write-Host "  GUI 监听(动态): $(if ($guiFound.Count) { $guiFound -join ',' }
 
 Write-Host ''
 Write-Host '=== 4) 任务是否已自删 ==='
-if (Get-ScheduledTask -TaskName 'DSH-ReviveOnce' -ErrorAction SilentlyContinue) {
-  Write-Host '  仍存在 —— 任务没跑完（自删没执行），留意残留'
+$residual = @(Get-ScheduledTask -TaskName 'DSH-ReviveOnce*' -ErrorAction SilentlyContinue)
+if ($residual.Count -gt 0) {
+  Write-Host "  仍存在 —— 任务没跑完（自删没执行），留意残留：$($residual.TaskName -join ', ')"
 } else { Write-Host '  已注销' }
 
 Write-Host ''
