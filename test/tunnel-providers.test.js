@@ -34,6 +34,12 @@ import {
   buildProxyCommand,
 } from '../lib/http-connect-proxy.mjs'
 import { probeTunnelUrl, createTunnelLivenessMonitor } from '../lib/tunnel-liveness.js'
+import {
+  startCloudflareQuickTunnel,
+  buildQuickTunnelToken,
+  isQuickTunnelRateLimited,
+  mintQuickTunnelViaProxy,
+} from '../lib/tunnel.js'
 
 const SERVEO_URL = 'https://3ffd5f2423701e3c-141-11-127-91.serveousercontent.com'
 
@@ -152,12 +158,17 @@ test('corrupt or unknown provider memory reads as null', () => {
 });
 
 test('orderTunnelProviders puts the remembered provider first', () => {
-  assert.deepEqual(orderTunnelProviders(null), ['localhost.run', 'cloudflare', 'serveo'])
+  assert.deepEqual(orderTunnelProviders(null), ['cloudflare', 'localhost.run', 'serveo'])
   assert.deepEqual(orderTunnelProviders('bogus'), [...TUNNEL_PROVIDERS])
   // A stale serveo memory (the expiring provider) is ignored, NOT promoted.
-  assert.deepEqual(orderTunnelProviders('serveo'), ['localhost.run', 'cloudflare', 'serveo'])
+  assert.deepEqual(orderTunnelProviders('serveo'), ['cloudflare', 'localhost.run', 'serveo'])
   assert.deepEqual(orderTunnelProviders('localhost.run'), ['localhost.run', 'cloudflare', 'serveo'])
   assert.deepEqual(orderTunnelProviders('cloudflare'), ['cloudflare', 'localhost.run', 'serveo'])
+})
+
+test('TUNNEL_PROVIDERS defaults to cloudflare first, then the ssh providers', () => {
+  assert.deepEqual([...TUNNEL_PROVIDERS], ['cloudflare', 'localhost.run', 'serveo'])
+  assert.deepEqual(orderTunnelProviders('serveo'), [...TUNNEL_PROVIDERS], 'a stale serveo memory never leads')
 });
 
 // ---- provider chain --------------------------------------------------------
@@ -177,7 +188,7 @@ test('provider chain fails over and records the winner', async () => {
     writeLast: (provider) => { writes.push(provider) },
     log: () => {}
   })
-  assert.deepEqual(calls, ['localhost.run', 'cloudflare', 'serveo'])
+  assert.deepEqual(calls, ['cloudflare', 'localhost.run', 'serveo'])
   assert.equal(instance.provider, 'serveo')
   assert.deepEqual(writes, ['serveo'])
 });
@@ -225,7 +236,7 @@ test('provider chain still returns an instance when the memory write throws', as
     writeLast: () => { throw new Error('disk full') },
     log: () => {}
   })
-  assert.equal(instance.provider, 'localhost.run')
+  assert.equal(instance.provider, 'cloudflare')
 });
 
 // ---- cloudflared quick must be publicly verified before the chain accepts it --
@@ -460,3 +471,216 @@ test('liveness monitor revives after two consecutive non-2xx probes (and only on
   assert.equal(revives.length, 1, 'the monitor stops after reviving')
   assert.ok(logs.some((entry) => /tunnel liveness failed .*reviving/.test(entry.message)), 'the reviving line is logged')
 });
+
+// ---------------------------------------------------------------------------
+// Cloudflare quick tunnel: proxy mint + token launch.
+//
+// A direct quick-tunnel mint from this machine's egress IP is rate limited
+// (429 / 1015). The token minted through the system proxy is handed to
+// cloudflared via TUNNEL_TOKEN, so the token must never ride argv, a log line or
+// an error message. Nothing here opens a socket: every leg is injected.
+// ---------------------------------------------------------------------------
+
+/** Minimal quick-tunnel child double: readable pipes, kill recorder, close emitter. */
+function fakeQuickChild() {
+  const child = new EventEmitter()
+  child.stdout = new PassThrough()
+  child.stderr = new PassThrough()
+  child.exitCode = null
+  child.signalCode = null
+  child.killed = []
+  child.kill = (signal) => {
+    child.killed.push(signal ?? 'SIGTERM')
+    child.exitCode = 1
+    return true
+  }
+  return child
+}
+
+/** Poll on macrotasks until `predicate()` holds; fail the test after ~200 ticks. */
+async function waitForQuickDial(predicate, label) {
+  for (let tick = 0; tick < 200; tick += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  assert.fail('timed out waiting for ' + label)
+}
+
+function quickStartOptions(overrides = {}) {
+  return Object.assign({
+    port: 43127,
+    ensureImpl: async () => 'stubbed-cloudflared',
+    startRetryDelays: [0, 0],
+    tokenGraceMs: 20,
+  }, overrides)
+}
+
+test('quick tunnel token is base64 of {a,t,s} and rejects a missing field', () => {
+  const token = buildQuickTunnelToken({ account_tag: 'ACC', id: 'TID', secret: 'SEC' })
+  assert.equal(token, Buffer.from(JSON.stringify({ a: 'ACC', t: 'TID', s: 'SEC' })).toString('base64'))
+  assert.deepEqual(JSON.parse(Buffer.from(token, 'base64').toString('utf8')), { a: 'ACC', t: 'TID', s: 'SEC' })
+  assert.throws(() => buildQuickTunnelToken({ account_tag: 'ACC', id: 'TID' }), /account_tag\/id\/secret/)
+})
+
+test('the rate-limit predicate only trips on 429 / 1015 / too many requests', () => {
+  assert.equal(isQuickTunnelRateLimited('failed to request quick Tunnel: 429 Too Many Requests'), true)
+  assert.equal(isQuickTunnelRateLimited('error code: 1015'), true)
+  assert.equal(isQuickTunnelRateLimited('HTTP 429'), true)
+  assert.equal(isQuickTunnelRateLimited('listening on 127.0.0.1:43127'), false, 'a port number is not a 429')
+  assert.equal(isQuickTunnelRateLimited('failed to dial edge: connection refused'), false)
+  assert.equal(isQuickTunnelRateLimited(''), false)
+})
+
+test('proxy mint posts /tunnel through the proxy and builds the token from the result', async () => {
+  const connectCalls = []
+  const postCalls = []
+  const expectedToken = buildQuickTunnelToken({ account_tag: 'ACC', id: 'TID', secret: 'SEC' })
+  const result = await mintQuickTunnelViaProxy({
+    proxy: { host: '127.0.0.1', port: 12450 },
+    connect: async (proxy, host, port, opts) => {
+      connectCalls.push({ proxy, host, port, timeoutMs: opts.timeoutMs })
+      return { tag: 'raw' }
+    },
+    tlsConnect: async (socket, host) => {
+      assert.deepEqual(socket, { tag: 'raw' })
+      assert.equal(host, 'api.trycloudflare.com')
+      return { tag: 'tls' }
+    },
+    post: async (tlsSocket, request) => {
+      assert.deepEqual(tlsSocket, { tag: 'tls' })
+      postCalls.push(request)
+      return {
+        statusCode: 200,
+        body: JSON.stringify({
+          success: true,
+          result: { id: 'TID', name: 'x', hostname: 'quick-minted.trycloudflare.com', account_tag: 'ACC', secret: 'SEC' },
+        }),
+      }
+    },
+  })
+  assert.deepEqual(connectCalls, [
+    { proxy: { host: '127.0.0.1', port: 12450 }, host: 'api.trycloudflare.com', port: 443, timeoutMs: 15000 },
+  ], 'the CONNECT leg goes to api.trycloudflare.com:443 through the system proxy')
+  assert.equal(postCalls.length, 1)
+  assert.equal(postCalls[0].host, 'api.trycloudflare.com')
+  assert.equal(postCalls[0].path, '/tunnel')
+  assert.equal(postCalls[0].method, 'POST')
+  assert.equal(result.hostname, 'quick-minted.trycloudflare.com')
+  assert.equal(result.token, expectedToken)
+})
+
+test('a 429 direct mint falls over to the proxy-minted token launch', async () => {
+  const made = []
+  const mintCalls = []
+  const spawnImpl = (bin, args, opts) => {
+    const child = fakeQuickChild()
+    made.push({ child, bin, args, opts })
+    return child
+  }
+  const pending = startCloudflareQuickTunnel(quickStartOptions({
+    spawnImpl,
+    resolveProxyImpl: () => ({ host: '127.0.0.1', port: 12450 }),
+    mintImpl: async (arg) => {
+      mintCalls.push(arg)
+      return { token: 'MINTED-TOKEN', hostname: 'quick-minted.trycloudflare.com' }
+    },
+  }))
+  await waitForQuickDial(() => made.length === 1, 'the direct dial')
+  made[0].child.stderr.write('failed to request quick Tunnel: 429 Too Many Requests\n')
+  made[0].child.exitCode = 1
+  made[0].child.emit('close', 1, null)
+  await waitForQuickDial(() => made.length === 2, 'the token dial')
+  const instance = await pending
+  assert.equal(made.length, 2, 'one direct dial, then the minted launch — no wasted ladder')
+  assert.deepEqual(made[0].args, ['tunnel', '--url', 'http://127.0.0.1:43127', '--protocol', 'http2'])
+  assert.deepEqual(
+    made[1].args,
+    ['tunnel', '--no-autoupdate', '--protocol', 'http2', 'run', '--url', 'http://127.0.0.1:43127'],
+    'the token launch keeps the manual command shape',
+  )
+  assert.equal(made[1].opts.env.TUNNEL_TOKEN, 'MINTED-TOKEN', 'the token rides TUNNEL_TOKEN')
+  assert.equal(made[1].args.join(' ').includes('MINTED-TOKEN'), false, 'the token never rides the argv')
+  assert.equal(instance.url, 'https://quick-minted.trycloudflare.com')
+  assert.deepEqual(mintCalls, [{ proxy: { host: '127.0.0.1', port: 12450 }, timeoutMs: 15000 }])
+  await instance.stop()
+})
+
+test('without a proxy the 429 path still spends the existing direct ladder', async () => {
+  const made = []
+  let mintCalls = 0
+  const spawnImpl = () => {
+    const child = fakeQuickChild()
+    made.push(child)
+    return child
+  }
+  const pending = startCloudflareQuickTunnel(quickStartOptions({
+    spawnImpl,
+    resolveProxyImpl: () => null,
+    mintImpl: async () => {
+      mintCalls += 1
+      return { token: 'x', hostname: 'h.trycloudflare.com' }
+    },
+  }))
+  for (let dial = 1; dial <= 3; dial += 1) {
+    await waitForQuickDial(() => made.length === dial, 'dial ' + dial)
+    made[dial - 1].stderr.write('failed to request quick Tunnel: 429 Too Many Requests\n')
+    made[dial - 1].exitCode = 1
+    made[dial - 1].emit('close', 1, null)
+  }
+  await assert.rejects(pending, /429|exited unexpectedly/)
+  assert.equal(made.length, 3, 'the old three-dial ladder is preserved')
+  assert.equal(mintCalls, 0, 'no proxy, no mint')
+})
+
+test('a failed proxy mint leaves the original direct error intact', async () => {
+  const made = []
+  const spawnImpl = () => {
+    const child = fakeQuickChild()
+    made.push(child)
+    return child
+  }
+  const pending = startCloudflareQuickTunnel(quickStartOptions({
+    spawnImpl,
+    resolveProxyImpl: () => ({ host: '127.0.0.1', port: 12450 }),
+    mintImpl: async () => { throw new Error('proxy CONNECT refused: HTTP/1.1 403') },
+  }))
+  await waitForQuickDial(() => made.length === 1, 'the direct dial')
+  made[0].stderr.write('failed to request quick Tunnel: 429 Too Many Requests\n')
+  made[0].exitCode = 1
+  made[0].emit('close', 1, null)
+  await assert.rejects(pending, /429|exited unexpectedly/)
+  assert.equal(made.length, 1, 'a failed mint does not spawn a second cloudflared')
+})
+
+test('the proxy-minted token never reaches argv, logs or the surfaced error', async () => {
+  const TOKEN = 'SECRET-TOKEN-DO-NOT-LEAK'
+  const made = []
+  const logs = []
+  const spawnImpl = (bin, args, opts) => {
+    const child = fakeQuickChild()
+    made.push({ child, args, opts })
+    return child
+  }
+  const pending = startCloudflareQuickTunnel(quickStartOptions({
+    spawnImpl,
+    log: (line) => logs.push(line),
+    resolveProxyImpl: () => ({ host: '127.0.0.1', port: 12450 }),
+    mintImpl: async () => ({ token: TOKEN, hostname: 'leak-check.trycloudflare.com' }),
+    tokenGraceMs: 1000,
+  }))
+  await waitForQuickDial(() => made.length === 1, 'the direct dial')
+  made[0].child.stderr.write('failed to request quick Tunnel: 429 Too Many Requests\n')
+  made[0].child.exitCode = 1
+  made[0].child.emit('close', 1, null)
+  await waitForQuickDial(() => made.length === 2, 'the token dial')
+  // The token child even echoes the token in its own log; nothing of it may surface.
+  made[1].child.stderr.write('boom token=' + TOKEN + '\n')
+  made[1].child.exitCode = 1
+  made[1].child.emit('close', 1, null)
+  const error = await pending.then(() => null, (err) => err)
+  assert.ok(error, 'the minted launch failing still rejects')
+  assert.equal(error.message.includes(TOKEN), false, 'the surfaced error never carries the token')
+  for (const line of logs) assert.equal(String(line).includes(TOKEN), false, 'no log line carries the token: ' + line)
+  for (const entry of made) assert.equal(entry.args.join(' ').includes(TOKEN), false, 'and argv never carries it')
+  assert.equal(made[1].opts.env.TUNNEL_TOKEN, TOKEN, 'the token rides TUNNEL_TOKEN only')
+})

@@ -51,6 +51,11 @@ import { encodeQr } from '../lib/qr-svg.js'
 import { createMuxMonitor } from '../lib/mux-client.js'
 import { startBridge, httpFetch } from './helpers.js'
 
+// The proxy-mint fallback is a real out-of-band network call; the unit suite
+// never opens a socket, so pin "no system proxy" for every direct-leg test here.
+const startQuickTunnelNoProxy = (options) =>
+  startCloudflareQuickTunnel(Object.assign({ resolveProxyImpl: () => null }, options))
+
 const ENV_KEYS = [
   'DSH_POCKET_CLOUDFLARED',
   'DSH_PHONE_NATIVE_CLOUDFLARED',
@@ -1708,7 +1713,7 @@ test('P0-3: the quick tunnel argv pins http2 and its env carries no proxy', asyn
   const saved = process.env.HTTP_PROXY
   process.env.HTTP_PROXY = 'http://127.0.0.1:7890'
   try {
-    const pending = startCloudflareQuickTunnel({
+    const pending = startQuickTunnelNoProxy({
       port: 43128,
       ensureImpl: async () => 'stubbed-cloudflared',
       spawnImpl: (bin, args, opts) => {
@@ -1777,7 +1782,7 @@ test('B4: only a refused credential is fatal — a transient exit is worth anoth
 
 test('B4: an early exit caused by a refused credential is tagged so the caller stops re-dialling', async () => {
   const fatalChild = fakeNamedChild()
-  const fatalPending = startCloudflareQuickTunnel({
+  const fatalPending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: () => fatalChild,
@@ -1797,7 +1802,7 @@ test('B4: an early exit caused by a refused credential is tagged so the caller s
 
   // 对照：同样的早退，但错因是暂时的 ⇒ 不带 fatal 标记，重连仍由调用方决定。
   const plainChild = fakeNamedChild()
-  const plainPending = startCloudflareQuickTunnel({
+  const plainPending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: () => plainChild,
@@ -1815,7 +1820,7 @@ test('B4: an early exit caused by a refused credential is tagged so the caller s
 test('B4: a carrier that dies after the URL was handed out reports its exit exactly once', async () => {
   const child = fakeNamedChild()
   const exits = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: () => child,
@@ -1863,13 +1868,13 @@ test('B4: a second quick start terminates the carrier that still holds the old U
     spawned += 1
     return spawned === 1 ? first : second
   }
-  const firstPending = startCloudflareQuickTunnel({ port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl })
+  const firstPending = startQuickTunnelNoProxy({ port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl })
   first.stderr.push(Buffer.from('compiling https://aaa-11.trycloudflare.com for 127.0.0.1:43127\n', 'utf8'))
   const firstInstance = await firstPending
   assert.equal(firstInstance.url, 'https://aaa-11.trycloudflare.com')
   assert.deepEqual(first.killed, [], 'being started does not kill a carrier')
 
-  const secondPending = startCloudflareQuickTunnel({ port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl })
+  const secondPending = startQuickTunnelNoProxy({ port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl })
   // start() 先 await ensureImpl 才 spawn，所以得让出一轮宏任务再断言。
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.deepEqual(first.killed, ['SIGTERM'],
@@ -1910,7 +1915,7 @@ function recordingSpawn(made) {
 
 test('start retry: a mint-body decode failure is re-dialled and the second attempt wins', async () => {
   const made = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -1929,7 +1934,7 @@ test('start retry: a mint-body decode failure is re-dialled and the second attem
 
 test('start retry: a credential refusal is never re-dialled', async () => {
   const made = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -1951,7 +1956,7 @@ test('start retry: a credential refusal is never re-dialled', async () => {
 
 test('start retry: the ladder is bounded and reports how many attempts were spent', async () => {
   const made = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -1975,7 +1980,7 @@ test('start retry: the ladder is bounded and reports how many attempts were spen
 
 test('start retry: a spawn error is not re-dialled', async () => {
   const made = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -1995,7 +2000,7 @@ test('start retry: a spawn error is not re-dialled', async () => {
 test('start retry: a takeover during the wait is not redialled and keeps its carrier', async () => {
   const made = []
   const logs = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -2010,7 +2015,7 @@ test('start retry: a takeover during the wait is not redialled and keeps its car
   made[0].emit('close', 1, null)
 
   // The second tap lands inside the 40 ms wait and owns the slot from then on.
-  const second = startCloudflareQuickTunnel({
+  const second = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -2033,7 +2038,7 @@ test('start retry: a takeover during the wait is not redialled and keeps its car
 test('start retry: a takeover inside the failure tick owns the slot and the redial stands down', async () => {
   const made = []
   const logs = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -2045,7 +2050,7 @@ test('start retry: a takeover inside the failure tick owns the slot and the redi
   await waitForDial(() => made.length === 1, 'the first dial')
   // Queue the second tap first, so its ensure continuation reaches the slot
   // ahead of the catch continuation this same tick is about to release.
-  const second = startCloudflareQuickTunnel({
+  const second = startQuickTunnelNoProxy({
     port: 43127,
     ensureImpl: NAMED_STUB_ENSURE,
     spawnImpl: recordingSpawn(made),
@@ -2595,7 +2600,7 @@ test('quick tunnel retry reason: each mint-leg tail is retried with its own slug
   for (const [tail, slug] of QUICK_TUNNEL_RETRY_CASES) {
     const made = []
     const logs = []
-    const pending = startCloudflareQuickTunnel({
+    const pending = startQuickTunnelNoProxy({
       port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl: recordingSpawn(made),
       startRetryDelays: [0, 0], log: (message) => logs.push(message),
     })
@@ -2613,7 +2618,7 @@ test('quick tunnel retry reason: each mint-leg tail is retried with its own slug
   }
   const made = []
   const logs = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127, ensureImpl: NAMED_STUB_ENSURE, spawnImpl: recordingSpawn(made),
     startRetryDelays: [0, 0], log: (message) => logs.push(message),
   })

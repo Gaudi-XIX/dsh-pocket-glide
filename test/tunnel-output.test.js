@@ -20,6 +20,11 @@ import { EventEmitter } from 'node:events'
 import { Readable } from 'node:stream'
 import { startCloudflareQuickTunnel } from '../lib/tunnel.js'
 
+// The proxy-mint fallback is a real out-of-band network call; this suite injects
+// a spawner and never opens a socket, so pin "no system proxy".
+const startQuickTunnelNoProxy = (options) =>
+  startCloudflareQuickTunnel(Object.assign({ resolveProxyImpl: () => null }, options))
+
 const ONLINE_MARK = 'Tunnel online'
 
 /**
@@ -120,7 +125,7 @@ test('S5: after the URL is learned no parser is attached to either pipe', async 
   const child = fakeCloudflared()
   const logs = []
   const spawned = []
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     binaryPath: fakeBinary(),
     ensureImpl: stubEnsure,
@@ -163,7 +168,7 @@ test('S5: after the URL is learned no parser is attached to either pipe', async 
 test('S5: the parser is detached on every way out, including the ones that never saw a URL', async () => {
   const timeoutChild = fakeCloudflared()
   await assert.rejects(
-    startCloudflareQuickTunnel({
+    startQuickTunnelNoProxy({
       port: 43127,
       binaryPath: fakeBinary(),
       ensureImpl: stubEnsure,
@@ -177,7 +182,7 @@ test('S5: the parser is detached on every way out, including the ones that never
   assert.equal(timeoutChild.stderr.listenerCount('data'), 0, 'a timed-out launch leaves no parser behind either')
 
   const earlyExitChild = fakeCloudflared()
-  const rejected = startCloudflareQuickTunnel({
+  const rejected = startQuickTunnelNoProxy({
     port: 43127,
     binaryPath: fakeBinary(),
     ensureImpl: stubEnsure,
@@ -198,7 +203,7 @@ test('S5: a URL split across chunks is still found before the detach happens', a
   // hostname line in pieces, and the parser has to stay attached until a URL has
   // actually been extracted — not until the first chunk has arrived.
   const child = fakeCloudflared()
-  const pending = startCloudflareQuickTunnel({
+  const pending = startQuickTunnelNoProxy({
     port: 43127,
     binaryPath: fakeBinary(),
     ensureImpl: stubEnsure,
