@@ -1,4 +1,4 @@
-# register-upgrade-hook.ps1 — DSH session/list 窗口补丁重打钩子
+﻿# register-upgrade-hook.ps1 — DSH session/list 窗口补丁重打钩子
 # 归属：dsh-pocket-glide（Pocket）仓库 tools/dsh-session-list-window-patch/。
 # 临时兼容层：DSH 升级后自动重打（--check + --apply）；version-drift 表示锚点/白名单对不上新版本，
 # 工具会 fail-loud 拒绝误打，此时更新本工具白名单/锚点后继续重打，不是放弃补丁。
