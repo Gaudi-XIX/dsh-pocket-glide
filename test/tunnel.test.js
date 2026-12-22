@@ -2628,3 +2628,63 @@ test('quick tunnel retry reason: each mint-leg tail is retried with its own slug
   assert.equal(retries.length, 2, 'two retry lines for two spent rungs')
   for (const line of retries) assert.ok(line.endsWith(' reason=mint-api'), 'every retry line carries a slug, got: ' + line)
 })
+
+// ---------------------------------------------------------------------------
+// Tunnel liveness watchdog (2026-12-22): a live ssh child is not a live public
+// URL. Two consecutive non-2xx probes replace the carrier through the provider
+// chain, without going through the process-death auto-revive path.
+// ---------------------------------------------------------------------------
+test('liveness watchdog replaces a dead public URL through the provider chain', async () => {
+  const dead = { provider: 'cloudflare', url: 'https://dead.example', stop: async () => {} }
+  const alive = { provider: 'localhost.run', url: 'https://alive.example', stop: async () => {} }
+  const chainCalls = []
+  const t = await startBridge({
+    bridgeOptions: {
+      createCloudflareTunnel: async () => dead,
+      tunnelLivenessIntervalMs: 10,
+      tunnelLivenessMaxFailures: 2,
+      // The dead URL answers 502; the replacement answers 200 so it is not
+      // revived again, keeping the assertion on a single re-walk.
+      tunnelLivenessFetch: async (url) => ({ status: url.includes('dead') ? 502 : 200 })
+    }
+  })
+  try {
+    t.bridge.startTunnelProviderChain = async () => { chainCalls.push(1); return alive }
+    await t.bridge.toggleTunnel(true)
+    assert.equal(t.bridge.tunnelInstance.url, 'https://dead.example', 'the first carrier is online')
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline && t.bridge.tunnelInstance?.url !== 'https://alive.example') {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.equal(t.bridge.tunnelInstance?.url, 'https://alive.example', 'a dead URL is replaced through the provider chain')
+    assert.equal(chainCalls.length, 1, 'the chain is re-walked exactly once')
+    const reviving = t.logs.filter((line) => line.message.includes('tunnel liveness failed'))
+    assert.equal(reviving.length, 1, 'the reviving line is logged once')
+    assert.ok(reviving[0].message.includes('reviving'))
+    assert.equal(t.bridge.unexpectedlyClosed, false, 'the process-death path did not double-count this revive')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('liveness watchdog leaves a healthy tunnel alone', async () => {
+  const healthy = { provider: 'localhost.run', url: 'https://healthy.example', stop: async () => {} }
+  const chainCalls = []
+  const t = await startBridge({
+    bridgeOptions: {
+      createCloudflareTunnel: async () => healthy,
+      tunnelLivenessIntervalMs: 10,
+      tunnelLivenessMaxFailures: 2,
+      tunnelLivenessFetch: async () => ({ status: 200 })
+    }
+  })
+  try {
+    t.bridge.startTunnelProviderChain = async () => { chainCalls.push(1); return healthy }
+    await t.bridge.toggleTunnel(true)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(chainCalls.length, 0, 'a 2xx tunnel is never rebuilt')
+    assert.equal(t.bridge.tunnelInstance.url, 'https://healthy.example')
+  } finally {
+    await t.stop()
+  }
+})

@@ -33,6 +33,7 @@ import {
   resolveProxyConfig,
   buildProxyCommand,
 } from '../lib/http-connect-proxy.mjs'
+import { probeTunnelUrl, createTunnelLivenessMonitor } from '../lib/tunnel-liveness.js'
 
 const SERVEO_URL = 'https://3ffd5f2423701e3c-141-11-127-91.serveousercontent.com'
 
@@ -71,6 +72,13 @@ test('buildSshArgs forwards public 80 to 127.0.0.1 and only adds ProxyCommand wh
   assert.ok(proxied.includes('UserKnownHostsFile=NUL'))
   const direct = buildSshArgs({ port: 9, host: 'localhost.run', proxyCommand: null, platform: 'win32' })
   assert.equal(direct.some((arg) => String(arg).startsWith('ProxyCommand=')), false)
+});
+
+test('buildSshArgs forces RequestTTY for localhost.run only', () => {
+  const local = buildSshArgs({ port: 43127, host: 'localhost.run', proxyCommand: null, platform: 'win32' })
+  assert.ok(local.includes('RequestTTY=force'), 'localhost.run needs a forced remote TTY to print its URL')
+  const serveo = buildSshArgs({ port: 43127, host: 'serveo.net', proxyCommand: null, platform: 'win32' })
+  assert.equal(serveo.includes('RequestTTY=force'), false, 'serveo keeps its existing arguments')
 });
 
 // ---- proxy resolution ------------------------------------------------------
@@ -144,10 +152,12 @@ test('corrupt or unknown provider memory reads as null', () => {
 });
 
 test('orderTunnelProviders puts the remembered provider first', () => {
-  assert.deepEqual(orderTunnelProviders(null), ['cloudflare', 'serveo', 'localhost.run'])
+  assert.deepEqual(orderTunnelProviders(null), ['localhost.run', 'cloudflare', 'serveo'])
   assert.deepEqual(orderTunnelProviders('bogus'), [...TUNNEL_PROVIDERS])
-  assert.deepEqual(orderTunnelProviders('serveo'), ['serveo', 'cloudflare', 'localhost.run'])
+  // A stale serveo memory (the expiring provider) is ignored, NOT promoted.
+  assert.deepEqual(orderTunnelProviders('serveo'), ['localhost.run', 'cloudflare', 'serveo'])
   assert.deepEqual(orderTunnelProviders('localhost.run'), ['localhost.run', 'cloudflare', 'serveo'])
+  assert.deepEqual(orderTunnelProviders('cloudflare'), ['cloudflare', 'localhost.run', 'serveo'])
 });
 
 // ---- provider chain --------------------------------------------------------
@@ -159,6 +169,7 @@ test('provider chain fails over and records the winner', async () => {
     port: 43127,
     startFor: async (provider) => {
       calls.push(provider)
+      if (provider === 'localhost.run') throw new Error('localhost.run down')
       if (provider === 'cloudflare') throw new Error('cloudflare 429')
       return { provider, url: 'https://' + provider, stop: async () => {} }
     },
@@ -166,7 +177,7 @@ test('provider chain fails over and records the winner', async () => {
     writeLast: (provider) => { writes.push(provider) },
     log: () => {}
   })
-  assert.deepEqual(calls, ['cloudflare', 'serveo'])
+  assert.deepEqual(calls, ['localhost.run', 'cloudflare', 'serveo'])
   assert.equal(instance.provider, 'serveo')
   assert.deepEqual(writes, ['serveo'])
 });
@@ -214,7 +225,7 @@ test('provider chain still returns an instance when the memory write throws', as
     writeLast: () => { throw new Error('disk full') },
     log: () => {}
   })
-  assert.equal(instance.provider, 'cloudflare')
+  assert.equal(instance.provider, 'localhost.run')
 });
 
 // ---- cloudflared quick must be publicly verified before the chain accepts it --
@@ -237,6 +248,7 @@ test('a cloudflared URL that fails public verification is stopped and the chain 
     const winner = await runTunnelProviderChain({
       port: 43127,
       startFor: async (provider) => {
+        if (provider === 'localhost.run') throw new Error('localhost.run refused')
         if (provider === 'cloudflare') return ensurePublicReachable(candidate, verifyOptions)
         return { provider, url: 'https://serveo.example', stop: async () => {} }
       },
@@ -377,4 +389,74 @@ test('startServeoTunnel kills ssh when public verification fails', async () => {
   child.stderr.write('Forwarding HTTP traffic from https://abc.serveousercontent.com\n')
   await assert.rejects(pending, /502/)
   assert.deepEqual(killed, [child.pid])
+});
+
+// ---- liveness watchdog -----------------------------------------------------
+
+test('probeTunnelUrl treats only 2xx as alive (502, 530 and timeout are failures)', async () => {
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 200 }) }), true)
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 502 }) }), false)
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 530 }) }), false)
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => { throw new Error('boom') } }), false)
+  assert.equal(
+    await probeTunnelUrl('https://x', {
+      fetchImpl: () => new Promise(() => {}),
+      timeoutMs: 5,
+      setTimeoutImpl: (fn) => setTimeout(fn, 5)
+    }),
+    false
+  )
+});
+
+/** Drive the monitor's ticks manually through an injected interval. */
+function manualTimers() {
+  let tick
+  return {
+    setIntervalImpl: (fn) => { tick = fn; return { unref() {} } },
+    clearIntervalImpl: () => {},
+    fire: async () => { tick?.(); await new Promise((resolve) => setImmediate(resolve)); await new Promise((resolve) => setImmediate(resolve)) }
+  }
+}
+
+test('liveness monitor does not revive a healthy tunnel', async () => {
+  const timers = manualTimers()
+  const revives = []
+  const monitor = createTunnelLivenessMonitor({
+    probe: async () => true,
+    intervalMs: 1,
+    maxFailures: 2,
+    onRevive: (instance) => { revives.push(instance) },
+    setIntervalImpl: timers.setIntervalImpl,
+    clearIntervalImpl: timers.clearIntervalImpl
+  })
+  monitor.start('https://ok.example', { id: 'a' })
+  await timers.fire()
+  await timers.fire()
+  await timers.fire()
+  assert.equal(revives.length, 0, 'a 2xx tunnel is never torn down')
+  assert.equal(monitor.failures, 0)
+});
+
+test('liveness monitor revives after two consecutive non-2xx probes (and only once)', async () => {
+  const timers = manualTimers()
+  const revives = []
+  const logs = []
+  const monitor = createTunnelLivenessMonitor({
+    probe: async () => false,
+    intervalMs: 1,
+    maxFailures: 2,
+    onRevive: (instance) => { revives.push(instance) },
+    setIntervalImpl: timers.setIntervalImpl,
+    clearIntervalImpl: timers.clearIntervalImpl,
+    log: (level, message) => { logs.push({ level, message }) }
+  })
+  monitor.start('https://dead.example', { id: 'b' })
+  await timers.fire()
+  assert.equal(revives.length, 0, 'one failure is not enough')
+  await timers.fire()
+  assert.equal(revives.length, 1, 'two consecutive failures revive exactly once')
+  assert.deepEqual(revives[0], { id: 'b' })
+  await timers.fire()
+  assert.equal(revives.length, 1, 'the monitor stops after reviving')
+  assert.ok(logs.some((entry) => /tunnel liveness failed .*reviving/.test(entry.message)), 'the reviving line is logged')
 });
