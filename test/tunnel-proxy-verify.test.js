@@ -74,9 +74,8 @@ test('non-quick-tunnel hosts (serveo, api) stay direct even when a proxy exists'
     directFetch: async () => ({ status: 200, text: async () => 'direct' })
   })
   assert.equal((await fetchImpl('https://abc.serveousercontent.com/')).status, 200)
-  assert.equal((await fetchImpl('https://abc.lhr.life/')).status, 200)
   assert.equal((await fetchImpl('https://api.trycloudflare.com/tunnel')).status, 200)
-  assert.deepEqual(proxied, [], 'serveo / localhost.run / the mint API are not sent through the proxy')
+  assert.deepEqual(proxied, [], 'serveo / the mint API are not sent through the proxy')
 })
 
 // ---- httpGetViaProxy request shape ------------------------------------------

@@ -24,7 +24,7 @@ function extractFunction(source, name) {
 function makeOpenSession(options = {}) {
   const { js } = mobilePageAssets({ locale: 'zh' })
   const body = extractFunction(js, 'openSession')
-  const calls = { loadHistory: [], fillTail: [], openRealtime: [] }
+  const calls = { loadHistory: [], fillTail: [], openRealtime: [], ensureTranscriptFilled: [] }
   const noop = () => {}
   const element = () => ({
     innerHTML: '',
@@ -68,6 +68,12 @@ function makeOpenSession(options = {}) {
     },
     openRealtime: (id) => {
       calls.openRealtime.push(id)
+    },
+    // Records the fill trigger and the entry token at the moment it fires. kr is
+    // the guard inside ensureTranscriptFilled; a call made while kr is non-zero is
+    // the no-op this whole fix is about.
+    ensureTranscriptFilled: () => {
+      calls.ensureTranscriptFilled.push({ kr: state.kr, session: state.activeSession })
     },
     agentPresetOf: () => null,
     paintInstantSession: () => options.paintSession ?? false,
@@ -126,6 +132,60 @@ test('G3 a resolved pointerdown prefetch settles the snapshot wait and is consum
   ]).then((verdict) => assert.equal(verdict, 'returned', 'the prefetch wins the race against a silent stream'))
   assert.equal(calls.loadHistory.length, 1, 'the same prefetch is consumed by exactly one history load')
   assert.deepEqual(calls.loadHistory[0], [true])
+})
+
+test('a warm-pack open still runs one top-up fill, after the entry token is released', async () => {
+  // The bug: `void ensureTranscriptFilled()` lived inside the try, before the
+  // finally dropped kr, so `if(fillBusy||!activeSession||kr)return` swallowed it.
+  // The warm pack (painted=true) skips fillTail and loadHistory, so nothing else
+  // ever filled a pack shorter than 1.15 screens. The fix moves it after kr=0.
+  const { openSession, calls } = makeOpenSession({
+    freshPacket: true,
+    paintSession: true,
+    messageOnScreen: true,
+  })
+  await openSession('s1', 'one')
+  assert.equal(calls.ensureTranscriptFilled.length, 1, 'exactly one top-up fill runs on a warm-pack open')
+  assert.equal(calls.ensureTranscriptFilled[0].kr, 0, 'the entry token is released (kr===0) before the fill runs')
+  assert.equal(calls.ensureTranscriptFilled[0].session, 's1', 'and it runs against the session that was opened')
+})
+
+test('fillScreen keeps pulling pages until 1.15-screen worth is on hand, or the record head is reached', async () => {
+  const { js } = mobilePageAssets({ locale: 'zh' })
+  const body = extractFunction(js, 'fillScreen')
+  // qj is the real "does the transcript still fit inside 1.15 screens" predicate
+  // (measureRows compares rows against clientHeight*1.15); here it is a record
+  // count so the loop's paging is what we can observe without a DOM.
+  const drive = (filledAt, pageSpecs) => {
+    const fillScreen = new Function('qj', 'return async ' + body)((acc) => acc.length >= filledAt)
+    const seen = []
+    let acc = []
+    let i = 0
+    // First call merge(null) seeds the accumulator; later calls append a page's records.
+    const merge = (page) => {
+      if (page === null) {
+        acc = []
+        return acc
+      }
+      if (page && Array.isArray(page.records)) acc = acc.concat(page.records)
+      return acc
+    }
+    const load = async (current) => {
+      seen.push(current.length)
+      const spec = pageSpecs[i]
+      i += 1
+      return spec ? { records: new Array(spec.n).fill(0), more: spec.more } : null
+    }
+    return fillScreen(load, merge, { clientHeight: 0 }).then((finalAcc) => ({ finalAcc, seen }))
+  }
+  // Filled before the head: stops the moment 6 records are on hand, does not pull page 3/4.
+  const filled = await drive(6, [{ n: 3, more: true }, { n: 3, more: true }, { n: 3, more: true }, { n: 3, more: true }])
+  assert.equal(filled.finalAcc.length, 6, 'stops as soon as the transcript is tall enough')
+  assert.deepEqual(filled.seen, [0, 3], 'it pulled just the two pages it needed, not the whole history')
+  // Never filled: pulls every page until the record head (more:false).
+  const head = await drive(999, [{ n: 2, more: true }, { n: 2, more: true }, { n: 2, more: false }])
+  assert.equal(head.finalAcc.length, 6, 'the head page is reached and merged')
+  assert.deepEqual(head.seen, [0, 2, 4], 'it keeps pulling to the head instead of giving up early')
 })
 
 test('G2/G3 shipped shape guard: fresh-skip await path and the race are both spelled out', () => {

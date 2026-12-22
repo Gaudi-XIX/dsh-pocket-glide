@@ -2641,7 +2641,7 @@ test('quick tunnel retry reason: each mint-leg tail is retried with its own slug
 // ---------------------------------------------------------------------------
 test('liveness watchdog replaces a dead public URL through the provider chain', async () => {
   const dead = { provider: 'cloudflare', url: 'https://dead.example', stop: async () => {} }
-  const alive = { provider: 'localhost.run', url: 'https://alive.example', stop: async () => {} }
+  const alive = { provider: 'serveo', url: 'https://alive.example', stop: async () => {} }
   const chainCalls = []
   const t = await startBridge({
     bridgeOptions: {
@@ -2673,7 +2673,7 @@ test('liveness watchdog replaces a dead public URL through the provider chain', 
 })
 
 test('liveness watchdog leaves a healthy tunnel alone', async () => {
-  const healthy = { provider: 'localhost.run', url: 'https://healthy.example', stop: async () => {} }
+  const healthy = { provider: 'serveo', url: 'https://healthy.example', stop: async () => {} }
   const chainCalls = []
   const t = await startBridge({
     bridgeOptions: {
@@ -2690,6 +2690,73 @@ test('liveness watchdog leaves a healthy tunnel alone', async () => {
     assert.equal(chainCalls.length, 0, 'a 2xx tunnel is never rebuilt')
     assert.equal(t.bridge.tunnelInstance.url, 'https://healthy.example')
   } finally {
+    await t.stop()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Single-flight (2026-12-23): one revive must never mint two chains. The
+// 19:14:15 revive minted a cloudflare at 19:14:22, then a second chain minted
+// another at 19:15:58 (an inbound clawbot message at 19:15:51) — because
+// `reviveTunnelAfterLivenessFailure` set `tunnelLoading` but never `tunnelLaunch`,
+// and the in-process callers (`ensureTunnelForInbound`, `runTunnelAutoRevive`)
+// reach `toggleTunnel(true)` without the HTTP 409 guard.
+// ---------------------------------------------------------------------------
+test('single-flight: a revive registers tunnelLaunch so toggleTunnel reuses it instead of minting a second chain', async () => {
+  const t = await startBridge({
+    bridgeOptions: {
+      createCloudflareTunnel: async () => ({ provider: 'cloudflare', url: 'https://x', stop: async () => {}, process: { once() {} } })
+    }
+  })
+  try {
+    const held = new Promise(() => {})
+    const instance = { provider: 'cloudflare', url: 'https://x.example', stop: async () => {} }
+    t.bridge.tunnelInstance = instance
+    t.bridge.tunnelActive = false
+    t.bridge.tunnelLoading = true
+    t.bridge.tunnelLaunch = held
+    let chains = 0
+    t.bridge.startTunnelProviderChain = async () => {
+      chains += 1
+      return { provider: 'serveo', url: 'https://y.example', stop: async () => {} }
+    }
+    const fromToggle = await t.bridge.toggleTunnel(true)
+    assert.equal(chains, 0, 'toggleTunnel reuses the in-flight chain, it does not mint a second')
+    assert.equal(fromToggle.tunnelLoading, true, 'and the snapshot reports the in-flight chain honestly')
+    const fromRevive = await t.bridge.reviveTunnelAfterLivenessFailure(instance)
+    assert.equal(chains, 0, 'a second revive also reuses the in-flight chain')
+    assert.equal(fromRevive.tunnelLoading, true)
+  } finally {
+    t.bridge.tunnelLaunch = undefined
+    await t.stop()
+  }
+})
+
+test('single-flight: the toggle endpoint answers 409 while a chain is in flight, even before tunnelLoading flips', async () => {
+  const t = await startBridge({
+    bridgeOptions: {
+      createCloudflareTunnel: async () => ({ provider: 'cloudflare', url: 'https://x', stop: async () => {}, process: { once() {} } })
+    }
+  })
+  const headers = { Cookie: await t.pairDesktop(), 'content-type': 'application/json' }
+  try {
+    const held = new Promise(() => {})
+    t.bridge.tunnelInstance = { provider: 'cloudflare', url: 'https://x', stop: async () => {} }
+    t.bridge.tunnelActive = false
+    t.bridge.tunnelLoading = false
+    t.bridge.tunnelLaunch = held
+    let chains = 0
+    t.bridge.startTunnelProviderChain = async () => { chains += 1; return {} }
+    const res = await httpFetch(`${t.base}/desktop/tunnel/toggle`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ enable: true })
+    })
+    assert.equal(res.status, 409, 'a chain in flight refuses a second switch')
+    assert.equal((await res.json()).error, 'A tunnel switch is already in progress.')
+    assert.equal(chains, 0, 'and nothing minted a second chain')
+  } finally {
+    t.bridge.tunnelLaunch = undefined
     await t.stop()
   }
 })

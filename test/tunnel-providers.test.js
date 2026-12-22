@@ -1,4 +1,4 @@
-// Unit coverage for the SSH tunnel providers (serveo / localhost.run) and the
+// Unit coverage for the SSH tunnel providers (serveo) and the
 // tunnel provider chain. Everything is injected: no ssh is spawned, no socket is
 // opened, nothing is downloaded. The memory-file tests run inside mkdtemp dirs.
 import { test } from 'node:test'
@@ -11,13 +11,11 @@ import { PassThrough } from 'node:stream'
 
 import {
   extractServeoUrl,
-  extractLocalhostRunUrl,
   buildSshArgs,
   verifyPublicUrl,
   ensurePublicReachable,
   terminateProcessTree,
   startServeoTunnel,
-  startLocalhostRunTunnel,
 } from '../lib/tunnel-ssh.js'
 import {
   TUNNEL_PROVIDERS,
@@ -63,12 +61,6 @@ test('serveo URL extraction pulls the serveousercontent host', () => {
   assert.equal(extractServeoUrl('no url here'), null)
 });
 
-test('localhost.run URL extraction covers app.lhr.life and bare lhr.life', () => {
-  assert.equal(extractLocalhostRunUrl('https://abcd1234.app.lhr.life'), 'https://abcd1234.app.lhr.life')
-  assert.equal(extractLocalhostRunUrl('tunneled as https://wxyz.lhr.life now'), 'https://wxyz.lhr.life')
-  assert.equal(extractLocalhostRunUrl('https://x.trycloudflare.com'), null)
-});
-
 // ---- ssh argument builder --------------------------------------------------
 
 test('buildSshArgs forwards public 80 to 127.0.0.1 and only adds ProxyCommand when proxied', () => {
@@ -76,15 +68,8 @@ test('buildSshArgs forwards public 80 to 127.0.0.1 and only adds ProxyCommand wh
   assert.deepEqual(proxied.slice(-3), ['-R', '80:127.0.0.1:43127', 'serveo.net'])
   assert.ok(proxied.includes('ProxyCommand=node helper.mjs %h %p'))
   assert.ok(proxied.includes('UserKnownHostsFile=NUL'))
-  const direct = buildSshArgs({ port: 9, host: 'localhost.run', proxyCommand: null, platform: 'win32' })
+  const direct = buildSshArgs({ port: 9, host: 'serveo.net', proxyCommand: null, platform: 'win32' })
   assert.equal(direct.some((arg) => String(arg).startsWith('ProxyCommand=')), false)
-});
-
-test('buildSshArgs forces RequestTTY for localhost.run only', () => {
-  const local = buildSshArgs({ port: 43127, host: 'localhost.run', proxyCommand: null, platform: 'win32' })
-  assert.ok(local.includes('RequestTTY=force'), 'localhost.run needs a forced remote TTY to print its URL')
-  const serveo = buildSshArgs({ port: 43127, host: 'serveo.net', proxyCommand: null, platform: 'win32' })
-  assert.equal(serveo.includes('RequestTTY=force'), false, 'serveo keeps its existing arguments')
 });
 
 // ---- proxy resolution ------------------------------------------------------
@@ -138,8 +123,8 @@ test('provider memory round-trips atomically as UTF-8 without BOM', () => {
     assert.equal(raw[0], 0x7b, 'starts with { — no BOM')
     assert.notDeepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf])
     assert.deepEqual(fs.readdirSync(dir), ['tunnel-provider.json'], 'temp file is renamed away, no leftovers')
-    assert.equal(writeLastTunnelProvider('localhost.run', dir), true)
-    assert.equal(readLastTunnelProvider(dir), 'localhost.run', 'second write replaces the first')
+    assert.equal(writeLastTunnelProvider('serveo', dir), true)
+    assert.equal(readLastTunnelProvider(dir), 'serveo', 'second write replaces the first')
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -158,17 +143,29 @@ test('corrupt or unknown provider memory reads as null', () => {
 });
 
 test('orderTunnelProviders puts the remembered provider first', () => {
-  assert.deepEqual(orderTunnelProviders(null), ['cloudflare', 'localhost.run', 'serveo'])
+  assert.deepEqual(orderTunnelProviders(null), ['cloudflare', 'serveo'])
   assert.deepEqual(orderTunnelProviders('bogus'), [...TUNNEL_PROVIDERS])
   // A stale serveo memory (the expiring provider) is ignored, NOT promoted.
-  assert.deepEqual(orderTunnelProviders('serveo'), ['cloudflare', 'localhost.run', 'serveo'])
-  assert.deepEqual(orderTunnelProviders('localhost.run'), ['localhost.run', 'cloudflare', 'serveo'])
-  assert.deepEqual(orderTunnelProviders('cloudflare'), ['cloudflare', 'localhost.run', 'serveo'])
+  assert.deepEqual(orderTunnelProviders('serveo'), ['cloudflare', 'serveo'])
+  assert.deepEqual(orderTunnelProviders('cloudflare'), ['cloudflare', 'serveo'])
 })
 
-test('TUNNEL_PROVIDERS defaults to cloudflare first, then the ssh providers', () => {
-  assert.deepEqual([...TUNNEL_PROVIDERS], ['cloudflare', 'localhost.run', 'serveo'])
+test('TUNNEL_PROVIDERS is exactly cloudflare then serveo (localhost.run removed)', () => {
+  assert.deepEqual([...TUNNEL_PROVIDERS], ['cloudflare', 'serveo'])
+  assert.equal(TUNNEL_PROVIDERS.includes('localhost.run'), false, 'localhost.run is no longer in the chain')
   assert.deepEqual(orderTunnelProviders('serveo'), [...TUNNEL_PROVIDERS], 'a stale serveo memory never leads')
+});
+
+test('a tunnel-provider.json still naming localhost.run degrades safely', () => {
+  const dir = memoryDir()
+  try {
+    fs.writeFileSync(tunnelProviderFilePath(dir), JSON.stringify({ provider: 'localhost.run' }), 'utf8')
+    assert.equal(readLastTunnelProvider(dir), null, 'the removed provider is unknown, not honoured')
+    assert.deepEqual(orderTunnelProviders(readLastTunnelProvider(dir)), ['cloudflare', 'serveo'], 'startup falls back to the default order')
+    assert.equal(writeLastTunnelProvider('localhost.run', dir), false, 'and a removed provider can never be written back')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 });
 
 // ---- provider chain --------------------------------------------------------
@@ -180,7 +177,6 @@ test('provider chain fails over and records the winner', async () => {
     port: 43127,
     startFor: async (provider) => {
       calls.push(provider)
-      if (provider === 'localhost.run') throw new Error('localhost.run down')
       if (provider === 'cloudflare') throw new Error('cloudflare 429')
       return { provider, url: 'https://' + provider, stop: async () => {} }
     },
@@ -188,7 +184,7 @@ test('provider chain fails over and records the winner', async () => {
     writeLast: (provider) => { writes.push(provider) },
     log: () => {}
   })
-  assert.deepEqual(calls, ['cloudflare', 'localhost.run', 'serveo'])
+  assert.deepEqual(calls, ['cloudflare', 'serveo'])
   assert.equal(instance.provider, 'serveo')
   assert.deepEqual(writes, ['serveo'])
 });
@@ -201,12 +197,12 @@ test('provider chain honours the remembered provider first', async () => {
       calls.push(provider)
       return { provider, url: 'https://' + provider, stop: async () => {} }
     },
-    readLast: () => 'localhost.run',
+    readLast: () => 'cloudflare',
     writeLast: () => {},
     log: () => {}
   })
-  assert.equal(calls[0], 'localhost.run')
-  assert.equal(instance.provider, 'localhost.run')
+  assert.equal(calls[0], 'cloudflare')
+  assert.equal(instance.provider, 'cloudflare')
 });
 
 test('provider chain names every provider when all fail', async () => {
@@ -221,8 +217,7 @@ test('provider chain names every provider when all fail', async () => {
     (error) => {
       assert.match(error.message, /cloudflare: down-cloudflare/)
       assert.match(error.message, /serveo: down-serveo/)
-      assert.match(error.message, /localhost\.run: down-localhost\.run/)
-      assert.equal(error.failures.length, 3)
+      assert.equal(error.failures.length, 2)
       return true
     }
   )
@@ -259,7 +254,6 @@ test('a cloudflared URL that fails public verification is stopped and the chain 
     const winner = await runTunnelProviderChain({
       port: 43127,
       startFor: async (provider) => {
-        if (provider === 'localhost.run') throw new Error('localhost.run refused')
         if (provider === 'cloudflare') return ensurePublicReachable(candidate, verifyOptions)
         return { provider, url: 'https://serveo.example', stop: async () => {} }
       },
@@ -326,6 +320,43 @@ test('verifyPublicUrl times out when the URL never succeeds', async () => {
   )
 });
 
+test('verifyPublicUrl fails a DNS NXDOMAIN on the first probe, in well under a second', async () => {
+  // The 18-for-18 cloudflare failure in pocket.log: cloudflared printed a host
+  // the edge never published, so every fetch threw `fetch failed` with an
+  // ENOTFOUND cause. Waiting 30 s (or even 10 s) cannot change a name that does
+  // not resolve — fail it once, with `fatal`, and let the chain move to serveo.
+  let probes = 0
+  const started = Date.now()
+  const error = await verifyPublicUrl('https://ghost.trycloudflare.com', {
+    fetchImpl: async () => {
+      probes += 1
+      const cause = Object.assign(new Error('getaddrinfo ENOTFOUND ghost.trycloudflare.com'), { code: 'ENOTFOUND' })
+      throw new TypeError('fetch failed', { cause })
+    }
+  }).then(() => null, (err) => err)
+  const elapsed = Date.now() - started
+  assert.ok(error, 'a non-resolving host must reject')
+  assert.equal(probes, 1, 'it does not sleep for the next poll')
+  assert.equal(error.fatal, true, 'the error carries fatal so nothing retries it')
+  assert.equal(error.code, 'tunnel/verify-nxdomain')
+  assert.ok(elapsed < 1000, 'the failure returns within 1 s, got ' + elapsed + 'ms')
+})
+
+test('verifyPublicUrl keeps a 10 s budget for transient errors (down from 30 s)', async () => {
+  let clock = 0
+  let probes = 0
+  const error = await verifyPublicUrl('https://x', {
+    intervalMs: 1000,
+    now: () => clock,
+    sleepImpl: async (ms) => { clock += ms },
+    fetchImpl: async () => { probes += 1; return { status: 503, text: async () => '' } }
+  }).then(() => null, (err) => err)
+  assert.ok(error, 'a never-2xx URL rejects')
+  assert.match(error.message, /within 10s/, 'the default budget is 10 s now, not 30 s')
+  assert.ok(clock >= 10000 && clock < 12000, 'it spends the 10 s budget, not the old 30 s one, got ' + clock)
+  assert.ok(probes >= 10 && probes <= 12, 'about one probe a second, got ' + probes)
+})
+
 // ---- process tree kill -----------------------------------------------------
 
 test('terminateProcessTree kills the whole tree with taskkill /T on Windows', () => {
@@ -362,25 +393,6 @@ test('startServeoTunnel resolves the URL, verifies it, and its stop kills the ss
   assert.ok(spawnedArgs.some((arg) => String(arg).startsWith('ProxyCommand=') && String(arg).includes('http-connect-proxy.mjs %h %p')))
   await instance.stop()
   assert.deepEqual(killed, [child.pid])
-});
-
-test('startLocalhostRunTunnel extracts the lhr.life URL', async () => {
-  const child = fakeSsh()
-  const pending = startLocalhostRunTunnel({
-    port: 5000,
-    spawnImpl: () => child,
-    resolveSsh: () => 'ssh',
-    resolveProxy: () => null,
-    nodeBinary: 'node',
-    killTree: () => {},
-    timeoutMs: 1000,
-    fetchImpl: async () => ({ status: 200, text: async () => '<html>ok</html>' }),
-    verifyTimeoutMs: 200, verifyIntervalMs: 10, sleepImpl: async () => {}
-  })
-  child.stderr.write('tunneled with https://abcd1234.app.lhr.life\n')
-  const instance = await pending
-  assert.equal(instance.provider, 'localhost.run')
-  assert.equal(instance.url, 'https://abcd1234.app.lhr.life')
 });
 
 test('startServeoTunnel kills ssh when public verification fails', async () => {

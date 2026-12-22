@@ -460,7 +460,7 @@ const RPC_NAMES = [
 ]
 const RPC_PRE = `
   const rpcs = []
-  let failApproval = false
+  let failApproval = false, failApprovalCode = null
   let activeSession = null, teamState = null, pendingQuestion = null, approvalDone = new Set()
   let questionBusy = false, settingsBusy = false
   let earlierBusy = false, earlierDone = false, earlierCursor = null, earlierGen = 0
@@ -468,10 +468,14 @@ const RPC_PRE = `
   const earlierBotSession = () => ({ kind: 'bot' })
   let lastHistoryKey = 'k'
   const esc = (v) => String(v == null ? '' : v)
-  const L = { approvalTool: '审批', approvalPc: '请在电脑上处理', earlierMore: '载入更早', earlierPartsLoading: '载入中', settingsUpdated: '已更新', failed: '失败' }
+  const L = { approvalTool: '审批', approvalPc: '请在电脑上处理', approvalExpired: '这条已失效', approvalFailed: '审批没有提交成功，请重试', earlierMore: '载入更早', earlierPartsLoading: '载入中', settingsUpdated: '已更新', failed: '失败' }
   function rpc(method, payload) {
     rpcs.push({ method, payload })
-    if (failApproval && method === 'bot.approval') return Promise.reject(new Error('boom'))
+    if (failApproval && method === 'bot.approval') {
+      const e = new Error('boom')
+      if (failApprovalCode) e.errorCode = failApprovalCode
+      return Promise.reject(e)
+    }
     return Promise.resolve({ items: [], cursor: null })
   }
   const showError = () => {}, showToast = () => {}
@@ -499,6 +503,7 @@ const RPC_RET = `
         case 'pendingQuestion': pendingQuestion = value; return
         case 'approvalDone': approvalDone = value; return
         case 'failApproval': failApproval = value; return
+        case 'failApprovalCode': failApprovalCode = value; return
         case 'questionSelection': questionSelection = value; return
         case 'earlierCursor': earlierCursor = value; return
         case 'earlierDone': earlierDone = value; return
@@ -744,6 +749,32 @@ test('AC5.6：answerable:false 的审批卡只画「这条要在电脑上回答�
   const cardHtml = renderSandbox.renderBlock(rows[0].blocks[0], false, 'ap-pc')
   assert.match(cardHtml, /这条要在电脑上回答/, 'AC5.6 不可作答必须画出「这条要在电脑上回答」提示行')
   assert.equal((cardHtml.match(/data-approve/g) || []).length, 0, 'AC5.6 不可作答不得出现任何 data-approve 按钮')
+})
+
+test('审批卡过期（bot/stale）后变成不可点的「这条已失效」，不再给笼统失败重试', async () => {
+  rpcSandbox.set('activeSession', 's-repo')
+  rpcSandbox.set('approvalDone', new Set())
+  rpcSandbox.set('teamState', {
+    bots: [{ id: 'b-repo', name: 'Repo', sessionId: 's-repo' }],
+    work: { approvals: [
+      { id: 'ap-stale', botId: 'b-repo', tool: 'plugin_manager', detail: { text: 'install' }, answerable: true, sessionId: 's-repo' },
+    ] },
+  })
+  rpcSandbox.set('failApproval', true)
+  rpcSandbox.set('failApprovalCode', 'bot/stale')
+  const btn = approveButton('ap-stale', 'allow')
+  rpcSandbox.set('document', fakeDocument([btn]))
+  rpcSandbox.rpcs.length = 0
+  rpcSandbox.messagesOnclick({ target: btn })
+  await flushMicrotasks()
+  const rows = rpcSandbox.approvalRows()
+  assert.equal(rows[0].blocks[0].yes, false, 'a stale card is no longer answerable')
+  assert.equal(rows[0].blocks[0].expired, true, 'it is marked expired')
+  const html = renderSandbox.renderBlock(rows[0].blocks[0], false, 'ap-stale')
+  assert.match(html, /这条已失效/, 'the card says 这条已失效')
+  assert.equal((html.match(/data-approve/g) || []).length, 0, 'and has no clickable button left')
+  rpcSandbox.set('failApproval', false)
+  rpcSandbox.set('failApprovalCode', null)
 })
 
 test('AC5.7：team.questions.items 的一条可作答（bot.answer：sessionId+questionId 逐字对上）也可关闭（bot.dismiss：sessionId）', async () => {

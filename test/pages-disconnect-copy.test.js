@@ -171,6 +171,7 @@ const UNMAPPED = new Map([
   ['__bridge/invalid-arguments', 'a client bug: the bridge prose is the diagnosis, generic copy would hide it'],
   ['session/attachment-invalid', 'the attachment endpoint answers 404 text, never an RPC errorCode'],
   ['host-rejection', 'a log/probe class only — never placed on the wire as errorCode'],
+  ['bot/stale', 'the approval card consumes it in place (L.approvalExpired → 「这条已失效」); never the chat banner'],
 ])
 
 test('every errorCode the sources can produce is mapped or documented-unmapped', () => {
