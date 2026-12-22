@@ -20,7 +20,7 @@ import {
 } from '../lib/settings-store.js'
 import { workspacePrefSets } from '../lib/bridge.js'
 import { bootPreloadIds } from '../lib/pages.js'
-import { startBridge } from './helpers.js'
+import { startBridge, httpFetch } from './helpers.js'
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-pocket-glide-wsprefs-'))
@@ -227,7 +227,11 @@ test('workspacePrefsView: lists every workspace + the ungrouped sentinel, and ec
     assert.ok(ids.includes('w1') && ids.includes('w2'), 'every workspace is offered')
     assert.ok(ids.includes(UNGROUPED_PREF_ID), 'the ungrouped bucket is offered as one option')
     assert.deepEqual(view.hidden, ['w1'], 'the hidden selection round-trips for the checkboxes')
-    assert.deepEqual(view.noSync, [UNGROUPED_PREF_ID], 'the noSync selection round-trips')
+    assert.deepEqual(
+      [...view.noSync].sort(),
+      [UNGROUPED_PREF_ID, 'w1'].sort(),
+      'the noSync selection round-trips, plus the implied hidden union'
+    )
     const w1 = view.options.find((o) => o.id === 'w1')
     assert.equal(w1.title, '工作区一', 'the title rides along so the row is readable')
   } finally {
@@ -272,7 +276,7 @@ test('workspacePrefsView: with no live snapshot it lists the Host store workspac
       'a title falls back to path then workspace id'
     )
     assert.deepEqual(view.hidden, ['wA'], 'hidden still round-trips')
-    assert.deepEqual(view.noSync, ['wB'], 'noSync still round-trips')
+    assert.deepEqual([...view.noSync].sort(), ['wA', 'wB'].sort(), 'noSync round-trips with the implied hidden union')
   } finally {
     await t.stop()
     fs.rmSync(dir, { recursive: true, force: true })
@@ -303,6 +307,58 @@ test('workspacePrefsView: a live snapshot wins over the Host store', async () =>
     assert.equal(view.options.some((o) => o.id === 'storedOnly'), false, 'the store is only a fallback')
   } finally {
     await t.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 「不显示」蕴含「不同步」：视图与保存都要把 hidden 并进 noSync
+// ---------------------------------------------------------------------------
+
+test('workspacePrefsView: a hidden-only config yields noSync too (locked row renders)', async () => {
+  const t = await startBridge({
+    harness: 'fake',
+    bridgeOptions: {
+      settingsStore: prefStore({ hidden: ['w1'], noSync: [] }),
+      workspaceStorePath: 'X:/pocket-no-workspace-store.json'
+    }
+  })
+  try {
+    t.bridge.workspaceSnapshot = snapshot()
+    const view = await t.bridge.workspacePrefsView()
+    assert.deepEqual(view.hidden, ['w1'], 'hidden round-trips untouched')
+    assert.ok(view.noSync.includes('w1'), 'hidden is unioned into noSync so the page locks the row')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('POST /desktop/workspace-prefs normalises noSync to the noSync ∪ hidden union before saving', async () => {
+  const dir = tempDir()
+  try {
+    const store = createSettingsStore(dir)
+    const t = await startBridge({
+      harness: 'fake',
+      bridgeOptions: {
+        settingsStore: store,
+        workspaceStorePath: 'X:/pocket-no-workspace-store.json'
+      }
+    })
+    try {
+      const desktopCookie = await t.pairDesktop()
+      const res = await httpFetch(`${t.base}/desktop/workspace-prefs`, {
+        method: 'POST',
+        headers: { Cookie: desktopCookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ hidden: ['w1'], noSync: [] })
+      })
+      assert.equal(res.status, 200)
+      const saved = store.load().workspacePrefs
+      assert.deepEqual(saved.hidden, ['w1'], 'hidden saved as posted')
+      assert.ok(saved.noSync.includes('w1'), 'the implied noSync is written despite the empty posted list')
+    } finally {
+      await t.stop()
+    }
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
