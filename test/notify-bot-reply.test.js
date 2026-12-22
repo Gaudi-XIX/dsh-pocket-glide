@@ -590,12 +590,14 @@ test('没被任何可见工作区认领的行不推（已归档也一样）', as
     await tick()
     clock.at += 91_000
     await tick()
-    assert.equal(noticeCalls, 1, '只有已分组那一行推')
+    assert.ok(noticeCalls === 1, '只有已分组那一行推')
     assert.equal(sent.length, 1)
     assert.ok(sent[0].includes(encodeURIComponent('已分组的活')))
     assert.ok(
-      t.logs.some(({ message }) => message.includes('notify skipped (ungrouped): s2')),
-      '归档未归属行按未分组跳过'
+      t.logs.some(({ message }) =>
+        message.includes('notify skipped (archived): s2') || message.includes('notify skipped (ungrouped): s2')
+      ),
+      '归档/未归属行不推（归档门现在先于未分组门）'
     )
   } finally {
     await t.stop()

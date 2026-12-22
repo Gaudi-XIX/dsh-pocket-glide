@@ -365,10 +365,11 @@ test('notify trigger: a running→done edge pushes exactly one completion notice
   }
 })
 
-test('notify trigger: the watcher is armed only while enabled, and stop() disarms', async () => {
+test('notify trigger: the event watcher is armed only while enabled, and stop() disarms', async () => {
   const t = await startBridge()
   try {
-    assert.equal(t.bridge.notifyTimer, undefined, 'notify off → no timer')
+    assert.equal(t.bridge.notifyArmed, false, 'notify off → not armed')
+    assert.ok(t.bridge.notifyTimers.size === 0, 'notify off → no per-session timers')
     assert.equal(t.bridge.notifyConfig.channel, 'off')
     assert.equal(t.bridge.notifyConfig.enabled, false)
   } finally {
@@ -378,9 +379,10 @@ test('notify trigger: the watcher is armed only while enabled, and stop() disarm
   const sent = []
   const t2 = await startBridge({ bridgeOptions: notifyBridgeOptions(sent, []) })
   try {
-    assert.ok(t2.bridge.notifyTimer, 'an enabled store config arms the poll at start')
+    assert.equal(t2.bridge.notifyArmed, true, 'an enabled store config arms the event watcher at start')
     await t2.bridge.stop()
-    assert.equal(t2.bridge.notifyTimer, undefined, 'stop() disarms the poll')
+    assert.equal(t2.bridge.notifyArmed, false, 'stop() disarms the watcher')
+    assert.ok(t2.bridge.notifyTimers.size === 0, 'stop() drops every per-session timer')
   } finally {
     await t2.stop()
   }
