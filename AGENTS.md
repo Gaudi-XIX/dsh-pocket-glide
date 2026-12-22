@@ -39,6 +39,14 @@ git grep -nE 'HEAD[~^]' -- 'test/*' 'lib/*' 'tools/*'   # 须归零
 
 需要新基线时：取当时的提交 sha 落表，并在测试注释里写清「钉的是什么语义、为什么是这个 sha」。
 
+### 并发禁令：全量与单文件测试禁并发，判红先怀疑并发
+
+**规则**：同一棵树上，全量 `npm test` 与任何单文件 `node --test test/<file>.test.js` 不得同时起两个测试进程。看到红先停掉另起的测试命令再串行复跑，复跑绿即按并发假红记账，不按代码红改。
+
+**为什么**：本仓测试大量起真桥，端口是真单例。实测一次，形态为「总数少 7 + 恰一条 400 ms 红」：并发首跑 `tests 2473 / pass 2470 / fail 1`，唯一红 `test/slash-menu.test.js`（400 ms）；同树串行复跑 `tests 2480 / pass 2478 / fail 0`（2026-12-21，出处父卡 `2026-12-21-bugfix-pocket-webroute-admission/reflux.md`；绝对值随套件增长会漂，认形态不认死数）。并发也会给 `session-titles` 这类重档叠加假红。
+
+**判红第一步**：只数命令行含本仓测试文件的 node 进程（显式单文件，区别于 §二 警告的仓根裸 `node --test`）：`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'test[\\/].*\.test\.js' }`。该计数 >1 说明另有一个测试文件进程在同树并发，先停掉另起的测试命令，再串行复跑；不要按全系统 node 进程数判并发。
+
 ---
 
 ## 二、提交纪律：判树脏先看真 diff，禁 `-A`

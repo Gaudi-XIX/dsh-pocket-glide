@@ -64,5 +64,6 @@ node --test test/<目标文件>.test.js
 ## 四、不许做的事
 
 - 不许用「再加一遍全部」当复跑：并发多份整库并行会自己制造档 ① 的红，把 flake 喂大。
+- 不许把全量 `npm test` 与单文件 `node --test test/<file>.test.js` 并发跑：真桥是单例，并发即假红。已实测一次：并发首跑 `tests 2473 / pass 2470 / fail 1`，唯一红 `test/slash-menu.test.js` 400 ms；同树串行复跑 `tests 2480 / pass 2478 / fail 0`（2026-12-21，出处父卡 `2026-12-21-bugfix-pocket-webroute-admission/reflux.md`；绝对值随套件增长漂移，只认「总数少 7 + 恰一条 400 ms 红」的形态）。判红先只数命令行含本仓测试文件的 node 进程：`Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'test[\\/].*\.test\.js' }`，>1 先停掉另起的测试命令再串行复跑，复跑绿按并发假红记账；不要按全系统 node 进程数判并发。详见仓 `AGENTS.md` §一「并发禁令」。
 - 不许按 `git status` 判树脏（`core.autocrlf=true` 会把换行翻转报成 M，实测一次 125 条假 M）——判脏用 `git diff --name-only`。
 - 不许把 Git-bash 下的红当红：本仓测试须在 PowerShell / cmd 下跑（MSYS 下 `test/tunnel.test.js` 有 2 条假红）。
