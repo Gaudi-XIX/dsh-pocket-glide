@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { LanMobileBridge } from '../lib/bridge.js'
+import { startBridge } from './helpers.js'
 
 function makeCtx({ url = 'https://new-host.trycloudflare.com', locale = 'zh', sendNotice } = {}) {
   const sent = []
@@ -87,4 +88,49 @@ test('an inbound-driven start does not double-push (its door reply is the push)'
   assert.equal(await announce(undefined), false)
   assert.equal(sent.length, 0)
   assert.equal(ctx.tunnelUrlAnnounced, '', 'a suppressed announce does not mark the URL as sent')
+})
+
+// ---- live-phone suppression: forced only for the tunnel-URL push -------------
+
+function barkBridge(sent) {
+  return startBridge({
+    bridgeOptions: {
+      settingsStore: {
+        load: () => ({ notify: { channel: 'bark', key: 'DEV_KEY', enabled: true } }),
+        save: () => true
+      },
+      notifyFetchImpl: async (url) => { sent.push(String(url)); return { ok: true, text: async () => '{}' } }
+    }
+  })
+}
+
+test('a tunnel URL change pushes even while the phone page is live (ignorePhoneLive)', async () => {
+  const sent = []
+  const t = await barkBridge(sent)
+  try {
+    t.bridge.devices.set('live-device', { lastSeenAt: Date.now() }) // page seen 0 s ago
+    t.bridge.tunnelInstance = { url: 'https://live-page.trycloudflare.com', stop: async () => {} }
+    const pushed = await t.bridge.announceTunnelUrl()
+    assert.equal(pushed, true, 'the tunnel-URL push is not suppressed by a live page')
+    assert.equal(sent.length, 1)
+
+    const again = await t.bridge.announceTunnelUrl()
+    assert.equal(again, false, 'the same URL is not pushed twice')
+    assert.equal(sent.length, 1)
+  } finally {
+    await t.stop()
+  }
+})
+
+test('an ordinary session notice is still suppressed by a live phone page', async () => {
+  const sent = []
+  const t = await barkBridge(sent)
+  try {
+    t.bridge.devices.set('live-device', { lastSeenAt: Date.now() })
+    const delivered = await t.bridge.sendNotice('会话', '完成')
+    assert.equal(delivered, false, 'ordinary notices keep the 30 s foreground suppression')
+    assert.equal(sent.length, 0)
+  } finally {
+    await t.stop()
+  }
 })
