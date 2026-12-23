@@ -603,3 +603,79 @@ test('没被任何可见工作区认领的行不推（已归档也一样）', as
     await t.stop()
   }
 })
+
+// ---------------------------------------------------------------------------
+// 回归（2026-12-23）：botTurnReachedUser 的 session/page 请求形状与 fail-open 口径。
+// 旧实现 `{ ...base, ...window }` 缺 request 包裹，宿主一律回 gateway/arguments-invalid；
+// 且 anyReadSuccess 在 ok 检查之前就置真，导致全部读失败时误判成 false，重启后每次都
+// 记 `notify skipped (bot turn did not reach the user)`，所有 Bot 完成通知被跳过
+// （D:\AgentData\dsh\data\pocket\logs\pocket.log 2026-12-23T11:45:51 起）。
+// ---------------------------------------------------------------------------
+test('botTurnReachedUser：session/page 请求必须带 request 包裹、首请求为整轮窗形状', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const t = await startWith(sent, [], clock, () => ({
+    ok: true,
+    value: {
+      records: [
+        { type: 'event', event: { type: 'turn/start', seq: 40, data: {} } },
+        { type: 'event', event: { type: 'user/message', seq: 41, data: { source: { kind: 'user' }, content: '在吗' } } },
+        { type: 'event', event: { type: 'turn/end', seq: 50, data: { reason: { kind: 'completed' } } } }
+      ],
+      hasMore: false
+    }
+  }))
+  try {
+    const result = await t.bridge.botTurnReachedUser({ sessionId: 's1', projections: { asOfSeq: 50 } })
+    assert.equal(result, true, '读到 user/message 返回 true')
+    const pageCalls = t.harness.records.calls.filter((c) => c.url === '/api/session/page')
+    assert.ok(pageCalls.length >= 1, '至少发了一次 session/page')
+    const first = pageCalls[0].args
+    assert.deepEqual(Object.keys(first), ['request'], 'args 只有 request 一层包裹（不再裸传 base/window）')
+    const req = first.request
+    assert.deepEqual(req.address, { kind: 'session', sessionId: 's1' })
+    assert.equal(req.throughSeq, 50)
+    assert.equal(req.maxMessages, 24, '首请求 maxMessages 用 TAIL_PAGE_MESSAGES(24)')
+    assert.deepEqual(req.turnWindow, { minMessages: 1, minTurns: 1 }, '首请求是整轮窗形状')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('botTurnReachedUser：page 全部 ok:false / 抛错 / 无 records 时返回 null（fail-open，不拦）', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const t = await startWith(sent, [], clock, () => undefined)
+  try {
+    const item = { sessionId: 's1', projections: { asOfSeq: 50 } }
+    t.bridge.invokeHarness = async () => ({ ok: false, error: 'gateway/arguments-invalid' })
+    assert.equal(await t.bridge.botTurnReachedUser(item), null, 'ok:false 不算读到 → null')
+    t.bridge.invokeHarness = async () => {
+      throw new Error('boom')
+    }
+    assert.equal(await t.bridge.botTurnReachedUser(item), null, '抛错 → null')
+    t.bridge.invokeHarness = async () => ({ ok: true, value: { echoed: true } })
+    assert.equal(await t.bridge.botTurnReachedUser(item), null, 'ok:true 但无 records 也算没读到 → null')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('botTurnReachedUser：全部读失败时 fireCompletion 照推且不记 skipped', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    { sessionId: 's1', running: true, updatedAt: clock.at, projections: { asOfSeq: 12, values: { title: 'Bot 接力', botName: 'Helper' } } }
+  ]
+  const t = await startWith(sent, items, clock, () => ({ ok: false, error: 'gateway/arguments-invalid' }))
+  try {
+    await settle(t, items, clock)
+    assert.equal(sent.length, 1, '读不出就 fail-open 照推一次')
+    assert.ok(
+      !t.logs.some(({ message }) => message.includes('notify skipped (bot turn did not reach the user)')),
+      '不记 skipped'
+    )
+  } finally {
+    await t.stop()
+  }
+})
