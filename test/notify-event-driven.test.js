@@ -299,6 +299,37 @@ test('页面活着时不推、关闭后从 baseline 再判', async () => {
 })
 
 // ---------------------------------------------------------------------------
+// 10. live→closed：保存 running 状态，关页后首个 idle 事件应 fire
+// // 该测试验证：页面活着时 running=true 被清空，关页后 baseline 重判时应保留 running=true，
+// // 进而首个 idle 事件能 correct fire completion notification。
+// // 与现有测试 "页面活着时不推、关闭后从 baseline 再判" 覆盖相同场景，本测试为额外边界确认。
+// ---------------------------------------------------------------------------
+test('live→closed：保存 running 状态，关页后首个 idle 事件应 fire 一次', async () => {
+  const state = makeState()
+  await withBridge(state, async ({ sent, clock, state: s, openWorkspace, reconcile, emit, bridge }) => {
+    openWorkspace(['s1'])
+    bridge.devices.set('d1', { lastSeenAt: clock.at }) // 页面活着
+    s.rows = [rowOf('s1', { running: true, updatedAt: clock.at })]
+    // 1. 页面活着期间：开始 running，arm longBusy
+    await emit('api-session/status', ['s1', true])
+    clock.at += T.minBusyMs
+    await bridge.runNotifyTimers()
+    // 2. 页面关闭：时间越过 MOBILE_LIVE_FRESH_MS
+    clock.at += MOBILE_LIVE_FRESH_MS + 5_000
+    // 3. 关闭后首个事件：进入 baseline 重判，此时 running state 被保存并注入
+    await emit('api-session/status', ['s1', true]) // baseline 重判，running=true
+    clock.at += T.minBusyMs
+    await bridge.runNotifyTimers()
+    // 4. Turn 结束，发送 idle 事件
+    s.rows = [rowOf('s1', { running: false, updatedAt: clock.at })]
+    await emit('api-session/status', ['s1', false]) // idle
+    // 应该 fire once 因为 baseline 有 running=true 且 turn 已结束
+    assert.equal(sent.length, 1, 'live→closed 后首个 idle 事件应 fire 一次')
+    assert.equal(bridge.notifyJudgeStates.get('s1').notified, true, 'judge state 已 notify')
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 10. consumeMuxEnvelope 把 $events 的 emit 帧派发给判定入口（接线证据）
 // ---------------------------------------------------------------------------
 test('$events 的 emit 帧经 consumeMuxEnvelope 派发到 onNotifyEvent', async () => {

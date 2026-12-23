@@ -14,6 +14,7 @@ import {
   judgeSessionCompletion,
   sessionActivityAt,
   sessionRowHasError,
+  turnReachedUser,
 } from '../lib/bridge.js'
 import { startBridge } from './helpers.js'
 
@@ -147,6 +148,33 @@ test('sessionActivityAt: the top-level stamp wins, the projections mirror backs 
   assert.equal(sessionActivityAt({ updatedAt: 'nope' }), null)
   assert.equal(sessionActivityAt({}), null)
   assert.equal(sessionActivityAt(null), null)
+})
+
+// ---------------------------------------------------------------------------
+// turnReachedUser：检查记录里是否有 user/message 且 source.kind===user
+// ---------------------------------------------------------------------------
+
+test('turnReachedUser：有 user/message 且 source.kind===user 返回 true', () => {
+  const records = [
+    { event: { type: 'user/message', data: { source: { kind: 'user' } } } },
+    { event: { type: 'assistant/message', data: { source: { kind: 'assistant' } } } },
+  ]
+  assert.equal(turnReachedUser(records), true)
+})
+
+test('turnReachedUser：无 user/message 返回 false', () => {
+  const records = [
+    { event: { type: 'assistant/message', data: { source: { kind: 'assistant' } } } },
+    { event: { type: 'system/event', data: {} } },
+  ]
+  assert.equal(turnReachedUser(records), false)
+})
+
+test('turnReachedUser：user/message 但 source.kind!==user 返回 false', () => {
+  const records = [
+    { event: { type: 'user/message', data: { source: { kind: 'assistant' } } } },
+  ]
+  assert.equal(turnReachedUser(records), false)
 })
 
 // ---------------------------------------------------------------------------
