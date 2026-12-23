@@ -346,7 +346,7 @@ test('a phone cookie presented to the Host surface is not the inner credential',
     assert.equal(apiEntries.length, 3, 'the Host saw exactly the prewarm reads and nothing else: ' + JSON.stringify(apiEntries.map((entry) => entry.path)))
     assert.deepEqual(
       apiEntries.map((entry) => entry.path).sort(),
-      ['/api/session/list', '/api/session/modelCatalog', '/api/settings/describe'],
+      ['/api/models/catalog', '/api/session/list', '/api/settings/describe'],
       'the three Host reads are the prewarm ones, in full'
     )
     for (const entry of apiEntries) {
