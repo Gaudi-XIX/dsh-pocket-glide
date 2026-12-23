@@ -190,8 +190,8 @@ test('fillScreen keeps pulling pages until 1.15-screen worth is on hand, or the 
 
 test('G2/G3 shipped shape guard: fresh-skip await path and the race are both spelled out', () => {
   const { js } = mobilePageAssets({ locale: 'zh' })
-  assert.equal(js.includes('const fill=fillTail(id,poolHit);'), true, 'stale packets await a named fillTail promise')
-  assert.equal(js.includes('await Promise.race(prefetch?[fill,prefetch]:[fill]);'), true, 'top-up awaits fill/prefetch winner')
+  assert.equal(js.includes('const f=fillTail(id,poolHit);'), true, 'the failed-delta fallback still awaits a named fillTail promise')
+  assert.equal(js.includes('Promise.race(openPrefetch?.sessionId===id?[f,openPrefetch.promise]:[f])'), true, 'the fallback top-up awaits fill/prefetch winner')
   assert.equal(js.includes('Promise.race([streamSnapshotReady,openPrefetch?.promise])'), true, 'prefetch races the snapshot')
 })
 
