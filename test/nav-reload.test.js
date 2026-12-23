@@ -241,7 +241,8 @@ test('REQ3 a completed refill clears the partial flag so the notice stops', () =
 test('D pressing a row prefetches that session and nothing else', () => {
   assert.match(
     js,
-    /function prefetchSession\(id\)\{if\(!id\|\|id\.startsWith\('pending:'\)\|\|openPrefetch&&openPrefetch\.sessionId===id\)return;/,
+    // reopen-delta: 缓存已有一包时按压不再发 history（否则重开仍多一次读）
+    /function prefetchSession\(id\)\{if\(!id\|\|id\.startsWith\('pending:'\)\|\|openPrefetch\?\.sessionId===id\|\|tailCache\.get\(id\)\)return;/,
     'a provisional local id is never asked of the Host, and one press cannot queue two reads',
   )
   assert.match(
@@ -368,7 +369,8 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
-    /const fill=fillTail\(id,poolHit\);/,
+    // 2026-12-23 reopen-delta: 缓存命中时先试 tails 增量，fillTail 仅作失败退路
+    /const f=fillTail\(id,poolHit\);/,
     'the pool miss fills inside the try, racing the prefetch winner before repainting — a stale pack is never shown first',
   )
   assert.match(
