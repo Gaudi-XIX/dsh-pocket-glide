@@ -376,3 +376,51 @@ test('源码守卫：正常路径没有 30s setInterval / 10 分钟整表复读'
   assert.ok(src.includes('onNotifyEvent'), '事件入口存在')
   assert.ok(src.includes('notifyTimers'), '按会话一次性定时器存在')
 })
+
+// ---------------------------------------------------------------------------
+// 回归（2026-12-23）：去掉 notifyRunningLiveState / notifyRunningLastSaved 两个实例级单槽，
+// 按会话用 this.notifyRunning。旧实现下 A 会话关页时的 running 会被注进同次关页后 B 会话
+// 的首事件（跨会话串值）——A 在跑，B 明明空闲却被当成 running 起判、随后误推 B。
+// ---------------------------------------------------------------------------
+test('跨会话：A 关页后 A 的 idle 应推一次，且 A 的 running 不污染同次关页后 B 的首事件', async () => {
+  const state = makeState()
+  await withBridge(state, async ({ sent, clock, state: s, openWorkspace, emit, bridge }) => {
+    openWorkspace(['A', 'B'])
+    s.rows = [
+      rowOf('A', { running: true, updatedAt: clock.at, title: '会话A', projections: { values: { title: '会话A' } } }),
+      rowOf('B', { running: false, updatedAt: clock.at, title: '会话B', projections: { values: { title: '会话B' } } })
+    ]
+    // 关页前 A 正在跑、B 空闲（按会话的已知 running）。
+    bridge.notifyRunning.set('A', true)
+    bridge.notifyRunning.set('B', false)
+    bridge.devices.set('d1', { lastSeenAt: clock.at }) // 页面活着
+    await emit('api-session/status', ['B', false])
+    await emit('api-session/status', ['A', true]) // 旧实现把 A 的 true 存进单槽
+    assert.equal(sent.length, 0, '页面活着不推')
+
+    // 页面关闭
+    clock.at += MOBILE_LIVE_FRESH_MS + 5_000
+    // 关页后 B 的首事件（idle）：baseline 必须用 B 自己的 running(false)，不能沾 A 的 true。
+    await emit('api-session/status', ['B', false]) // 若被串成 running(true)，会在此 arm 出 longBusy
+    clock.at += T.minBusyMs
+    await bridge.runNotifyTimers()
+    await emit('api-session/status', ['B', false])
+    assert.ok(
+      !sent.some((u) => u.includes(encodeURIComponent('会话B'))),
+      'B 未被 A 的 running 污染，不推 B'
+    )
+
+    // 关页后 A 的 idle：baseline 用 A 真实 running(true)，过 minBusy 后 arm longBusy，
+    // 再收到 idle 即判到长忙停止并推出一次（与 "live→closed" 用例同一拍点）。
+    await emit('api-session/status', ['A', false]) // baseline：用 A 已知 running(true) 起判 → active
+    clock.at += T.minBusyMs
+    await bridge.runNotifyTimers() // 到点 arm longBusy
+    await emit('api-session/status', ['A', false]) // 转 idle：长忙停止，推出一次
+    const aSends = sent.filter((u) => u.includes(encodeURIComponent('会话A')))
+    assert.equal(aSends.length, 1, 'A 的 idle 应推一次')
+    assert.ok(
+      !sent.some((u) => u.includes(encodeURIComponent('会话B'))),
+      'B 始终不推，未被串值'
+    )
+  })
+})
