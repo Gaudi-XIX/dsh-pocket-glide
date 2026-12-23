@@ -154,10 +154,15 @@ test('verifyPublicUrl still retries a "No tunnel here" body relayed through the 
   assert.equal(probes, 2)
 })
 
-test('probeTunnelUrl keeps 2xx-only semantics over the proxy, and falls back on proxy failure', async () => {
+test('probeTunnelUrl accepts 2xx/3xx over the proxy, rejects a 530, and falls back on proxy failure', async () => {
   const ok = createProxyAwareFetch({
     resolveProxy: () => ({ host: '127.0.0.1', port: 12450 }),
     getViaProxy: async () => ({ status: 200, body: 'ok' }),
+    directFetch: async () => { throw new Error('direct must not run') }
+  })
+  const consentRedirect = createProxyAwareFetch({
+    resolveProxy: () => ({ host: '127.0.0.1', port: 12450 }),
+    getViaProxy: async () => ({ status: 303, body: '' }),
     directFetch: async () => { throw new Error('direct must not run') }
   })
   const dead = createProxyAwareFetch({
@@ -171,6 +176,7 @@ test('probeTunnelUrl keeps 2xx-only semantics over the proxy, and falls back on 
     directFetch: async () => ({ status: 200, text: async () => 'ok' })
   })
   assert.equal(await probeTunnelUrl(QUICK, { fetchImpl: ok }), true)
+  assert.equal(await probeTunnelUrl(QUICK, { fetchImpl: consentRedirect }), true, 'a 303 consent redirect means the tunnel answers')
   assert.equal(await probeTunnelUrl(QUICK, { fetchImpl: dead }), false)
   assert.equal(await probeTunnelUrl(QUICK, { fetchImpl: fallback }), true, 'proxy failure still falls back to direct')
 })

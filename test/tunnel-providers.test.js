@@ -31,7 +31,7 @@ import {
   resolveProxyConfig,
   buildProxyCommand,
 } from '../lib/http-connect-proxy.mjs'
-import { probeTunnelUrl, createTunnelLivenessMonitor } from '../lib/tunnel-liveness.js'
+import { probeTunnelUrl, probeTunnelUrlDetailed, createTunnelLivenessMonitor } from '../lib/tunnel-liveness.js'
 import {
   startCloudflareQuickTunnel,
   buildQuickTunnelToken,
@@ -416,10 +416,13 @@ test('startServeoTunnel kills ssh when public verification fails', async () => {
 
 // ---- liveness watchdog -----------------------------------------------------
 
-test('probeTunnelUrl treats only 2xx as alive (502, 530 and timeout are failures)', async () => {
+test('probeTunnelUrl treats 2xx and 3xx as alive (502, 530 and timeout are failures)', async () => {
   assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 200 }) }), true)
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 303 }) }), true)
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 302 }) }), true)
   assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 502 }) }), false)
   assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 530 }) }), false)
+  assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => ({ status: 404 }) }), false)
   assert.equal(await probeTunnelUrl('https://x', { fetchImpl: async () => { throw new Error('boom') } }), false)
   assert.equal(
     await probeTunnelUrl('https://x', {
@@ -428,6 +431,50 @@ test('probeTunnelUrl treats only 2xx as alive (502, 530 and timeout are failures
       setTimeoutImpl: (fn) => setTimeout(fn, 5)
     }),
     false
+  )
+});
+
+test('probeTunnelUrlDetailed reports status on 3xx answer and on 530', async () => {
+  assert.deepEqual(
+    await probeTunnelUrlDetailed('https://x', { fetchImpl: async () => ({ status: 303 }) }),
+    { ok: true, status: 303 }
+  )
+  assert.deepEqual(
+    await probeTunnelUrlDetailed('https://x', { fetchImpl: async () => ({ status: 530 }) }),
+    { ok: false, status: 530 }
+  )
+  assert.equal(
+    await probeTunnelUrlDetailed('https://x', {
+      fetchImpl: () => new Promise(() => {}),
+      timeoutMs: 5,
+      setTimeoutImpl: (fn) => setTimeout(fn, 5)
+    }).then((r) => r.ok),
+    false
+  )
+});
+
+test('liveness monitor logs the failing status on each probe failure', async () => {
+  const timers = manualTimers()
+  const logs = []
+  const monitor = createTunnelLivenessMonitor({
+    probe: async () => ({ ok: false, status: 530 }),
+    intervalMs: 1,
+    maxFailures: 2,
+    onRevive: () => {},
+    setIntervalImpl: timers.setIntervalImpl,
+    clearIntervalImpl: timers.clearIntervalImpl,
+    log: (level, message) => { logs.push({ level, message }) }
+  })
+  monitor.start('https://dead.example', {})
+  await timers.fire()
+  assert.ok(
+    logs.some((entry) => /tunnel liveness probe failed url=https:\/\/dead\.example status=530 consecutive=1\/2/.test(entry.message)),
+    'the first failure carries status=530: ' + JSON.stringify(logs)
+  )
+  await timers.fire()
+  assert.ok(
+    logs.some((entry) => /tunnel liveness failed url=https:\/\/dead\.example status=530 consecutive=2\/2 reviving/.test(entry.message)),
+    'the reviving line also carries status=530: ' + JSON.stringify(logs)
   )
 });
 
