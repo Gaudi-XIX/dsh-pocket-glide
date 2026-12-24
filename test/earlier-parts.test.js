@@ -114,7 +114,7 @@ test('earlierItemHtml falls back to an assistant row for plain bot items', () =>
 // ---------------------------------------------------- 3. page ordering (v1 bug)
 
 function buildRowsSandbox() {
-  const body = ['earlierRowsHtml', 'earlierPartsHtml', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
+  const body = ['earlierRowsHtml', 'earlierPartsHtml', 'transcriptHasContent'].map((name) => extractFunction(assets.zh.js, name)).join('\n')
   return new Function(`
     let earlierPages=[]
     let earlierCursor=null
@@ -160,7 +160,7 @@ test('no pages loaded yet paints no feed at all (the older row is the click entr
 function buildFetchSandbox({ session = 's1', cursor = null, done = false, pages = [] } = {}) {
   const js = assets.zh.js
   const fetchSrc = 'async ' + extractFunction(js, 'fetchEarlierPage')
-  const body = ['startEarlierParts', 'resetEarlierParts', 'earlierEntryReady', 'transcriptHasContent'].map((name) => extractFunction(js, name)).join('\n')
+  const body = ['startEarlierParts', 'resetEarlierParts', 'transcriptHasContent'].map((name) => extractFunction(js, name)).join('\n')
   return new Function('init', `
     let activeSession=init.session
     let earlierPages=init.pages

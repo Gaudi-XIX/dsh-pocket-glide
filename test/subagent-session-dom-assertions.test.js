@@ -256,7 +256,6 @@ function buildRenderSandbox({ workspaces = [], summaries = [], expanded = null, 
     const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
-    ${extractFunction(js, 'tailTextOf')}
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
     ${extractFunction(js, 'visibleSessions')}
     ${extractFunction(js, 'blankRowVisible')}

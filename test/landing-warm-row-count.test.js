@@ -137,7 +137,7 @@ const PAGE_NAMES = [
   'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf',
   'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
   'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'cardTasks', 'renderWorkspaces',
-  'tailTextOf', 'normalizeSelection', 'fieldText', 'esc',
+  'normalizeSelection', 'fieldText', 'esc',
   'mergeBotParts', 'visibleSessions', 'projectSessionRows', 'applyRunningMarks', 'ungroupedCards',
   // 归属的唯一算法：`ungroupedCards` 与桥侧 `pageWarmSummary` 读的是同一个纯函数
   // （判据 2：不许第二份过滤，收进公共函数）。少它，页面沙箱会 ReferenceError。

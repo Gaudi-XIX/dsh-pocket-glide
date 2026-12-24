@@ -256,7 +256,7 @@ test('R2 AC4 paintInstantSession before openRealtime; return cached intact', () 
 
 test('R2 AC5 one-screen pool snapshot intact, whole-transcript cache retired', () => {
   assert.equal(count(js, 'const LIST_ROWS_MAX=25,LIST_POLL_MS=5000;'), 1, 'the surviving display caps stay on one line')
-  assert.equal(count(js, 'const TAIL_CACHE_MAX=64;'), 1, 'pool cap is a named constant')
+  assert.equal(count(js, 'const TAIL_CACHE_MAX=128;'), 1, 'pool cap is a named constant')
   const instant = extractFunction(js, 'paintInstantSession')
   assert.equal(count(instant, 'tailCache.get(activeSession)'), 1, 'one-screen pool branch intact')
   assert.equal(count(instant, 'return false'), 1, 'the no-snapshot fallback is intact')

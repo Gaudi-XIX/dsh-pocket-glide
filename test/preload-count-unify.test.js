@@ -264,7 +264,7 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
   }
   const $ = (id) => documentStub.getElementById(id)
   // 2026-12-10 缺项消费项：出货卡片读模块级 ovPendIds；旧替身只钉原有语义，补空账本默认值。
-  const body = `var ovPendIds=[];\n${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovReady,ovFail,ovState,ovLadder,bootMark}`
+  const body = `var ovPendIds=[],tHold=false,tSeq=0;function tStat(){return {v:0,f:0,e:0,m:0,x:0,tunnel:false}}function tMode(){}function tReset(){}function tHoldOn(){}const tJobs=new Set(),tTerm=e=>e==='no-cursor'||e==='subagent'||e==='unknown';function tFail(){}function tIdle(){return Promise.resolve()}\n${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovData,ovFail,ovState,ovLadder,bootMark}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
     'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll',
@@ -285,6 +285,7 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     // 保持语义（新谓词由 test/sync-gate-visible-rows.test.js 单独钉）。
     pageLabels(), () => true
   )
+  api.ovReady = () => { if (api.ovLadder) api.ovLadder.settleLast('已就绪') }
   return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError, bootNote }
 }
 

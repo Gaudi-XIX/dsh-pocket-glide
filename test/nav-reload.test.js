@@ -280,7 +280,7 @@ test('B the instant paint seeds lastHistoryKey with the exact expression applyHi
   assert.ok(!instantKey.includes('rpcId'), 'the rpcId must stay out of the key: it changes on every delivery and would repaint the whole transcript')
   // 2026-11-04：画句从「按视口高裁到够一屏」改成整份画（已装内容必须首帧全在），
   // 锚点随表达式改字面；钉的语义不变——取键点必须在画之前。
-  assert.ok(instant.indexOf('lastHistoryKey=') < instant.indexOf('paintMessages(box, messages, {'), 'the key is taken before the paint, like applyHistory does')
+  assert.ok(instant.indexOf('lastHistoryKey=') < instant.indexOf('paintMessages(box,messages,{'), 'the key is taken before the paint, like applyHistory does')
 })
 
 test('B a re-entry that did not paint leaves the box empty, never a skeleton', () => {
@@ -301,7 +301,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // 断言随之钉新形态；「无骨架」与「无 loadingShell」两条继续钉。
   // 2026-12-08 本卡：未上屏的判定改为「盒子里的正文不属于 target 会话就立刻 show」，
   // 600ms arm 时钟已删（归属判定见下方 W2）。
-  assert.match(open, /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else showSyncOverlayFor\(id\)/, 'an unpainted entry shows the centred sync overlay at once when the transcript belongs to another session')
+  assert.match(open, /if\(painted\|\|sessionBlank\|\|tailPending\.has\(id\)\)hideSyncOverlay\(\);else showSyncOverlayFor\(id\)/, 'an unpainted entry shows the centred sync overlay at once when the transcript belongs to another session')
   assert.ok(!open.includes('loadingShell()'), 'and no skeleton is written on any path through openSession (R14-4.3)')
 })
 
@@ -375,11 +375,11 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
   )
   assert.match(
     open,
-    /if\(painted\|\|sessionBlank\)hideSyncOverlay\(\);else showSyncOverlayFor\(id\)/,
+    /if\(painted\|\|sessionBlank\|\|tailPending\.has\(id\)\)hideSyncOverlay\(\);else showSyncOverlayFor\(id\)/,
     'an unpainted entry shows the centred sync overlay at once instead of leaving an empty box',
   )
   assert.ok(
-    open.indexOf('let painted=poolFresh&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank)hideSyncOverlay()'),
+    open.indexOf('let painted=poolFresh&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank||tailPending.has(id))hideSyncOverlay()'),
     'the overlay verdict only follows a failed paint — a session whose pixels landed never sees it',
   )
 })
@@ -446,7 +446,7 @@ const syncOverlayWorld = (opts = {}) => {
     noop, noop, () => '<div class="boot-steps"><div class="boot-step is-active"></div></div>', () => false,
   ]
   const body = [
-    sliceTo('function showSyncOverlay(){', 'function waitRowHtml(){'),
+    sliceTo('function showSyncOverlay(){', 'function showTranscriptRetry('),
     sliceTo('async function showSessionList(){', 'function paintInstantHistory'),
     'return { showSessionList, showSyncOverlayFor, clearTranscript, showSyncOverlay, hideSyncOverlay, getOwner: () => transcriptOwner, setOwner: (v) => { transcriptOwner = v }, getActive: () => activeSession, setActive: (v) => { activeSession = v } }',
   ].join('\n')

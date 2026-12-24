@@ -561,7 +561,7 @@ test('B-8 the one-screen pool stays bounded and drops the least recently used en
   const covered = new Map()
   for (const id of ['a', 'b', 'c', 'd', 'e']) covered.set(id, { pack: [] })
   make(covered, 4, new Set(['a']), {}, {}, {}, {})
-  assert.deepEqual([...covered.keys()], ['a', 'c', 'd', 'e'], 'M-1 同族：预载覆盖集里的行不许被淘汰，否则闸永远凑不齐')
+  assert.deepEqual([...covered.keys()], ['b', 'c', 'd', 'e'], '新契约：容量 128 覆盖 84 行可见集；满容仍按最旧驱逐，被逐行的水位清空后由门循环重新补拉，不保留 tailCover 特例')
 })
 
 test('B-8 the one-screen pack is the only persisted shape', () => {

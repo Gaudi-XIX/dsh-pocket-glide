@@ -533,6 +533,4 @@ test('W the sync wait is a centred full-screen overlay, not a wait row in the tr
   assert.match(row, /class="boot-step is-active"/, 'the pending sync renders as an active boot step')
   assert.ok(row.includes(L.syncingMessages), 'and its label is L.syncingMessages, escaped')
   assert.match(row, /class="switch-overlay|class="card"/, 'inside a full-screen card, not an inline wait row in #messages')
-  const wait = extractFunction(js, 'waitRowHtml')
-  assert.equal(new Function(`${wait}; return waitRowHtml()`)(), '', 'the inline wait row itself is retired to the empty string')
 })

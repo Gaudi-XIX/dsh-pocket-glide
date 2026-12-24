@@ -144,27 +144,23 @@ test('the whitelist is what keeps the pointer: without the marker the strip drop
   assert.equal(stripAssetComments(`${marked}\nrealCode()\n`, 'js'), `${marked}\nrealCode()\n`, 'keeping the marker must keep the comment')
 })
 
-test('the strip leaves trailing comments and JS block comments alone', () => {
+test('the strip removes trailing comments and JS block comments too', () => {
   const raw = blocks('zh')
-  // Trailing comments: the comment marker must not be the first thing on its line.
   const trailing = raw.js.split('\n').filter((line) => /[^\s/]/.test(line.slice(0, line.indexOf('//') + 2)))
     .filter((line) => !line.slice(0, 2).includes('//'))
   assert.ok(trailing.length > 0, 'the raw block must carry trailing comments for this test to mean anything')
   const assets = mobilePageAssets({ locale: 'zh' })
-  const survivors = assets.js.split('\n').filter((line) => !/^[ \t]*\/\//.test(line) && line.includes('//'))
-  assert.ok(survivors.length > 0, 'trailing comments must survive')
-  // JS block comments: whatever the raw block carries in a mid-line position is
-  // exactly what the asset carries — the strip is line-oriented, so a block that
-  // does not start its line survives byte for byte.
+  assert.ok(!assets.js.includes('单一池口径'), 'trailing comments are compacted out of the ship bytes')
   const rawBlockCount = [...raw.js.matchAll(/\/\*[\s\S]*?\*\//g)]
     .filter((m) => {
       const lineStart = raw.js.lastIndexOf('\n', m.index - 1) + 1
       return !/^[ \t]*\/\//.test(raw.js.slice(lineStart, m.index + 2))
     }).length
+  assert.ok(rawBlockCount > 0, 'the raw block must carry mid-line block comments')
   const codePositionBlocks = [...assets.js.matchAll(/\/\*[\s\S]*?\*\//g)]
     .filter((m) => {
       const lineStart = assets.js.lastIndexOf('\n', m.index - 1) + 1
       return !/^[ \t]*\/\//.test(assets.js.slice(lineStart, m.index + 2))
     })
-  assert.equal(codePositionBlocks.length, rawBlockCount, `every mid-line JS block comment must ship (source carries ${rawBlockCount})`)
+  assert.equal(codePositionBlocks.length, 0, 'mid-line JS block comments are compacted out of the ship bytes')
 })

@@ -516,8 +516,6 @@ test('M7 a plus row that needs a session is hidden in a draft, never minted for'
   assert.ok(!rows.includes('await ensureSession()'), 'no plus row may mint a session any more')
   assert.match(a3js, /const DRAFT_HIDDEN_ROWS=new Set\(\['compact','permission-current','export'\]\)/,
     'only the three rows that genuinely need a session id are hidden in a draft (goal/plan/feedback type into the composer, model opens the now-draft-safe settings panel, permission reads the host-global catalog)')
-  assert.match(a3js, /const PLUS_SESSIONLESS_ROWS=new Set\(\['file','pick-image','pick-any'\]\)/,
-    'the sessionless rows are exactly the two image pickers and the file picker')
 })
 
 test('M7 the row handler acts on attachments in a draft and hides the session-bound rows', async () => {

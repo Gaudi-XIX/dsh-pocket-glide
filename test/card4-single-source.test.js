@@ -99,7 +99,7 @@ test('card4 the page script has no second fill for the messages cell', async () 
     // 不允许任何自算写入（旧「空集写 0 / 求和写格」两条已删，判据②页侧）。
     const writes = appJs.match(/ovState\[3\]=/g) || []
     assert.equal(writes.length, 1, 'ovState[3] 只剩 ovData 阶梯读这一处，无自算写入')
-    assert.match(appJs, /ovState\[3\]=num\(/, '唯一读路：stageSummary.messages 进阶梯')
+    assert.match(appJs, /ovState\[3\]=n\(/, '唯一读路：stageSummary.messages 进阶梯')
     assert.doesNotMatch(appJs, /ovState\[3\]=0/, '假 0 写入已删（判据⑤）')
     assert.doesNotMatch(appJs, new RegExp(['reentry', 'Tails'].join('')), '重进尾巴腿已整体退役（判据 2）')
   } finally {

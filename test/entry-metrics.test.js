@@ -25,6 +25,9 @@ function runTitles(options = {}) {
     navigator: { sendBeacon(url, body) { beacons.push({ url, body: String(body) }); return true } },
     titleMissing: () => options.missing ?? [],
     tailCache: new Map(options.tails ?? [['a', { filled: true }], ['b', { filled: false }]]),
+    tailArmedAt: { a: 1, b: 1 },
+    tailReadyAt: { a: 1, b: 1 },
+    rowStampOf: () => 1,
     rows
   }
   const calls = options.calls ?? 1

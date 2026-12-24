@@ -238,7 +238,7 @@ const PAGE_NAMES = [
   'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf',
   'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
   'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'cardTasks', 'renderWorkspaces',
-  'tailTextOf', 'normalizeSelection', 'fieldText', 'esc',
+  'normalizeSelection', 'fieldText', 'esc',
   'sessionOwnership',
 ]
 const PAGE_BODY = PAGE_NAMES.map((name) => extractFunction(js, name)).join('\n')

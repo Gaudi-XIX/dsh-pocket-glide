@@ -41,6 +41,7 @@ function makeOpenSession(options = {}) {
     openSeq: 0,
     tailArmedAt: {},
     tailReadyAt: options.freshPacket ? { s1: 11 } : {},
+    tailPending: new Set(),
     sessionSummaries: [{ sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 11 }],
     // 归属纯函数是页面作用域里的真身（2026-11-25 跨 bot 归属）：不喂进来，Proxy 会给
     // 一个 noop，openSession 的守卫读到 undefined.kind 直接抛。
