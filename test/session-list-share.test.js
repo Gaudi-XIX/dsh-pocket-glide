@@ -54,17 +54,18 @@ test('AC1.2 cache hits do not bump host count', async () => {
   assert.equal(host, 1, 'the three cache-hit readers add no host reads')
 })
 
-test('AC1.3 pageLive gates force: stale device downgrades, fresh device still bypasses floor', async () => {
+test('AC1.3 pageLive gates force: hidden page downgrades, foreground page still bypasses floor', async () => {
   const { bridge, calls } = makeBridge()
   const seed = { ok: true, value: { items: [{ sessionId: 'old' }] } }
   bridge._sessionListValue = { at: Date.now(), result: seed }
   bridge._sessionListFloorAt = Date.now()
-  bridge.devices.set('d1', { lastSeenAt: Date.now() - 60_000 })
+  bridge.devices.set('d1', { lastSeenAt: Date.now() - 60_000 }) // paired, page hidden/unknown
+  bridge.notePageVisibility(false)
   bridge._sessionListCache = { at: Date.now() - 20000, promise: Promise.resolve(seed) }
   await bridge.cachedSessionList(true)
   assert.equal(listCalls(calls), 0, 'a stale device downgrades force into the floored path')
 
-  bridge.devices.set('d1', { lastSeenAt: Date.now() })
+  bridge.notePageVisibility(true)
   bridge._sessionListCache = { at: Date.now() - 20000, promise: Promise.resolve(seed) }
   const floor = bridge._sessionListFloorAt
   await bridge.cachedSessionList(true)
@@ -92,6 +93,7 @@ test('AC1.5 a floored read registers no inflight: force still hits the host', as
   assert.equal(listCalls(calls), 1, 'the second page read is floored')
   assert.equal(bridge._sessionListInflight, undefined, 'a floored read registers no inflight slot')
   bridge._sessionListCache.at = Date.now() - 20000
+  bridge.notePageVisibility(true) // foreground page: force may hit the host
   await bridge.cachedSessionList(true)
   assert.equal(listCalls(calls), 2, 'force after a floored read pays its own host read')
 })

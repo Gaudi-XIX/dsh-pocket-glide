@@ -151,15 +151,49 @@ test('sessionActivityAt: the top-level stamp wins, the projections mirror backs 
 })
 
 // ---------------------------------------------------------------------------
-// turnReachedUser：检查记录里是否有 user/message 且 source.kind===user
+// turnReachedUser：检查记录里是否有来自用户界面的 user/message。
+// source.kind==='user' 但缺 clientTimeZone 的是 DS Bot 程序化 controller.prompt
+// （回执/派单/续投），不是用户本人输入。
 // ---------------------------------------------------------------------------
 
-test('turnReachedUser：有 user/message 且 source.kind===user 返回 true', () => {
+test('turnReachedUser：有带 clientTimeZone 的 user/message 且 source.kind===user 返回 true', () => {
   const records = [
-    { event: { type: 'user/message', data: { source: { kind: 'user' } } } },
+    { event: { type: 'user/message', data: { source: { kind: 'user', rpcId: '2ae7456d-2747-40e0-8d37-0d82cdc86153', clientTimeZone: 'Asia/Shanghai' } } } },
     { event: { type: 'assistant/message', data: { source: { kind: 'assistant' } } } },
   ]
   assert.equal(turnReachedUser(records), true)
+})
+
+test('turnReachedUser：source.kind===user 但无 clientTimeZone 的派单回执不算回用户', () => {
+  const records = [
+    {
+      type: 'event',
+      event: {
+        type: 'user/message',
+        seq: 206,
+        data: {
+          source: { kind: 'user', rpcId: 'session-1ade3f7c-6454-4d8f-beb4-e1260796f4cb@1798071869316' },
+          content: [{ type: 'text', text: '[Dispatch receipt · 目录v117·第12章 进度管控] [DISPATCH DONE]' }],
+        },
+      },
+    },
+  ]
+  assert.equal(turnReachedUser(records), false)
+})
+
+test('turnReachedUser：无 clientTimeZone 的程序化续投/派单提示也不算回用户', () => {
+  const records = [
+    {
+      event: {
+        type: 'user/message',
+        data: {
+          source: { kind: 'user', rpcId: '4eb9bd2e-2d44-4cff-b069-b1bee7484280' },
+          content: [{ type: 'text', text: '开工第一步按 D:\\DSBOT\\docs\\ops-dispatch.md 审交接物' }],
+        },
+      },
+    },
+  ]
+  assert.equal(turnReachedUser(records), false)
 })
 
 test('turnReachedUser：无 user/message 返回 false', () => {
@@ -172,7 +206,9 @@ test('turnReachedUser：无 user/message 返回 false', () => {
 
 test('turnReachedUser：user/message 但 source.kind!==user 返回 false', () => {
   const records = [
-    { event: { type: 'user/message', data: { source: { kind: 'assistant' } } } },
+    { event: { type: 'user/message', data: { source: { kind: 'assistant', clientTimeZone: 'Asia/Shanghai' } } } },
+    { event: { type: 'user/message', data: { source: { kind: 'bot', form: 'relay', role: 'reply', clientTimeZone: 'Asia/Shanghai' } } } },
+    { event: { type: 'user/message', data: { source: { kind: 'schedule', clientTimeZone: 'Asia/Shanghai' } } } },
   ]
   assert.equal(turnReachedUser(records), false)
 })

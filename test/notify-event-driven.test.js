@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { startBridge } from './helpers.js'
-import { EVENT_STREAM_ID, WORKSPACE_STREAM_ID, MOBILE_LIVE_FRESH_MS } from '../lib/constants.js'
+import { EVENT_STREAM_ID, WORKSPACE_STREAM_ID } from '../lib/constants.js'
 import { NOTIFY_JUDGE_THRESHOLDS } from '../lib/bridge.js'
 
 const T = NOTIFY_JUDGE_THRESHOLDS
@@ -273,21 +273,21 @@ test('mux 断线重连只对账一次，断线期间的完成补推一次', asyn
 })
 
 // ---------------------------------------------------------------------------
-// 9. phoneLiveAt：页面活着不推，关闭后 baseline 再判
+// 9. 页面前台态：visible 不推，页面报 hidden 后 baseline 再判
 // ---------------------------------------------------------------------------
-test('页面活着时不推、关闭后从 baseline 再判', async () => {
+test('页面前台时不推、切后台后从 baseline 再判', async () => {
   const state = makeState()
   await withBridge(state, async ({ sent, clock, state: s, openWorkspace, reconcile, emit, bridge }) => {
     openWorkspace(['s1'])
-    bridge.devices.set('d1', { lastSeenAt: clock.at }) // 页面活着
+    bridge.notePageVisibility(true) // 页面前台可见
     s.rows = [rowOf('s1', { running: true, updatedAt: clock.at })]
     await emit('api-session/status', ['s1', true])
     await emit('api-session/status', ['s1', false])
     assert.equal(sent.length, 0, '页面活着不推')
     assert.equal(bridge.notifyJudgeStates.size, 0, '活着时清空判状态')
 
-    // 页面关闭：时间越过 MOBILE_LIVE_FRESH_MS。
-    clock.at += MOBILE_LIVE_FRESH_MS + 5_000
+    // 页面切后台：页面显式报 hidden，立即不再免推。
+    bridge.notePageVisibility(false)
     s.rows = [rowOf('s1', { running: true, updatedAt: clock.at })]
     await emit('api-session/status', ['s1', true]) // 关闭后第一条 = baseline（running）
     clock.at += T.minBusyMs
@@ -308,14 +308,14 @@ test('live→closed：保存 running 状态，关页后首个 idle 事件应 fir
   const state = makeState()
   await withBridge(state, async ({ sent, clock, state: s, openWorkspace, reconcile, emit, bridge }) => {
     openWorkspace(['s1'])
-    bridge.devices.set('d1', { lastSeenAt: clock.at }) // 页面活着
+    bridge.notePageVisibility(true) // 页面前台可见
     s.rows = [rowOf('s1', { running: true, updatedAt: clock.at })]
     // 1. 页面活着期间：开始 running，arm longBusy
     await emit('api-session/status', ['s1', true])
     clock.at += T.minBusyMs
     await bridge.runNotifyTimers()
-    // 2. 页面关闭：时间越过 MOBILE_LIVE_FRESH_MS
-    clock.at += MOBILE_LIVE_FRESH_MS + 5_000
+    // 2. 页面切后台：显式 hidden 报告
+    bridge.notePageVisibility(false)
     // 3. 关闭后首个事件：进入 baseline 重判，此时 running state 被保存并注入
     await emit('api-session/status', ['s1', true]) // baseline 重判，running=true
     clock.at += T.minBusyMs
@@ -393,13 +393,13 @@ test('跨会话：A 关页后 A 的 idle 应推一次，且 A 的 running 不污
     // 关页前 A 正在跑、B 空闲（按会话的已知 running）。
     bridge.notifyRunning.set('A', true)
     bridge.notifyRunning.set('B', false)
-    bridge.devices.set('d1', { lastSeenAt: clock.at }) // 页面活着
+    bridge.notePageVisibility(true) // 页面前台可见
     await emit('api-session/status', ['B', false])
     await emit('api-session/status', ['A', true]) // 旧实现把 A 的 true 存进单槽
     assert.equal(sent.length, 0, '页面活着不推')
 
-    // 页面关闭
-    clock.at += MOBILE_LIVE_FRESH_MS + 5_000
+    // 页面切后台
+    bridge.notePageVisibility(false)
     // 关页后 B 的首事件（idle）：baseline 必须用 B 自己的 running(false)，不能沾 A 的 true。
     await emit('api-session/status', ['B', false]) // 若被串成 running(true)，会在此 arm 出 longBusy
     clock.at += T.minBusyMs

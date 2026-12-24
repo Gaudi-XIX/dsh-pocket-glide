@@ -570,11 +570,11 @@ test('notify poll: a live phone page never reads the catalogue, and forgets what
     t.bridge.prewarmDelay = async () => {}
     await t.bridge._prewarmRun
     reads.length = 0
-    // A page that authenticated within MOBILE_LIVE_FRESH_MS is "watching", and
+    // A page that reports itself foreground-visible is "watching", and
     // sendNotice suppresses every push of such a tick — so the catalogue read
     // buys nothing. On 2026-10-22 the poll kept making it anyway, once per 30s,
     // against the one endpoint the Host had stopped answering.
-    t.bridge.devices.set('live-device', { lastSeenAt: Date.now() })
+    t.bridge.notePageVisibility(true)
     t.bridge.notifyJudgeStates.set('s1', { active: true })
     await t.bridge.pollNotifyRunning()
     assert.equal(reads.length, 0, 'no catalogue read while the user is watching')
@@ -583,13 +583,13 @@ test('notify poll: a live phone page never reads the catalogue, and forgets what
       0,
       'states are dropped — what happened under the user\'s eyes is not owed as a push'
     )
-    // A stale stamp means the page went away, and the poll resumes from a fresh
-    // baseline: nothing watched-then-completed gets pushed late.
+    // The page reports hidden when WeChat switches away, and the poll resumes
+    // from a fresh baseline: nothing watched-then-completed gets pushed late.
     // The notify tick now reads through the 10 s TTL (background mode), and a real
     // 30 s tick always finds it expired; the two ticks here run back-to-back, so
     // expire the window by hand to model that cadence.
     t.bridge._sessionListCache = undefined
-    t.bridge.devices.set('live-device', { lastSeenAt: Date.now() - 10 * 60_000 })
+    t.bridge.notePageVisibility(false)
     await t.bridge.pollNotifyRunning()
     assert.equal(reads.length, 1, 'a backgrounded phone puts the poll back to work')
     assert.equal(sent.length, 0, 'the resumed tick is a baseline, not a catch-up push')
