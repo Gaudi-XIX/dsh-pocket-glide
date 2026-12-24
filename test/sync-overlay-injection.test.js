@@ -86,6 +86,8 @@ function overlayHarness(initialHtml) {
   const body = [
     extractFunction(SCRIPT, 'esc'),
     extractFunction(SCRIPT, 'syncOverlayHtml'),
+    'const transcriptHasContent=()=>false;',
+    extractFunction(SCRIPT, 'contentUp'),
     extractFunction(SCRIPT, 'showSyncOverlay'),
     extractFunction(SCRIPT, 'hideSyncOverlay'),
     "const $=(id)=>(id==='syncOverlay'?box:null);",

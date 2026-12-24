@@ -408,8 +408,8 @@ test('the feed has one entry and one action, and the transcript probes skip earl
   assert.ok(js.includes("closest('[data-older]')"), 'the tap is delegated on #messages')
   assert.ok(!js.includes('[data-earlier]'), 'the retired earlier hook is gone')
   assert.ok(js.includes('void requestMore()'), 'the tap runs the shared action')
-  assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 2,
-    'the two transcript-emptiness probes ignore earlier rows')
+  assert.equal((js.match(/querySelector\('\.message:not\(\.earlier-msg\)'\)/g) || []).length, 3,
+    'the three transcript-emptiness probes ignore earlier rows (contentUp, its overlay settle, and the retry slot)')
 })
 
 test('earlierItemHtml renders nothing for a fallback item with no text', () => {

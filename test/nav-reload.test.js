@@ -435,7 +435,7 @@ const syncOverlayWorld = (opts = {}) => {
     'subagentView', 'subagentCatalog', 'subagentExpanded', 'stopSubagentTicker',
     'resetOptimisticMessages', 'renderSubagentBar', 'syncPendingQuestion', 'streamDownNoticeShown',
     'noteStreamRecovery', 'titleRowsOnScreen', 'titleMissing', 'titlesWithin', 'renderWorkspaces', 'rt',
-    'resumeOnReturn', 'startListPoll', 'syncOverlayHtml',
+    'resumeOnReturn', 'startListPoll', 'syncOverlayHtml', 'transcriptHasContent',
   ]
   const args = [
     0, document, $, noop, null, null, noop,
@@ -443,7 +443,7 @@ const syncOverlayWorld = (opts = {}) => {
     null, null, false, noop,
     noop, noop, noop, false,
     noop, () => [], () => [], () => Promise.resolve(), noop, noop,
-    noop, noop, () => '<div class="boot-steps"><div class="boot-step is-active"></div></div>',
+    noop, noop, () => '<div class="boot-steps"><div class="boot-step is-active"></div></div>', () => false,
   ]
   const body = [
     sliceTo('function showSyncOverlay(){', 'function waitRowHtml(){'),
@@ -501,4 +501,3 @@ test('W2 going back to the list hides the overlay and forgets the session', asyn
   assert.equal(overlay.hidden, true, 'showSessionList retires the overlay')
   assert.equal(api.getActive(), null, 'and drops the active session so no stale verdict can paint')
 })
-

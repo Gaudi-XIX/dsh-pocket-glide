@@ -148,16 +148,20 @@ function buildSlotSandbox(opts = {}) {
     let connectionMode=${JSON.stringify(opts.connectionMode || 'lan')};
     let lastTranscriptErr=${opts.lastTranscriptErr ? JSON.stringify(opts.lastTranscriptErr) : 'null'};
     let cg=null;
+    let od=null;
     let streamEvents=[],olderEvents=[];
     const L=${JSON.stringify(L)};
     const $=()=>box;
     const markStreamSnapshot=()=>{};
+    const hideSyncOverlay=()=>{box.hidden=true};
+    const odSet=()=>{};
     // The real loadHistory returns a promise, so the watchdog re-arms from a microtask.
     // The fake clock here is synchronous, so the stub's finally() runs inline: the chain
     // still walks 5s per round, it just does not depend on the microtask queue draining.
     function loadHistory(){return {finally(fn){fn();return this}}}
     ${extractFunction(js, 'esc')}
     ${extractFunction(js, 'transcriptHasContent')}
+    ${extractFunction(js, 'contentUp')}
     ${extractFunction(js, 'showTranscriptRetry')}
     ${extractFunction(js, 'transcriptSlotLabel')}
     ${extractFunction(js, 'clearSkeletonWatchdog')}

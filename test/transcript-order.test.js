@@ -226,7 +226,7 @@ test('an empty box is retried on content, never on a skeleton', () => {
   // (change 2026-10-02-fix-pocket-audit-remediation). 2026-11-23: the trailing
   // `||sessionBlank` early-return is also gone — a blank session must still
   // reach the 20s retry block, otherwise an empty transcript has no way out.
-  assert.ok(js.includes("if($('messages').querySelector('.message:not(.earlier-msg)'))return"), 'the watchdog stops once content paints, blank or not')
+  assert.ok(js.includes('if(contentUp()){hideSyncOverlay();return}'), 'the watchdog stops once content paints, blank or not, and hides the overlay first')
   assert.ok(!js.includes("if(!$('messages').querySelector('.loading'))return"), 'the skeleton is no longer the stop signal (R14-4)')
   assert.ok(js.includes('if(attempt>3)return'), 'four silent retries then stop: the retry face is the ladder\'s alone')
   assert.ok(!betweenA3('function armSkeletonWatchdog(sessionId,attempt=0)', 'function schedulePoll()').includes('showTranscriptRetry('), 'the watchdog no longer renders the retry block')
