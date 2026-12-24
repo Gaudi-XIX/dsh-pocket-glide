@@ -618,6 +618,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     // 本档钉的是视图切换＋「遮罩文案真由出货函数写进 DOM」这一半；这里给出货函数等价的同步替身，
     // 归属判定语义由 test/nav-reload.test.js W2 钉。
     let transcriptOwner = null
+    const tailPending = new Set()
     const showSyncOverlayFor = (id) => { if (activeSession === id && transcriptOwner !== id) showSyncOverlay() }
     const clearTranscript = () => { const box = $('messages'); if (box) box.innerHTML = ''; transcriptOwner = null }
     // waitRowHtml 是等待行的真实现依赖（esc/L/sessionBlank）；本测试只钉视图切换，

@@ -87,18 +87,24 @@ const requeueMaxOf = () => {
   return Number(m[1])
 }
 
+const tailHelpers = (js) => {
+  const a = js.indexOf('let tGate=')
+  const b = js.indexOf('const TAIL_BASE_KEY=', a)
+  assert.ok(a > 0 && b > a, 'tail gate helpers must exist')
+  return js.slice(a, b)
+}
+
 const tailSandbox = () => {
   const js = assets.zh.js
   const body = [
     extractFunction(js, 'contentBlocks'),
     extractFunction(js, 'extractTail'),
-    extractFunction(js, 'tailTextOf'),
   ].join('\n')
   return new Function(`
     const TAIL_TEXT_LIMIT=${limitOf()}
     const tailCache=new Map()
     ${body}
-    return { extractTail, tailTextOf, tailCache }
+    return { extractTail, tailCache }
   `)()
 }
 
@@ -152,17 +158,6 @@ test('junk in, empty out — no throw on the landing', () => {
   assert.deepEqual(extractTail([{ type: 'assistant/message', time: 'soon', data: { message: { content: [{ type: 'text', text: 'hi' }] } } }]), { text: 'hi', time: 0 })
 })
 
-test('tailTextOf only speaks for a cached row with actual text', () => {
-  const { tailTextOf, tailCache } = tailSandbox()
-  assert.equal(tailTextOf('missing'), '')
-  tailCache.set('a', { text: '', time: 5 })
-  assert.equal(tailTextOf('a'), '', 'an empty tail paints no line')
-  tailCache.set('b', { text: 'hello', time: 7 })
-  assert.equal(tailTextOf('b'), 'hello')
-  const js = assets.zh.js
-  assert.doesNotMatch(js, /task-copy[^]*msg-tail[^]*tailTextOf/, 'the landing row paints no message text — prefetch only (m02164①)')
-})
-
 // ------------------------------------- the pull is judged on the row watermark stamp
 
 const listSandbox = ({ state = {}, rpcImpl }) => {
@@ -176,6 +171,7 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     extractFunction(js, 'tailHave'),
     extractFunction(js, 'absorbTail'),
     extractFunction(js, 'requestVisibleTails'),
+    tailHelpers(js),
   ].join('\n')
 
   return new Function('rpc, taskState, noteSessionMessageAt, renderWorkspaces, fakeHost, state, saveTailBase', `
@@ -195,7 +191,7 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     ${body}
     return {
       requestVisibleTails: () => requestVisibleTails(fakeHost()),
-      tailArmedAt, tailPending, tailCache, tailFailed, tailSettled, sessionSummaries
+      tailArmedAt, tailReadyAt, tailPending, tailCache, tailFailed, tailSettled, sessionSummaries
     }
   `)(rpcImpl, (s) => s.state || '', (...a) => { state.stamps = state.stamps || []; state.stamps.push(a) }, () => { state.paints = (state.paints || 0) + 1 }, () => ({
     querySelectorAll: (sel) => sel === '.task-row[data-id]' ? (state.visible || []).map((id) => ({ getAttribute: () => id })) : []
@@ -207,6 +203,8 @@ test('rows whose stamp did not move are never pulled, and a running row is pulle
   const state = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 10 } }, { sessionId: 'b', updatedAt: 20, state: 'running' }, { sessionId: 'c', updatedAt: 30 }], visible: ['a', 'b', 'c', 'ghost'] }
   const box = listSandbox({ state, rpcImpl: async (method, payload) => { asked.push(payload.sessions.slice()); return { tails: {} } } })
   box.tailArmedAt.a = 10 // already fetched at this exact stamp
+  box.tailReadyAt.a = 10
+  box.tailCache.set('a', { filled: true, lmAt: 0 })
   await box.requestVisibleTails()
   assert.deepEqual(asked[0], ['b', 'c'], 'unchanged row and a row with no summary are skipped; a running row is pulled too')
 })
@@ -264,16 +262,18 @@ test('per-row markers do not poison the cache or the clock', async () => {
 // fetched (the bridge reports no-cursor/unknown for a row the Host cannot page)
 // must not be re-asked on every landing render — startListPoll repaints the
 // landing every 60s, so unbounded retry is a permanent host-page treadmill.
-test('a permanently failing row is retried, then left alone until its stamp moves', async () => {
+test('a nonterminal failing row is retried up to the cap, then left alone until its stamp moves', async () => {
   const state = { rows: [{ sessionId: 'a', updatedAt: 7 }], visible: ['a'] }
   let calls = 0
-  const box = listSandbox({ state, rpcImpl: async () => { calls += 1; return { tails: { a: { error: 'no-cursor' } } } } })
+  const box = listSandbox({ state, rpcImpl: async () => { calls += 1; return { tails: { a: { error: 'page-failed' } } } } })
   const cap = retryMaxOf()
   for (let i = 0; i < cap; i++) await box.requestVisibleTails()
   assert.equal(calls, cap, 'the row is retried up to the cap')
+  assert.equal(box.tailSettled.a, undefined, 'nonterminal failure is never written into tailSettled')
+  assert.equal(box.tailFailed.a.count, cap, 'the per-stamp failure count reaches the cap')
   await box.requestVisibleTails()
   assert.equal(calls, cap, 'past the cap the landing stops asking — no treadmill')
-  // A new turn on that session moves updatedAt, which is worth one more try.
+  // A new turn on that session moves the stamp, which is worth one more try.
   box.sessionSummaries[0].updatedAt = 8
   await box.requestVisibleTails()
   assert.equal(calls, cap + 1, 'a moved stamp resets the budget and asks again')
@@ -509,6 +509,7 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
     extractFunction(js, 'tailHave'),
     extractFunction(js, 'absorbTail'),
     extractFunction(js, 'applyBootTails'),
+    tailHelpers(js),
   ].join('\n')
   const fn = new Function(
     'tails',

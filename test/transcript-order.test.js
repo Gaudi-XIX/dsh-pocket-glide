@@ -163,7 +163,7 @@ test('a send repaints from the live buffer, not from a stale snapshot', () => {
   // optimistic one. The latch itself is untouched: `readIntent` stays the scroll arg,
   // and a bare `true` in that position is still the regression this test was written for.
   assert.ok(js.includes('const readIntent=typeof followStream===\'undefined\'?true:followStream'), 'the send must latch the reader intent before it mutates state')
-  assert.ok(js.includes("paintMessages($('messages'), messagesWithOptimistic(currentTranscript(),true), {sticky: readIntent, sideEffects: true})"))
+  assert.ok(js.includes("paintMessages($('messages'),messagesWithOptimistic(currentTranscript(),true),{sticky:readIntent,sideEffects:true})"))
   assert.ok(!js.includes("paintMessages($('messages'), messagesWithOptimistic(currentTranscript()), {sticky: true, sideEffects: true})"), 'a send must not force a scroll to the bottom')
   assert.ok(!js.includes("paintMessages($('messages'), [...lastDurableMessages,...optimisticPrompts.map("))
 })
@@ -200,7 +200,7 @@ test('short transcripts keep pulling older pages until the viewport is filled', 
   assert.ok(js.includes('async function fillScreen(load,merge,box)'), 'one fill loop measures the screen itself')
   assert.ok(js.includes('if(qj(acc,box))break'), 'fill stops once the viewport is actually full')
   assert.ok(js.includes('for(let i=0;i<8;i+=1)'), 'and gives up after eight transport pages')
-  assert.ok(js.includes('if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'), 'an empty buffer keeps asking for older pages')
+  assert.ok(js.includes('if(olderHasMore||!transcriptHasContent())return{more:olderHasMore&&await fetchOlderPage()}'), 'an empty buffer keeps asking for older pages')
   assert.ok(!js.includes('historyFillsScreen()'), 'the old screen test is gone (R14-1.1 → D4′)')
   assert.ok(js.includes('void ensureTranscriptFilled()'), 'a finished page triggers the next fill')
   assert.ok(
@@ -296,7 +296,7 @@ test('AC-PERF the exhausted latch is dropped on exit and never blocks an empty b
   // The latch only ever closes the row for a session that has real content; an
   // empty buffer keeps all three gates open, which is the bootstrap A-7③④ relies on.
   const gates = [
-    ['the fill loop', 'if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'],
+    ['the fill loop', 'if(olderHasMore||!transcriptHasContent())return{more:olderHasMore&&await fetchOlderPage()}'],
     ['the page fetch', 'if(olderBusy||!activeSession||streamTrimmed||(!olderHasMore&&transcriptHasContent()))return false'],
     ['the multi-page pull', 'if(olderRunBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
   ]
@@ -1070,7 +1070,7 @@ test('J-1 every layer of the pull agrees on the same emptiness test', () => {
   const js = mobilePageAssets({ locale: 'zh' }).js
   const gates = [
     ['the row hides only over real content', 'if(!olderHasMore&&!olderEvents.length&&transcriptHasContent()&&!earlierMore&&!streamTrimmed)return\'\''],
-    ['the fill loop obeys it', 'if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'],
+    ['the fill loop obeys it', 'if(olderHasMore||!transcriptHasContent())return{more:olderHasMore&&await fetchOlderPage()}'],
     ['the page fetch obeys it', 'if(olderBusy||!activeSession||streamTrimmed||(!olderHasMore&&transcriptHasContent()))return false'],
     ['the multi-page pull obeys it', 'if(olderRunBusy||!activeSession||(!olderHasMore&&transcriptHasContent()))return false'],
   ]

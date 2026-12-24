@@ -90,7 +90,6 @@ const listRuntime = ({ summaries = [], ledger = {}, activeSession = null, lastMs
       // T5: the renderer paints a tail line from the prefetch cache and hands the
       // visible rows to requestVisibleTails. The sandbox never fetches: an empty
       // cache and a no-op pull match a landing with nothing prefetched yet.
-      'tailTextOf',
       'normalizeSelection', 'fieldText',
     ].map((name) => extractFunction(js, name)).join('\n')}
     // The ungrouped bucket (0.4.6x) is built by ungroupedCards(); these notice tests

@@ -109,11 +109,12 @@ function gateSandbox({ ids, rows, qp = true }) {
     'var qp=' + qp + ';',
     'var ovPendIds=' + JSON.stringify(ids) + ';',
     'var sessionSummaries=' + JSON.stringify(rows) + ';',
+    'var gKickCalls=[]; function gKick(t){gKickCalls.push(t); bootOv.hidden=true}',
     HELPER,
     ENTER,
     SETTLE,
     'return {ovPendBlk:ovPendBlk,ovEnter:ovEnter,ovPendingSettle:ovPendingSettle,' +
-      'setIds:function(v){ovPendIds=v},setQp:function(v){qp=v},hidden:function(){return bootOv.hidden}};',
+      'setIds:function(v){ovPendIds=v},setQp:function(v){qp=v},kicks:function(){return gKickCalls},hidden:function(){return bootOv.hidden}};',
   ].join('\n')
   return new Function('document', body)({ querySelectorAll: () => [] })
 }
@@ -124,13 +125,16 @@ test('page: the settle/enter gates hold the card while a pending id has no row',
     const gate = settle ? page.ovPendingSettle : page.ovEnter
     gate()
     assert.equal(page.hidden(), false, (settle ? 'ovPendingSettle' : 'ovEnter') + ' must not dismiss a card with a missing row')
+    assert.deepEqual(page.kicks(), [], 'missing pending row blocks before the release gate')
     page.setIds([])
     gate()
     assert.equal(page.hidden(), true, 'the same gate opens once the ledger is empty')
+    assert.equal(page.kicks().length, 1, 'it delegates to the unified release gate')
   }
   const withRows = gateSandbox({ ids: ['missing'], rows: [row('missing')] })
   withRows.ovPendingSettle()
   assert.equal(withRows.hidden(), true, 'a row that is present settles the trip')
+  assert.deepEqual(withRows.kicks(), ['pending'])
 })
 
 test('page: an empty ledger (the [] payload) dismisses the card and a payload without rows blocks it', () => {
@@ -190,58 +194,6 @@ test('page: only an array payload replaces the ledger — a notModified answer k
   assert.deepEqual(page.ids(), ['b', 'c'], 'the ledger is a copy, not the caller array')
 })
 
-const LEG_HEAD = [
-  'var bootOv={hidden:false};',
-  'var bootPollTimer=null,bootPollStop=function(){bootPollTimer=null};',
-  'var ovStopSlow=function(){},ovSlowMark=function(){},ovSlowTimer=null,RPC_TIMEOUT_MS=12000;',
-  'var ovLadder=null,qy=false,qp=false,ovState=[-1,-1,-1,-1,-1],wk=[{},{},{},{},{}];',
-  'var ovData=function(){},ovPaint=function(){},ovNumbers=function(){return true},bootSummary=null;',
-  'var ladderRun=function(){return {halt:function(){},settleLast:function(){}}};',
-  'var setTimeout=function(){return 1},clearTimeout=function(){};',
-  'var fetch=function(){return new Promise(function(){})};',
-  'var window={addEventListener:function(){},__POCKET_BOOT_STATE__:"syncing"};',
-  'var document={querySelectorAll:function(){return []}};',
-  'var $=function(){return null};',
-  'var L={syncingMessages:"",hostStarting:"",slowSyncing:"",coldReturn:[]};',
-  'var syncRowClock=function(){},refreshUnreadBadges=function(){};',
-].join('\n')
-
-function legSandbox({ ids, rows, ovSummary, cachedBoot, inHand }) {
-  const body = [
-    LEG_HEAD,
-    'var ovPendIds=' + JSON.stringify(ids) + ';',
-    'var sessionSummaries=' + JSON.stringify(rows) + ';',
-    HELPER,
-    'var ovSummary=' + JSON.stringify(ovSummary) + ';',
-    'var boot={};',
-    'var cachedBoot=' + JSON.stringify(cachedBoot) + ';',
-    'var ovInHand=function(){return ' + (inHand === true) + '};',
-    sliceBetween(PICK_LEG_START, PICK_LEG_END),
-    'return {qy:function(){return qy},qp:function(){return qp},hidden:function(){return bootOv.hidden}};',
-  ].join('\n')
-  return new Function('document', 'window', 'fetch', body)({ querySelectorAll: () => [] }, { addEventListener() {}, __POCKET_BOOT_STATE__: 'syncing' }, () => new Promise(() => {}))
-}
-
-const FULL = { ready: true, workspaces: 1, sessions: 2, messages: 3, bots: 1, botSessions: 1, rooms: 0, syncReady: true }
-
-test('page: a pending trip never enters the one-shot ladder leg (qy) — it waits on the reflowing leg (qp)', () => {
-  const pending = legSandbox({ ids: ['missing'], rows: [row('present')], ovSummary: FULL, cachedBoot: null, inHand: false })
-  assert.equal(pending.qy(), false, 'the ladder leg is one shot: onDone cannot be re-run, so it must be skipped')
-  assert.equal(pending.qp(), true, 'a pending trip falls to the leg that has its own fast reconcile')
-  assert.equal(pending.hidden(), false, 'and the card stays up')
-
-  const warmOpen = legSandbox({ ids: ['missing'], rows: [row('present')], ovSummary: FULL, cachedBoot: FULL, inHand: true })
-  assert.equal(warmOpen.hidden(), false, 'a warm open with a pending id does not dismiss the card')
-  assert.equal(warmOpen.qp(), true, 'it falls to the reflowing leg instead')
-
-  const settled = legSandbox({ ids: ['missing'], rows: [row('missing')], ovSummary: FULL, cachedBoot: null, inHand: false })
-  assert.equal(settled.qy(), true, 'rows in hand take the ladder leg')
-  assert.equal(settled.qp(), false, 'and not the waiting leg')
-
-  const clean = legSandbox({ ids: [], rows: [], ovSummary: FULL, cachedBoot: FULL, inHand: true })
-  assert.equal(clean.hidden(), true, 'the warm-open dismiss is untouched when nothing is owed')
-})
-
 test('red-first: the immutable pre-fix commit dismisses the card, the shipped script does not', (t) => {
   const BASE_SHA = '2471985'
   const beforePages = preFixBaseline(BASE_SHA, 'lib/pages.js')
@@ -265,18 +217,9 @@ test('red-first: the immutable pre-fix commit dismisses the card, the shipped sc
   assert.equal(shipped.hidden(), false, 'green: the shipped gate holds the same ledger')
 })
 
-test('page: without the helper in scope both reflow gates behave exactly as before', () => {
-  const body = [
-    'var bootOv={hidden:false},bootPollTimer=null,ovLadder=null,qp=true;',
-    'var bootPollStop=function(){},ovStopSlow=function(){};',
-    ENTER,
-    SETTLE,
-    'return {ovEnter:ovEnter,ovPendingSettle:ovPendingSettle,hidden:function(){return bootOv.hidden}};',
-  ].join('\n')
-  const page = new Function('document', body)({ querySelectorAll: () => [] })
-  page.ovEnter()
-  assert.equal(page.hidden(), true, 'the typeof fallback keeps the old enter path')
-  page.ovEnter()
-  page.ovPendingSettle()
-  assert.equal(page.hidden(), true, 'and the old settle path')
+test('page: both reflow exit arrows delegate to the unified gate and never hide directly', () => {
+  assert.match(ENTER, /gKick\('enter'\)/)
+  assert.match(SETTLE, /gKick\('pending'\)/)
+  assert.equal(/hidden\s*=/.test(ENTER), false)
+  assert.equal(/hidden\s*=/.test(SETTLE), false)
 })

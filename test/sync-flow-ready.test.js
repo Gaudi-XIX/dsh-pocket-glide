@@ -1,0 +1,308 @@
+// 收卡门验收（2026-12-24 ui-sync-flow-ready）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { renderMobilePage, botToPocketRows } from '../lib/pages.js'
+
+const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
+const L = JSON.parse(SHIPPED.match(/^const L=(\{.*\});/m)[1])
+
+function extractFunction(source, name) {
+  const start = source.indexOf(`function ${name}(`)
+  assert.notEqual(start, -1, `${name} must exist in shipped asset`)
+  let depth = 0
+  for (let i = start; i < source.length; i++) {
+    if (source[i] === '{') depth++
+    else if (source[i] === '}') { depth--; if (depth === 0) return source.slice(start, i + 1) }
+  }
+  throw new Error(`unbalanced ${name}`)
+}
+function tailHelpers(js) {
+  const a = js.indexOf('let tGate='), b = js.indexOf('const TAIL_BASE_KEY=', a)
+  assert.ok(a > 0 && b > a, 'tail gate helpers must ship')
+  return js.slice(a, b)
+}
+function cardSource() {
+  const blocks = [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+  const block = blocks.find((s) => s.includes("const bootOv=$('bootOverlay')"))
+  const a = block.indexOf("const bootOv=$('bootOverlay')")
+  const b = block.indexOf('if(handoff){applyBootData(boot)', a)
+  assert.ok(a > 0 && b > a, 'boot card slice anchors')
+  return block.slice(a, b).replace(/const fb=await globalThis\.__fB;[^\n]*\n/, '')
+}
+const ev = (id, row) => ({ event: { type: 'user/message', seq: row.projections.asOfSeq, time: row.updatedAt, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'msg-' + id }] } } } })
+const hitOf = (row) => ({ updatedAt: row.updatedAt, seq: row.projections.asOfSeq, events: [ev(row.sessionId, row)], lastMessageAt: row.updatedAt })
+const makeRows = (n = 84) => Array.from({ length: n }, (_, i) => ({ sessionId: 's' + i, updatedAt: 1000 + i, projections: { values: { title: '会话 ' + i }, asOfSeq: 100 + i }, blank: false }))
+
+function makePage(options = {}) {
+  const rows = options.rows || makeRows()
+  const timers = new Map(); let seq = 0, now = 0, timerError = null
+  const setTimeoutStub = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id }
+  const clearTimeoutStub = (id) => timers.delete(id)
+  const tick = (ms) => {
+    const end = now + (ms || 0)
+    for (let guard = 0; guard < 5000; guard++) {
+      let next = null
+      for (const [id, t] of timers) if (t.at <= end && (next === null || t.at < timers.get(next).at)) next = id
+      if (next === null) break
+      const t = timers.get(next); timers.delete(next); now = Math.max(now, t.at)
+      try { t.fn() } catch (e) { timerError = e; throw e }
+    }
+    now = end
+  }
+  // 假 DOM：四步卡 + 可冒泡点击 + 失败块按钮
+  const specs = botToPocketRows(true)
+  const steps = specs.map((spec) => {
+    const cell = { textContent: spec.blank ? '' : (spec.start || '0' + spec.unit), dataset: spec.blank ? { unit: spec.unit, blank: '1' } : { unit: spec.unit }, _final: false, _scan: null }
+    const row = { _final: false, _active: false, _done: false, querySelector: (s) => (s === '.bsc' ? cell : null), classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on }, contains: (n) => (n === 'is-active' ? row._active : row._done) } }
+    return { spec, row, cell }
+  })
+  const beacons = []
+  const navigator = { sendBeacon(url, body) { beacons.push(JSON.parse(body)); return true } }
+  const makeButton = (div) => ({
+    tagName: 'BUTTON', parentNode: div, textContent: L.retry,
+    style: { pointerEvents: 'auto' }, dataset: { bootRetry: '1' },
+    closest(sel) { return sel === '[data-boot-retry]' ? this : null },
+  })
+  const makeDiv = () => {
+    const div = { className: '', _html: String(), parentNode: null, children: [], appendChild(el) { el.parentNode = div; div.children.push(el) }, querySelector(sel) { if (sel === '[data-boot-retry]') return div.children.find((c) => c.tagName === 'BUTTON') || null; if (sel === '.loading-failed') return div; return null }, querySelectorAll(sel) { return sel === '[data-boot-retry]' ? div.children.filter((c) => c.tagName === 'BUTTON') : [] } }
+    Object.defineProperty(div, 'innerHTML', { get() { return div._html }, set(v) { div._html = String(v); div.children = []; if (div._html.includes('data-boot-retry')) div.children.push(makeButton(div)) } })
+    return div
+  }
+  const card = { parentNode: null, children: [], appendChild(el) { el.parentNode = card; card.children.push(el) }, removeChild(el) { card.children = card.children.filter((c) => c !== el); el.parentNode = null } }
+  const overlay = { hidden: false, listeners: [], addEventListener(type, fn) { if (type === 'click') overlay.listeners.push(fn) }, querySelector(sel) { return sel === '.card' ? card : null }, querySelectorAll(sel) { return sel === '.boot-step' ? steps.map((s) => s.row) : [] } }
+  card.parentNode = overlay
+  const bootNote = { textContent: '' }, listError = { textContent: '' }
+  const rowEls = rows.map((r) => ({ getAttribute: () => r.sessionId, querySelector: () => null }))
+  const messagesEl = { innerHTML: String(), querySelector: () => null, classList: { add() {}, remove() {}, toggle() {} } }
+  const workspacesEl = { innerHTML: String(), querySelectorAll: () => rowEls }
+  const byId = new Map([['bootOverlay', overlay], ['bootNote', bootNote], ['listError', listError], ['messages', messagesEl], ['workspaces', workspacesEl]])
+  const $ = (id) => byId.get(id) || null
+  const doc = {
+    getElementById: $, createElement: () => makeDiv(), body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} },
+    querySelectorAll: (sel) => (sel === '#workspaces .task-row[data-id]' ? rowEls : []),
+    querySelector: () => null, hidden: false, addEventListener() {},
+  }
+  const sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} }
+  const preloaded = new Set(options.preloadIds || rows.slice(0, 10).map((r) => r.sessionId))
+  const preloadTails = {}
+  for (const id of preloaded) preloadTails[id] = hitOf(rows.find((r) => r.sessionId === id))
+  const calls = []
+  const tailHandler = options.tailHandler || (async (method, payload) => {
+    const tails = {}
+    for (const id of payload.sessions) {
+      const row = rows.find((r) => r.sessionId === id)
+      tails[id] = options.failIds && options.failIds.has(id) ? { error: options.failError || 'page-failed' } : hitOf(row)
+    }
+    return { tails }
+  })
+  const rpc = (method, payload) => { if (method !== 'session.tails') return Promise.resolve(null); calls.push(payload.sessions.slice()); return tailHandler(method, payload, calls.length) }
+  let pollArms = 0
+  const startListPoll = () => { pollArms += 1 }
+  const visibleRows = rows
+  const summary = options.stageSummary || { ready: true, syncReady: true, workspaces: 3, sessions: rows.length, messages: 10, bots: 2, botSessions: 4, rooms: 1 }
+  const boot = options.bootPayload === undefined ? { ws: { items: [] }, sess: { items: rows, partial: false, pendingIds: [] }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: summary } : options.bootPayload
+  const fnBody = [
+    "var ovPendIds=[];",
+    `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
+    `let connectionMode=${JSON.stringify(options.connectionMode || 'lan')};`,
+    `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},sessionSummaries=SUMMARY_ROWS,lastMessageAt={};`,
+    `let activeSession=null,tailRound=Promise.resolve();const noSyncIds=new Set();const titleRowsOnScreen=()=>SUMMARY_ROWS;`,
+    `const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at},saveTailBase=()=>{},tailBaseHas=()=>false,trimTo=p=>p;`,
+    extractFunction(SHIPPED, 'contentBlocks'),
+    extractFunction(SHIPPED, 'rowStampOf'), extractFunction(SHIPPED, 'lastMessageAtOf'), extractFunction(SHIPPED, 'eventSeq'),
+    extractFunction(SHIPPED, 'extractTail'), extractFunction(SHIPPED, 'tailPack'), extractFunction(SHIPPED, 'tailHave'),
+    extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
+    tailHelpers(SHIPPED),
+    extractFunction(SHIPPED, 'ladderRun'),
+    `applyBootTails(PRELOAD);`,
+    cardSource(),
+    `return {ovFail,ovState,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
+  ].join('\n')
+  const make = new Function(
+    'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
+    'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll', 'L', 'fetch', 'applyBootData', 'syncRowClock', 'refreshUnreadBadges', 'rpc',
+    fnBody
+  )
+  const api = make(
+    rows, preloadTails, rows, $, setTimeoutStub, clearTimeoutStub, sessionStorage, doc, navigator,
+    { __POCKET_BOOT__: options.windowBoot === undefined ? boot : options.windowBoot, addEventListener() {} },
+    () => options.handoffBoot || null, options.cachedBoot || null, null, (id, err) => { const el = $(id); if (el) el.textContent = String(err && err.message || err) },
+    12000, startListPoll, L, async () => ({ ok: true, json: async () => ({ ws: { items: [] }, sess: { items: rows }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: options.fastSummary || summary }) }),
+    () => {}, () => {}, () => {}, rpc
+  )
+  return { ...api, api, tick, timers, rows, calls, beacons, overlay, bootNote, listError, steps, card, messagesEl, get pollArms() { return pollArms }, get failureDiv() { return card.children.find((c) => c.className === 'loading-failed') || null }, dispatchClick(target) { let node = target; while (node) { for (const fn of node.listeners || []) fn({ target }); node = node.parentNode } } }
+}
+
+const micro = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)) }
+const start = async (h) => {
+  h.bootMark()
+  void h.ovSettle()
+  await micro()
+}
+
+test('冷开 84 行：10 个预载不够收卡，门循环 60+14 补齐；四格真值、末行未就绪，全部新鲜后收卡并上报 bootRelease', async () => {
+  const h = makePage()
+  assert.equal(h.overlay.hidden, false, '卡出生可见')
+  assert.deepEqual(h.ovState, [4, 3, 84, 10, -1], '四格只写本次 stageSummary 真值，末行未就绪留 -1')
+  assert.deepEqual(h.steps.slice(0, 4).map((s) => s.cell.textContent), ['4 个 BOT 与群', '3 个工作区', '84 个会话', '10 条消息'])
+  assert.equal(h.steps[4].cell.textContent.includes(L.ready), false, '等待期间末行不写已就绪')
+  await start(h)
+  const asked = h.calls.flat()
+  assert.equal(h.calls.length, 8, '首次 6 批 + 再次进入 2 批：6×10 后补 14')
+  assert.deepEqual(h.calls.slice(0, 6).map((b) => b.length), [10, 10, 10, 10, 10, 10], '单次调用保留 6×10 上限')
+  assert.deepEqual(h.calls.slice(6).map((b) => b.length), [10, 4], '第二轮补完剩余 14')
+  assert.equal(new Set(asked).size, 74, '74 个缺行都请求过且无重复')
+  assert.equal(asked.some((id) => ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'].includes(id)), false, '10 个已预载行不重拉')
+  assert.equal(h.tailCache.size, 84, '缓存容下全部 84 个新鲜包')
+  assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false }, '只有全部新鲜才 m=0')
+  assert.equal(h.overlay.hidden, false, '门通过只推末行阶梯，尚未隐藏')
+  h.tick(1000)
+  assert.equal(h.overlay.hidden, true, '末行停留结束收卡')
+  const rel = h.beacons.find((b) => b.tag === 'bootRelease')
+  assert.ok(rel, '收卡必须上报 bootRelease')
+  assert.equal(rel.detail.trigger, 'ladder')
+  assert.deepEqual({ v: rel.detail.visible, f: rel.detail.fresh, e: rel.detail.terminal, m: rel.detail.missing }, { v: 84, f: 84, e: 0, m: 0 })
+  assert.equal(typeof rel.detail.ms, 'number')
+  for (let i = 0; i < 84; i++) {
+    const id = 's' + i
+    assert.equal(h.tailCache.get(id).filled, true, id + ' filled')
+    assert.equal(h.tailArmedAt[id], 100 + i, id + ' armed 行戳')
+    assert.equal(h.tailReadyAt[id], 100 + i, id + ' ready 行戳')
+  }
+})
+
+test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样留在卡上，补到 84 才收卡', async () => {
+  const rows = makeRows()
+  const summary = { ready: true, syncReady: true, workspaces: 3, sessions: 84, messages: 10, bots: 2, botSessions: 4, rooms: 1 }
+  const cached = { ws: { items: [] }, sess: { items: rows, partial: false, pendingIds: [] }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: summary, botPending: false }
+  const h = makePage({ rows, windowBoot: null, cachedBoot: cached })
+  assert.equal(h.overlay.hidden, false, '暖开不直接藏卡')
+  await micro(80)
+  assert.equal(new Set(h.calls.flat()).size, 74, '暖开同样由门补齐 74 个缺行')
+  assert.equal(h.tStat().m, 0)
+  assert.equal(h.overlay.hidden, false, '阶梯末行未走完仍不收卡')
+  h.tick(1000)
+  assert.equal(h.overlay.hidden, true)
+  const rel = h.beacons.find((b) => b.tag === 'bootRelease')
+  assert.equal(rel.detail.trigger, 'inhand', '统一门保留暖开来源作为诊断触发出口')
+  assert.equal(rel.detail.fresh, 84)
+})
+
+test('逐行非终态失败累计 3 次：卡内出现唯一 .loading-failed+重试按钮，失败行不进 tailSettled；点击重试补齐 84 才收卡并移除按钮', async () => {
+  const failIds = new Set(['s20'])
+  const h = makePage({ failIds })
+  await start(h)
+  await micro(60)
+  assert.equal(h.overlay.hidden, false, '失败态留卡不放行主页')
+  const div = h.failureDiv
+  assert.ok(div, '失败块渲染在 #bootOverlay .card 内')
+  assert.equal(div.parentNode, h.card)
+  assert.equal(div.className, 'loading-failed')
+  assert.match(div.innerHTML, new RegExp(L.loadFailed))
+  const button = div.children.find((c) => c.tagName === 'BUTTON')
+  assert.ok(button, '有重试按钮')
+  assert.equal(button.textContent, L.retry)
+  assert.equal(button.style.pointerEvents, 'auto', '按钮自身放开 pointer-events')
+  assert.match(SHIPPED, /#bootOverlay\{pointer-events:none\}/, '父层仍是 pointer-events:none')
+  assert.equal(h.tailSettled.s20, undefined, '非终态失败绝不写进 tailSettled')
+  assert.equal(h.tStat().x, 1, '该行达到失败上限')
+  assert.ok(h.calls.length >= 3)
+  const countAtFail = h.calls.length
+  await micro(20)
+  h.tick(10000)
+  assert.equal(h.calls.length, countAtFail, '失败态期间停止自动重试')
+  assert.equal(h.overlay.hidden, false)
+  assert.equal(h.messagesEl.innerHTML, '', '不把失败块写进隐藏的 #messages')
+  // 真实冒泡点击：button -> div -> card -> #bootOverlay 委托
+  failIds.delete('s20')
+  h.dispatchClick(button)
+  await micro(80)
+  assert.ok(h.calls.length > countAtFail, '点重试后重新进入收卡门并请求缺行')
+  assert.equal(h.tailSettled.s7, undefined)
+  assert.equal(h.tStat().m, 0, '重试成功后才凑齐')
+  h.tick(1000)
+  assert.equal(h.overlay.hidden, true, '84 行就绪后才收卡')
+  assert.equal(h.failureDiv, null, '离开失败态后失败块被移除，按钮不可再命中')
+})
+
+test('隧道失效的逐行失败展示 L.tunnelGone + L.retry', async () => {
+  const h = makePage({ failIds: new Set(['s20']), failError: { transport: true }, connectionMode: 'tunnel' })
+  await start(h)
+  await micro(60)
+  assert.equal(h.overlay.hidden, false)
+  assert.ok(h.failureDiv)
+  assert.ok(h.failureDiv.innerHTML.includes(L.tunnelGone), '隧道失效用专项文案')
+  assert.ok(h.failureDiv.innerHTML.includes(L.retry))
+  assert.equal(h.failureDiv.innerHTML.includes(L.loadFailed), false)
+  assert.equal(h.tStat().tunnel, true, '统计里记录隧道失效')
+})
+
+test('A 类纯慢：12 秒只换中性文案，卡不收、无失败块，失败行零假终态', async () => {
+  const h = makePage({ tailHandler: () => new Promise(() => {}) })
+  await start(h)
+  await micro(20)
+  assert.ok(h.calls.length > 0, '已发出尾巴请求')
+  assert.equal(h.overlay.hidden, false)
+  h.tick(12000)
+  assert.equal(h.bootNote.textContent, L.slowSyncing, '12 秒到点换 slowSyncing')
+  assert.equal(h.overlay.hidden, false, '慢不是失败，继续留卡')
+  assert.equal(h.failureDiv, null, 'A 类没有重试按钮')
+  assert.equal(Object.keys(h.tailSettled).length, 0, '不写任何假终态')
+  assert.equal(h.pollArms, 1, '既有轮询已挂上，交给它自动再试')
+})
+
+test('C 类顶层数据失败：ovFail 走既有 fail-closed 收起且不写已就绪、无重试按钮', () => {
+  const h = makePage()
+  h.ovFail()
+  assert.equal(h.overlay.hidden, true)
+  assert.equal(h.ovState[4], -1, '不得宣称已就绪')
+  assert.equal(h.failureDiv, null, '不新增 B 类重试块')
+  assert.equal(h.beacons.find((b) => b.tag === 'bootRelease').detail.trigger, 'fail')
+})
+
+test('小数据集真同步完：不额外发起尾巴请求、不加人为等待，阶梯跑完约 1 秒收卡', async () => {
+  const rows = makeRows(3)
+  const h = makePage({ rows, preloadIds: rows.map((r) => r.sessionId) })
+  await start(h)
+  await micro(20)
+  assert.equal(h.calls.length, 0, '全部预载就绪时门不补拉')
+  assert.equal(h.overlay.hidden, false)
+  h.tick(1000)
+  assert.equal(h.overlay.hidden, true, '真同步完约 1 秒收卡（无额外固定延时）')
+})
+
+test('落地后行戳前进：后台 requestVisibleTails 刷新到新戳；在飞期间打开会话的 stale 分支不再盖全屏遮罩', async () => {
+  const rows = makeRows()
+  let release
+  const hold = new Promise((r) => { release = r })
+  let held = false
+  const h = makePage({
+    rows,
+    preloadIds: rows.map((r) => r.sessionId),
+    tailHandler: async (method, payload) => {
+      const tails = {}
+      for (const id of payload.sessions) {
+        if (id === 's0' && !held) { held = true; await hold }
+        tails[id] = hitOf(rows.find((r) => r.sessionId === id))
+      }
+      return { tails }
+    },
+  })
+  await start(h)
+  h.tick(1000)
+  assert.equal(h.overlay.hidden, true)
+  rows[0].updatedAt = 5000
+  rows[0].projections.asOfSeq = 600
+  assert.equal(h.visibleRowsReady(), false, '行戳前进后旧包失配，门不再声称全部就绪')
+  const pending = h.requestVisibleTails({ querySelectorAll: () => [] })
+  await micro(10)
+  assert.equal(h.tailPending.has('s0'), true, '后台刷新在飞')
+  assert.equal(h.tailReadyAt.s0, 100, '刷新完成前 ready 仍是旧戳')
+  assert.ok(SHIPPED.includes('if(painted||sessionBlank||tailPending.has(id))hideSyncOverlay();else showSyncOverlayFor(id);'), '同 id 后台刷新在飞时 openSession 原地等待，不盖全屏遮罩；其余入口仍按既有遮罩规则')
+  release()
+  await pending
+  await micro(10)
+  assert.equal(h.overlay.hidden, true, '后台刷新不重开主页卡')
+  assert.equal(h.tailReadyAt.s0, 600, '完成后盖上新行戳')
+  assert.equal(h.visibleRowsReady(), true)
+})

@@ -141,5 +141,5 @@ test('measureRows survives and still answers the "is one screen full?" question'
 
   // 反面：裁剪用量必须消失——已装的实现细节（fit / slice(-fit)）不许再出现在这个函数里。
   assert.ok(!body.includes('slice(-fit'), 'paintInstantHistory must not truncate installed rows by viewport height')
-  assert.match(body, /paintMessages\(box, messages, \{/, 'it hands the whole installed set to the paint')
+  assert.match(body, /paintMessages\(box,messages,\{/, 'it hands the whole installed set to the paint')
 })

@@ -360,7 +360,6 @@ function buildPaintWithEarlier(box) {
     extractFunction(js, 'earlierRowsHtml'),
     extractFunction(js, 'earlierPartsHtml'),
     extractFunction(js, 'paintEarlierFeed'),
-    extractFunction(js, 'earlierEntryReady'),
     extractFunction(js, 'transcriptHasContent'),
     sigDecl,
     'let earlierPages=[],earlierCursor=null,earlierDone=false,earlierBusy=false,transcriptAnchor=null;',

@@ -182,6 +182,7 @@ function makeOpenSession(options) {
     openSeq: 0,
     tailArmedAt: {},
     tailReadyAt: options.freshPacket ? { s1: 11 } : {},
+    tailPending: new Set(),
     sessionSummaries: [{ sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 11 }],
     sessionOwnership,
     teamState: null,

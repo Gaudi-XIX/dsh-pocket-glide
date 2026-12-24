@@ -153,7 +153,7 @@ function paintLanding({ team, workspaces: baseCards, summaries, expanded = [] })
     'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf',
     'sessionModelLabel', 'readLastMessageMap', 'pruneLastMessageMap', 'noteSessionMessageAt',
     'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt', 'cardTasks', 'renderWorkspaces',
-    'tailTextOf', 'normalizeSelection', 'fieldText',
+    'normalizeSelection', 'fieldText',
     // 2026-11-25 跨 bot 归属：renderWorkspaces 逐行算归属（team 命中/BOT 分段/外部）。
     'sessionOwnership',
   ]

@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mobilePageAssets } from '../lib/pages.js'
 
 const assets = { zh: mobilePageAssets({ locale: 'zh' }), en: mobilePageAssets({ locale: 'en' }) }
@@ -27,7 +28,7 @@ test('第 4 条守卫已删，前 3 条 provenance 守卫逐字保留（跨 BOT 
   assert.ok(js.includes("earlier batch rejected (no provenance)"), '守卫1 无 provenance 仍在')
   assert.ok(js.includes("earlier batch rejected (provenance-miss)"), '守卫2 请求号不在名单仍在')
   assert.ok(js.includes("earlier batch rejected (provenance)"), '守卫3 名单外 sessionId 仍在')
-  assert.ok(js.includes('跨 BOT 隔离由上一条 provenance 成员判定负责'), '注释说明隔离由来，且不写数字')
+  assert.ok(readFileSync(new URL('../lib/pages.js', import.meta.url), 'utf8').includes('跨 BOT 隔离由上一条 provenance 成员判定负责'), '注释说明隔离由来，且不写数字（源码留注释，出货资产由压缩器去注释）')
 })
 
 test('instantPrior / partShown / sisterPartOf 随壳出货', () => {

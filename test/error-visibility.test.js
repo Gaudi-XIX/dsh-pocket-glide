@@ -920,7 +920,7 @@ test('the pull gesture gates on the same condition as the button and the auto fi
   assert.ok(row.includes('if(!olderHasMore&&!olderEvents.length&&transcriptHasContent()&&!earlierMore&&!streamTrimmed)return\'\''), 'same gate as the older row')
   const fill = between('async function ensureTranscriptFilled()', 'function oldestEventSeq()')
   // D4′（2026-12-11）：自动填充与按钮/手势同判据，收敛成 fillScreen + load 回调里的同一条件。
-  assert.ok(fill.includes('if(olderHasMore||!transcriptHasContent())return {more:olderHasMore&&await fetchOlderPage()}'), 'and the auto fill agrees')
+  assert.ok(fill.includes('if(olderHasMore||!transcriptHasContent())return{more:olderHasMore&&await fetchOlderPage()}'), 'and the auto fill agrees')
   assert.ok(fill.includes('(olderHasMore||!transcriptHasContent())'), 'the fill loop keeps running while nothing is painted')
 })
 

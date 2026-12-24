@@ -198,7 +198,7 @@ test('requestVisibleTails passes have on the wire and never writes the fourth ce
     'activeSession', 'tailRound', 'sessionSummaries', 'tailPending', 'tailArmedAt', 'tailFailed', 'tailCache', 'tailSettled',
     'TAIL_RETRY_MAX', 'TAIL_ROUNDS_MAX', 'TAIL_BATCH_MAX', 'TAIL_REQUEUE_MAX',
     'rpc', 'tailHave', 'absorbTail',
-    ROWSTAMP_SRC + '\n' + REQUEST_SRC + '\nreturn requestVisibleTails'
+    ROWSTAMP_SRC + '\nlet tHold=false,tSeq=0;const tJobs=new Set(),tTerm=e=>e===\'no-cursor\'||e===\'subagent\'||e===\'unknown\';function tFail(){}\n' + REQUEST_SRC + '\nreturn requestVisibleTails'
   )
   const fn = build(
     '', Promise.resolve(), [{ sessionId: 's1', updatedAt: 5, projections: { asOfSeq: 5 } }], new Set(), {}, {}, new Map(), {},

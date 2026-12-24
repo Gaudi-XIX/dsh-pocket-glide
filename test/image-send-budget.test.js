@@ -149,7 +149,7 @@ test('§6 the clamp, the tier lookup and the encoded measurement are executed, n
     new Function(
       'streamProjections',
       'composerDrafts',
-      `${block}; return { imageLimits, base64Length, utf8Length, overBodyBudget, rpcBodyCeilingFor }`,
+      `${block}; return { imageLimits, base64Length, utf8Length, rpcBodyCeilingFor }`,
     )(projections, drafts)
 
   // The Host's live numbers (2026-10-06 probe): 20 MiB per image, 20 images,
@@ -187,9 +187,7 @@ test('§6 the clamp, the tier lookup and the encoded measurement are executed, n
 
   // Over budget means over, measured on the encoded base64 and on UTF-8 text.
   const huge = build([{ kind: 'image', status: 'ready', data: 'A'.repeat(36 * 1024 * 1024) }], undefined)
-  assert.equal(huge.overBodyBudget(''), true, '36 MiB of base64 plus envelope cannot fit a 35 MiB ceiling')
   const small = build([{ kind: 'image', status: 'ready', data: 'A'.repeat(1024) }], undefined)
-  assert.equal(small.overBodyBudget('hello'), false)
   assert.equal(small.utf8Length('图片'), 6, 'a CJK client must measure UTF-8 bytes, not code units')
   assert.equal(small.base64Length(3), 4)
 })

@@ -37,6 +37,13 @@ const userMsg = (text, time, seq) => ({
   event: { type: 'user/message', seq, time, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text }] } } }
 })
 
+const tailHelpers = (js) => {
+  const a = js.indexOf('let tGate=')
+  const b = js.indexOf('const TAIL_BASE_KEY=', a)
+  assert.ok(a > 0 && b > a, 'tail gate helpers must exist')
+  return js.slice(a, b)
+}
+
 // 尾巴腿沙箱：requestVisibleTails / absorbTail / fillTail 真身 + 计数替身。
 const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
   const js = assets.zh.js
@@ -53,6 +60,7 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     extractFunction(js, 'requestVisibleTails'),
     extractFunction(js, 'fillTail'),
     'async ' + extractFunction(js, 'fillScreen'),
+    tailHelpers(js),
   ].join('\n')
 
   const fn = new Function('rpc, historyRpc, noteSessionMessageAt, renderWorkspaces, fakeHost, state, saveTailBase', [

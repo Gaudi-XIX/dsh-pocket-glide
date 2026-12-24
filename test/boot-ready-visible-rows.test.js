@@ -35,6 +35,13 @@ function extractFunction(source, name) {
   throw new Error(`unbalanced braces after ${name}`)
 }
 
+const tailHelpers = (js) => {
+  const a = js.indexOf('let tGate=')
+  const b = js.indexOf('const TAIL_BASE_KEY=', a)
+  assert.ok(a > 0 && b > a, 'tail gate helpers must exist')
+  return js.slice(a, b)
+}
+
 const numberAt = (re, why) => {
   const m = assets.zh.js.match(re)
   assert.ok(m, why)
@@ -66,6 +73,7 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
     extractFunction(js, 'absorbTail'),
     extractFunction(js, 'applyBootTails'),
     extractFunction(js, 'requestVisibleTails'),
+    tailHelpers(js),
   ].join('\n')
 
   return new Function('rpc, taskState, noteSessionMessageAt, renderWorkspaces, fakeHost, state, saveTailBase', `

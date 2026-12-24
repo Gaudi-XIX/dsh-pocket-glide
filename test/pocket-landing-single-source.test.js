@@ -85,6 +85,7 @@ const makeSandbox = (opts = {}) => {
         { set: () => true, get: (t, k) => (k in t ? t[k] : '') },
       ),
     }
+    if (id === 'bootOverlay') el.querySelector = (sel) => (sel === '.card' ? (els.get('bootCard') ?? els.set('bootCard', makeEl('bootCard')).get('bootCard')) : null)
     if (id === 'workspaces') {
       let html = ''
       Object.defineProperty(el, 'innerHTML', {
@@ -117,6 +118,10 @@ const makeSandbox = (opts = {}) => {
       const body = JSON.parse(String(options.body))
       rpcCalls.push(body.method)
       if (opts.rpcReject) throw new Error('rpc-down')
+      if (body.method === 'session.tails') {
+        const tails = Object.fromEntries(((body.payload && body.payload.sessions) || []).map((id) => [id, { seq: 1, updatedAt: 1, events: [], lastMessageAt: 1 }]))
+        return { ok: true, status: 200, json: async () => ({ ok: true, value: { tails } }) }
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true, value: rpcPayloads[body.method] ?? null }) }
     }
     return { ok: true, status: 200, json: async () => ({ ok: true, value: {} }) }
@@ -155,6 +160,7 @@ const makeSandbox = (opts = {}) => {
   if (opts.stash) window.sessionStorage.setItem(STASH_KEY, JSON.stringify(opts.stash))
   if (opts.cachedBoot) window.sessionStorage.setItem(CACHE_KEY, JSON.stringify(opts.cachedBoot))
 
+  const bootCard = makeEl('bootCard')
   const document = {
     getElementById: $,
     createElement: (tag) => makeEl('el-' + tag),
