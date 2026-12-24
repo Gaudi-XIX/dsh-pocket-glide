@@ -113,10 +113,14 @@ test('B9 the status clock is gone and no second chain was added', () => {
   assert.doesNotMatch(js, /SCHED_TICK_MS|schedStatusAt|schedListAt/, 'no scheduler deadline state either')
   assert.match(js, /\ncheckConnection\(\);\n/, 'boot still reads status once')
   assert.match(extractFunction(js, 'startListPoll'), /checkConnection\(\);/, 'the status read rides the existing 60s list chain')
-  // The page keeps its other functional timers (stream keepalive, byte watchdog,
-  // subagent ticker, question countdown). HEAD shipped six including the 5s status
-  // interval; the status clock and the turn-status clock have since been retired,
-  // leaving four, with no new timer.
+  // The page keeps its functional timers: stream keepalive, byte watchdog,
+  // subagent ticker, question countdown, and — restored 2026-12-24 by
+  // ui-pocket-time-system-20261224 判据 2 — the turn-status clock (1s, only
+  // rewrites `.turn-status` text via syncTurnStatusLabel, self-stops when the
+  // line is missing). HEAD shipped six including the 5s status interval; the
+  // status clock stays retired, leaving five, with no new timer beyond the
+  // restored turn-status one.
   const armed = js.match(/setInterval\(/g) || []
-  assert.equal(armed.length, 4, 'four timers, exactly the six the page had minus the status and turn-status clocks')
+  assert.equal(armed.length, 5, 'five timers: the four post-status-clock timers plus the restored turn-status clock')
+  assert.match(js, /turnStatusTimer=setInterval\(/, 'the fifth is the restored turn-status clock, not a new chain')
 })

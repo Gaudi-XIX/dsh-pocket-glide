@@ -152,6 +152,8 @@ function openHarness() {
     document: { hidden: false, body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} } },
     $,
     L: extractConstObject(js, 'const L={'),
+    SCLR: ' stroke-linecap="round" stroke-linejoin="round"',
+    SW16: ' stroke="currentColor" stroke-width="1.6"',
     sessionOwnership,
     teamState: null,
     workspaces: [{ workspaceId: 'w0' }],
@@ -250,6 +252,7 @@ function paintLanding({ team, cards, summaries, expanded }) {
     'container',
     `
     const L=${JSON.stringify(L)}
+    const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'
     const UNREAD_OPEN_KEY=${JSON.stringify(UNREAD_OPEN_KEY)}
     const UNREAD_RECENCY_MS=${UNREAD_RECENCY_MS}
     const LAST_MESSAGE_KEY=${JSON.stringify(LAST_MESSAGE_KEY)}
@@ -343,6 +346,8 @@ function earlierHarness() {
   // extractFunction 从 'function fetchEarlierPage(' 起切，会丢掉前面的 async 关键字，补回来。
   const src = `async ${extractFunction(js, 'fetchEarlierPage')}`
   const world = {
+    SCLR: ' stroke-linecap="round" stroke-linejoin="round"',
+    SW16: ' stroke="currentColor" stroke-width="1.6"',
     earlierBusy: false,
     earlierDone: false,
     earlierGen: 1,

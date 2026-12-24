@@ -62,6 +62,7 @@ function renderSandbox(locale) {
   const names = [
     'toolActivityCategory', 'processLineText', 'toolTarget',
     'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'processCardHtml', 'pad2',
+    'formatMessageClock', 'processSpanCode',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
@@ -71,6 +72,7 @@ function renderSandbox(locale) {
     `${body};
      const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
      const markdown=text=>String(text||'')
+     const zh=true
      function activityIcon(){return '<i class="icon"></i>'}
      function activityChevron(){return '<c></c>'}
      function reasoningSummary(){return ''}
@@ -398,9 +400,9 @@ test('the process line never animates under reduced motion', () => {
 // elapsed clock, and while the host is retrying the model it says so.
 function statusSandbox(locale) {
   const js = assets[locale].js
-  const names = ['statusLabel', 'statusLineHtml', 'noteLlmRetry', 'pad2', 'syncTurnStatusLabel', 'hostNowAt']
+  const names = ['statusLabel', 'statusLineHtml', 'noteLlmRetry', 'formatElapsed', 'pad2', 'syncTurnStatusLabel', 'hostNowAt', 'runningElapsedMs']
   const body = names.map((name) => extractFunction(js, name)).join('\n')
-  const state = { stopPending: false, hostClockAt: 0, hostClockLocalAt: 0, turnElapsedTurn: null, turnRetry: null, turnRetryMax: new Map(), pendingQuestion: null }
+  const state = { stopPending: false, hostClockAt: 0, hostClockLocalAt: 0, turnElapsedHostStart: 0, turnElapsedShown: 0, turnElapsedTurn: null, turnRetry: null, turnRetryMax: new Map(), pendingQuestion: null }
   const line = { textContent: '', dataset: {}, classList: { toggle() {} } }
   const box = { querySelector: (sel) => (sel === '.turn-status' ? line : null) }
   const sandbox = new Function(
@@ -412,17 +414,22 @@ function statusSandbox(locale) {
      const $=()=>box
      const agentRunning=true
      function syncTurnStatus(){syncTurnStatusLabel()}
-     let stopPending=state.stopPending,hostClockAt=state.hostClockAt,hostClockLocalAt=state.hostClockLocalAt,turnElapsedTurn=state.turnElapsedTurn,turnRetry=state.turnRetry,turnRetryMax=state.turnRetryMax,pendingQuestion=state.pendingQuestion
-     return { read:()=>({stopPending,turnElapsedTurn,turnRetry}), statusLabel, statusLineHtml, noteLlmRetry, syncTurnStatusLabel, set:(k,v)=>{if(k==='stopPending')stopPending=v;if(k==='turnRetry')turnRetry=v}}`,
+     let stopPending=state.stopPending,hostClockAt=state.hostClockAt,hostClockLocalAt=state.hostClockLocalAt,turnElapsedHostStart=state.turnElapsedHostStart,turnElapsedShown=state.turnElapsedShown,turnElapsedTurn=state.turnElapsedTurn,turnRetry=state.turnRetry,turnRetryMax=state.turnRetryMax,pendingQuestion=state.pendingQuestion
+     return { read:()=>({stopPending,turnElapsedHostStart,turnElapsedTurn,turnRetry}), statusLabel, statusLineHtml, noteLlmRetry, syncTurnStatusLabel, set:(k,v)=>{if(k==='clock'){turnElapsedHostStart=v.start;hostClockAt=v.now;hostClockLocalAt=v.local||Date.now();turnElapsedShown=0}if(k==='stopPending')stopPending=v;if(k==='turnRetry')turnRetry=v}}`,
   )(labels(locale), state, box)
   return { sandbox, line }
 }
 
-test('the waiting phrase carries no elapsed tail', () => {
+test('the status row beats with the elapsed clock', () => {
   const { sandbox } = statusSandbox('zh')
   const L = labels('zh')
-  assert.equal(sandbox.statusLabel(), L.deepDiving, 'the plain waiting phrase, with no clock behind it')
-  assert.ok(!sandbox.statusLabel().includes('12秒'), 'no duration rides behind the waiting phrase')
+  sandbox.set('clock', { start: 0, now: 0 })
+  assert.equal(sandbox.statusLabel(), L.deepDiving, 'with no host clock reading it is the plain waiting phrase, never 0秒')
+  // The desktop clock, handed over on a frame: turn/start at 1_000_000, hostNow 12s later.
+  sandbox.set('clock', { start: 1_000_000, now: 1_012_000 })
+  const text = sandbox.statusLabel()
+  assert.ok(text.startsWith(L.deepDivingFor.split('{')[0]), 'the restored 2026-10-22 phrase leads')
+  assert.match(text, /12秒/, 'and the elapsed time rides behind it, in the restored duration words')
 })
 
 test('a model error replaces the waiting phrase while the retry is in flight', () => {
@@ -468,6 +475,7 @@ function messageSandbox(locale) {
   const names = [
     'toolActivityCategory', 'processLineText', 'renderBlock', 'toolTarget',
     'processRows', 'processLineHtml', 'renderProcessLine', 'renderMessage', 'processCardHtml',
+    'renderMessageTail', 'formatMessageClock', 'pad2', 'processSpanCode',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
@@ -475,12 +483,12 @@ function messageSandbox(locale) {
     `${body};
      const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
      const markdown=text=>String(text||'')
+     const zh=true
      function activityIcon(){return '<i class="icon"></i>'}
      function activityChevron(){return '<c></c>'}
      function reasoningSummary(){return ''}
      const turnOpenState=new Map()
      const pendingQuestion=null
-     function renderMessageTail(){return ''}
      return { renderMessage, processRows, toolTarget, processCardHtml }`,
   )(labels(locale), STEP_TABLE(locale), 's1')
 }

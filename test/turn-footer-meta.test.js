@@ -1,7 +1,10 @@
-// Message-footer clock — WHITE-BOX (rewritten for ui-pocket-message-tail-trim, 2026-11-30).
-// The footer now contains exactly one node: the per-bubble clock. The usage pill,
-// the turn elapsed clock and their data chain were removed by this change; the
-// guards below keep them out of the shipped page instead of pinning their output.
+// Message-footer clock — WHITE-BOX (rewritten for ui-pocket-message-tail-trim, 2026-11-30;
+// guard re-aimed 2026-12-24 by ui-pocket-time-system-20261224).
+// The footer still contains exactly one node: the per-bubble clock. The usage pill and
+// its data chain stay retired; the elapsed chain (deepDivingFor/dur*/formatElapsed/
+// runningElapsedMs/startTurnStatusTimer/stopTurnStatusTimer/turnElapsedHostStart/
+// turnElapsedShown) is restored by 2026-12-24, so those identifiers are pinned present
+// instead of guarded absent.
 //
 // House pattern from test/transcript-order.test.js: cut the page's own functions
 // out of the rendered asset and run them against synthetic frames; pin source
@@ -310,18 +313,22 @@ test('a still-streaming bubble carries no clock but a finalised one does', () =>
 })
 
 // --------------------------------------------------- retired-symbol guard (AC-3)
-test('the shipped page carries no usage or elapsed display symbols', () => {
+test('the shipped page carries no usage symbols and pins the restored elapsed chain', () => {
   const retired = [
-    'usage-pill', 'turnUsage', 'turnElapsedByTurn', 'turnElapsedHostStart', 'turnElapsedShown',
-    'deepDivingFor', 'durHour', 'durMin', 'durSec', 'numberThousand', 'numberMillion',
-    'formatTokens', 'formatElapsed', 'normalizeUsage', 'runningElapsedMs',
-    'startTurnStatusTimer', 'stopTurnStatusTimer',
+    'usage-pill', 'turnUsage', 'turnElapsedByTurn', 'numberThousand', 'numberMillion',
+    'formatTokens', 'normalizeUsage',
   ]
   for (const locale of ['zh', 'en']) {
     const { js, css } = mobilePageAssets({ locale })
     for (const symbol of retired) {
       assert.equal(js.includes(symbol), false, `${locale}: ${symbol} must be absent from the page script`)
       assert.equal(css.includes(symbol), false, `${locale}: ${symbol} must be absent from the page css`)
+    }
+    for (const symbol of [
+      'deepDivingFor', 'durHour', 'durMin', 'durSec', 'formatElapsed', 'runningElapsedMs',
+      'startTurnStatusTimer', 'stopTurnStatusTimer', 'turnElapsedHostStart', 'turnElapsedShown',
+    ]) {
+      assert.ok(js.includes(symbol), `${locale}: ${symbol} must be present (2026-10-22 elapsed chain restored)`)
     }
     // The bare 'turnElapsed' substring is impossible to remove: turnElapsedTurn
     // is the live retry key and stays. The retired *identifiers* are all gone.
@@ -330,10 +337,16 @@ test('the shipped page carries no usage or elapsed display symbols', () => {
   const tail = between('function renderMessageTail(', 'function syncPromptUi(')
   assert.ok(!tail.includes('usage') && !tail.includes('Elapsed'), 'the footer itself is clock-only')
   const status = between('function statusLabel(', 'function statusLineHtml(')
-  for (const symbol of ['Elapsed', 'timer', 'durHour', 'durMin', 'durSec']) {
-    assert.ok(!status.includes(symbol), `statusLabel must not mention ${symbol}`)
+  for (const key of ['L.deepDivingFor', 'L.stopping', 'L.retryError', 'runningElapsedMs', 'formatElapsed']) {
+    assert.ok(status.includes(key), `statusLabel must use ${key}`)
   }
-  for (const key of ['L.deepDiving', 'L.stopping', 'L.retryError']) {
-    assert.ok(status.includes(key), `statusLabel must still use ${key}`)
-  }
+  // AC-5 probe: the restored chain must be pinned by real behaviour, so this
+  // guard can only stay green on the new code (0b13261b^ fails it both ways).
+  const timerShape = /const spent=runningElapsedMs\(\),timer=spent>0\?L\.deepDivingFor\.replace\('\{duration\}',formatElapsed\(spent\)\):''/
+  assert.match(status, timerShape, 'the old verbatim timer splice (spent/timer) is back in statusLabel')
+  assert.match(status, /L\.retryError[^;]+\+timer/, 'retry keeps its trailing timer suffix')
+  assert.match(status, /return timer\|\|L\.deepDiving/, 'no clock reading falls back to the bare phrase')
+  // AC-5 shape pin (new only): the restored readout floors at its exit so a
+  // 940 ms span reads「1秒」, never「0秒」. 0b13261b^ returned the raw span.
+  assert.match(mobilePageAssets({ locale: 'zh' }).js, /if\(span>turnElapsedShown\)turnElapsedShown=span;return Math\.max\(1000,turnElapsedShown\)\}/, 'runningElapsedMs keeps its one-second exit floor')
 })

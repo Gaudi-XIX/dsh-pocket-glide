@@ -22,7 +22,7 @@ const { css, js, document } = mobilePageAssets({ locale: 'zh' });
 // R14-1.2 把四个图标提到出货 js 的顶层一行，renderQueueDock 的 REMOVE_SVG 与 goal
 // bar 的 GOAL_CLEAR_SVG 都指向那里的 X_SVG。顶层常量不在函数切片里，下面两个沙箱
 // 取材都必须把这行一并带上——测的还是同一份出货 dock。
-const SHARED_SVG_LINE = js.split('\n').find((row) => row.startsWith('const FILE_SVG='));
+const SHARED_SVG_LINE = (js.split('\n').find((row) => row.startsWith('const FILE_SVG=')) || '') + `\nconst SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"';`;
 assert.ok(SHARED_SVG_LINE, 'the shipped script must declare the shared SVG icons on one line');
 
 // --------------------------------------------------------------- extraction

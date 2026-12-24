@@ -90,6 +90,8 @@ function paint({ workspaces, summaries, expanded = [] }) {
   const body = NAMES.map((name) => extractFunction(js, name)).join('\n')
   const make = new Function('fixture', 'container', `
     const L=${JSON.stringify(L)}
+    const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
+    const SW16=' stroke="currentColor" stroke-width="1.6"'
     const UNREAD_OPEN_KEY=${JSON.stringify(UNREAD_OPEN_KEY)}
     const UNREAD_RECENCY_MS=${UNREAD_RECENCY_MS}
     const LAST_MESSAGE_KEY=${JSON.stringify(LAST_MESSAGE_KEY)}

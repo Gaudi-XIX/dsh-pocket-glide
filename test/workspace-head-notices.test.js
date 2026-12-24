@@ -61,6 +61,7 @@ const listRuntime = ({ summaries = [], ledger = {}, activeSession = null, lastMs
   const make = new Function(
     'workspaces', 'sessionSummaries', 'expandedWsIds', 'revealedLists', 'activeSession', 'container', 'localStorage', 'writes', 'storageReads', `
     const L=${JSON.stringify(L)}
+    const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'
     const UNREAD_OPEN_KEY='dsh-pocket-glide-opened-at'
     const UNREAD_RECENCY_MS=${Number(js.match(/UNREAD_RECENCY_MS=(\d+)/)[1])}
     let openedAtLedgerReady=true

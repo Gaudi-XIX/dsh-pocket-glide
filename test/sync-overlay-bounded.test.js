@@ -255,6 +255,7 @@ const REAL_FUNCTIONS = [
 
 const SANDBOX_SRC = `
   const $ = (id) => els[id] || null
+  const startTurnStatusTimer=()=>{},stopTurnStatusTimer=()=>{}
   let activeSession=null, poll=null, streamConnected=false, streamEvents=[], olderEvents=[], streamProjections={}
   let streamRevision=0, streamSnapshotReady=opts.streamSnapshotReady||Promise.resolve(true)
   let openPrefetch=null, openSeq=0, kr=0, transcriptOwner=null, od=null

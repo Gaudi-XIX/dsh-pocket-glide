@@ -75,7 +75,7 @@ function renderSandbox(locale) {
     js.slice(start, end),
     js.slice(messageStart, messageEnd),
   ].join('\n')
-  return new Function('L', 'activeSession', `${body};return { renderBlock, renderMessage }`)(
+  return new Function('L', 'activeSession', `const SCLR=' stroke-linecap="round" stroke-linejoin="round"';const SW16=' stroke="currentColor" stroke-width="1.6"';${body};return { renderBlock, renderMessage }`)(
     labels(locale),
     's1',
   )

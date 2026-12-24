@@ -179,7 +179,7 @@ test('出货页面脚本发出的可见性信号真的被桥收到（页面函�
         body: options.body
       })
     const reportPageVisibility = new Function(
-      'document', 'navigator', 'fetch', `${source}\nreturn reportPageVisibility;`
+      'document', 'navigator', 'fetch', `const HPOST={method:'POST',headers:{'content-type':'application/json'}};\n${source}\nreturn reportPageVisibility;`
     )(doc, nav, fetchToBridge)
 
     reportPageVisibility()

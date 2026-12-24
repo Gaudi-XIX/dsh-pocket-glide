@@ -107,6 +107,7 @@ const RENDER_NAMES = [
   'earlierRowMessage', 'toolActivityCategory', 'processLineHtml',
   'processLineText',
   'renderProcessLine', 'processRows', 'toolTarget', 'processCardHtml', 'activityIcon', 'activityChevron',
+  'formatMessageClock', 'pad2', 'processSpanCode',
   'reasoningSummary', 'bindOpenState', 'rememberOpenState', 'baseNameOf',
   'isImagePath', 'isTextualAttachment', 'sessionFileUrl', 'formatBytes',
   'earlierItemHtml', 'orderUserBubblesByTime', 'pad2', 'extOf',
@@ -132,6 +133,7 @@ const RENDER_CONST = `
   const SJ = '" stroke-linecap="round" stroke-linejoin="round"/>'
   const SE = SJ + '</svg>'
   const SC = ' stroke="currentColor" stroke-width="1.6"'
+  const SCLR = ' stroke-linecap="round" stroke-linejoin="round"'
   const markdown = (s) => '<p>' + String(s == null ? '' : s) + '</p>'
   const noteSessionPaths = () => {}
   const mergeEntries = () => {}

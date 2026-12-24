@@ -515,7 +515,7 @@ function buildRunningSandbox() {
     let hostRows=[],rpcRejects=false
     // The turn clock the run-state functions now write to: the elapsed stamps and
     // the retry counter live in page globals, so the sandbox hands them a home.
-    let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedTurn=null,turnRetry=null
+    let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
     const turnElapsedByTurn=new Map(),turnRetryMax=new Map()
     const stopTurnStatusTimer=()=>{}
     const calls=[]

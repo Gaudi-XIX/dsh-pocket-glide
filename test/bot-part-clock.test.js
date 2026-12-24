@@ -275,6 +275,8 @@ function buildFooterSandbox({ parts = [], clocks = {}, opened = {} } = {}) {
     const box={scrollHeight:1000,scrollTop:0,clientHeight:500,clientWidth:300,querySelector:()=>null,insertAdjacentHTML(){}}
     function $(id){return box}
     function statusLineHtml(){return ''}
+    function startTurnStatusTimer(){}
+    function stopTurnStatusTimer(){}
     function markHistoryTail(){}
     function noteSessionMessageAt(){}
     function lastMessageTimeOf(){return 0}

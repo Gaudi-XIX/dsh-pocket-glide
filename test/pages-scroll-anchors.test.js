@@ -438,6 +438,7 @@ const stampSandbox = (storage = {}) => {
     const UNREAD_RECENCY_MS=${Number(js.match(/UNREAD_RECENCY_MS=(\d+)/)[1])}
     let openedAtSyncTimer=null,openedAtSyncFailAt=0,openedAtLedgerReady=true
     const fetch=fetchImpl
+    const HPOST={method:'POST',headers:{'content-type':'application/json'}}
     function statusLineHtml(){return '<div class="turn-status">x</div>'}
     function renderMessage(message){return '<div class="message '+message.role+'"></div>'}
     function syncScrollAnchors(){}
@@ -588,7 +589,7 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
     'visibleSessions', 'blankRowVisible', 'bootRangeCap', 'taskState', 'taskGlyph', 'pad2',
     'formatMessageClock', 'timeFor', 'titleFor', 'cardTasks', 'renderWorkspaces', 'readOpenedMap', 'isSessionUnread',
     'isNoticeUnread',
-    'readLastMessageMap', 'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt',
+    'readLastMessageMap', 'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'pinRank', 'wsHeadTimeAt',
     // The head notices (0.4.31): wsFlagsOf/wsFlagHtml are top-level on the page, so
     // the sandbox has to carry them exactly like the renderer it extracts.
     'wsFlagOf', 'wsFlagClass', 'wsFlagRank', 'wsFlagsOf', 'wsFlagHtml', 'wsRunning', 'wsGlyphOf', 'sessionModelLabel',
@@ -605,6 +606,8 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
     const BLANK_ROW_VISIBLE_MS=${24 * 60 * 60 * 1000}
     const LIST_ROWS_MAX=${25}
     const WS_FLAGS_MAX=${3}
+    const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
+    const SW16=' stroke="currentColor" stroke-width="1.6"'
     const UNREAD_OPEN_KEY='dsh-pocket-glide-opened-at',UNREAD_OPEN_MAX=200
     const UNREAD_RECENCY_MS=${Number(js.match(/UNREAD_RECENCY_MS=(\d+)/)[1])}
     // 12h 窗与未读点无关：此档钉 ledger 语义，窗口豁免防 fixture 新旧把行藏进「更多」。窗口钉在 ROWS-RECENT。

@@ -203,6 +203,8 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+    const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
+    const SW16=' stroke="currentColor" stroke-width="1.6"'
     const store={}
     const localStorage={getItem:(key)=>store[key]||'{}',setItem:(key,value)=>{store[key]=String(value)}}
     // The ungrouped bucket (0.4.6x) is defined by ungroupedCards(); these renderer
@@ -227,6 +229,7 @@ function paintTranscript(rows) {
   const names = [
     'toolActivityCategory', 'processLineText', 'renderBlock',
     'processRows', 'processLineHtml', 'renderProcessLine', 'toolTarget', 'processCardHtml', 'renderMessage',
+    'formatMessageClock', 'pad2', 'processSpanCode',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const sandbox = new Function(
@@ -235,6 +238,8 @@ function paintTranscript(rows) {
     `
     const esc=v=>String(v==null?'':v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
     const markdown=text=>String(text||'')
+    const zh=true
+    const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
     const turnOpenState=new Map()
     function activityIcon(){return '<i class="icon"></i>'}
     function activityChevron(){return '<c></c>'}

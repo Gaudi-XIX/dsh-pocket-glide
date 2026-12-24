@@ -44,6 +44,7 @@ function makeRpc(statuses) {
   const make = new Function('fetch', 'setTimeout', 'clearTimeout', 'Date', `
     const L=${JSON.stringify(L)}
     const RPC_TIMEOUT_MS=12000,RPC_SLOW_TIMEOUT_MS=180000
+    const HPOST={method:'POST',headers:{'content-type':'application/json'}}
     ${codesLine}
     ${extractFunction(js, 'rpcFailure')}
     ${rpcSrc}

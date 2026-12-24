@@ -191,7 +191,7 @@ function buildClockSandbox(startNow) {
      const AWAITING_TURN_MAX_MS=9000,TURN_RUNNING_IDLE_MAX_MS=60000
      let awaitingTurnSeq=null,awaitingTurnTimer=null,agentRunning=false,lastHistoryKey='',activeSession='s1'
      let turnRunningSeq=-1,turnRunningOpen=false,turnRunningSeenSeq=-1,turnRunningTimer=null,turnRunningConfirming=false,pendingQuestion=null
-     let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedTurn=null,turnRetry=null
+     let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
      const turnRetryMax=new Map()
      const setTimeout=()=>1,clearTimeout=()=>{}
      function syncPromptUi(){} function syncTurnStatus(){} function schedulePoll(){}
@@ -211,9 +211,9 @@ const runningTurn = (hostStart, hostLatest) => [
   toolResult(3, hostLatest, 1, 1, 'c1'),
 ]
 
-test('CLOCK-1 the turn key survives the tail-trim while the elapsed clock is gone', () => {
-  // The elapsed clock retired; the turn key it used to carry did not — the
-  // retry cap is keyed by it, so losing it would silence the retry notice.
+test('CLOCK-1 the turn key survives the tail-trim while the elapsed clock rides the host stamp', () => {
+  // The elapsed clock (restored 2026-12-24) keys off the turn key still carried
+  // here — the retry cap uses it too, so losing it would silence the retry notice.
   const hostStart = 1_700_000_000_000
   const sandbox = buildClockSandbox(9_000_000)
   sandbox.update(runningTurn(hostStart, hostStart + 600_000))
