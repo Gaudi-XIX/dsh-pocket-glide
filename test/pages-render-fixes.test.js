@@ -660,7 +660,15 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
   // 再有品牌蓝填充 + 白字的主操作覆盖」，反色由基础规则（token 自己翻转）给出。
   const darkBlockStart = css.indexOf('@media(prefers-color-scheme:dark)')
   assert.ok(darkBlockStart >= 0, 'mobile CSS owns a dark-mode media query')
-  const darkBlock = css.slice(darkBlockStart, css.indexOf('\n', darkBlockStart))
+  let darkDepth = 0, darkBlockEnd = darkBlockStart
+  for (let i = css.indexOf('{', darkBlockStart); i < css.length; i++) {
+    if (css[i] === '{') darkDepth++
+    else if (css[i] === '}') {
+      darkDepth--
+      if (darkDepth === 0) { darkBlockEnd = i + 1; break }
+    }
+  }
+  const darkBlock = css.slice(darkBlockStart, darkBlockEnd)
   assert.doesNotMatch(darkBlock, /background:var\(--brand\)[^}]*color:#fff/,
     'no dark rule may fill with the brand and write white on it')
 

@@ -107,7 +107,7 @@ const RENDER_NAMES = [
   'earlierRowMessage', 'toolActivityCategory', 'processLineHtml',
   'processLineText',
   'renderProcessLine', 'processRows', 'toolTarget', 'processCardHtml', 'activityIcon', 'activityChevron',
-  'formatMessageClock', 'pad2', 'processSpanCode',
+  'formatMessageClock', 'pad2',
   'reasoningSummary', 'bindOpenState', 'rememberOpenState', 'baseNameOf',
   'isImagePath', 'isTextualAttachment', 'sessionFileUrl', 'formatBytes',
   'earlierItemHtml', 'orderUserBubblesByTime', 'pad2', 'extOf',

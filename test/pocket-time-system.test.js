@@ -1,12 +1,12 @@
 // Target tests for ui-pocket-time-system-20261224 (Pocket 会话页时间体系统一).
 //
-// Three clocks land in this card and each is pinned the way the judge sheet's
-// acceptance scenes spell them, all on the page's own extracted functions against
-// fake bridges / fake clocks / fake DOM:
-//   1. the process card's summary clock (host `_time` min-max, three tiers),
-//   2. the running status elapsed phrase (2026-10-22 copy, host-stamp span,
-//      only-grows guard, bare-phrase fallback),
-//   3. the earlier-row clock (item.time through the existing renderMessageTail).
+// The 2026-12-25 narrowed range withdrew the process-card summary clock; the
+// remaining clocks are pinned on the page's own extracted functions against fake
+// bridges / fake clocks / fake DOM:
+//   - the process card summary carries no clock (absence guard),
+//   - the running status elapsed phrase (2026-10-22 copy, host-stamp span,
+//     only-grows guard, 1s floor, bare-phrase fallback),
+//   - the earlier-row clock (item.time through the existing renderMessageTail).
 // Streamed and optimistic bubbles stay clockless — pinned in the last test.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -38,20 +38,16 @@ function pageLabels(locale) {
   return JSON.parse(line[1])
 }
 
-// ---------------------------------------------------------------- 1. process card clock
+// ---------------------------------------------------------------- 1. process card clock (withdrawn)
 
 function processSandbox(locale) {
   const js = assets[locale].js
-  const body = ['formatMessageClock', 'pad2', 'processSpanCode', 'processCardHtml', 'processLineHtml', 'processLineText', 'processRows', 'toolActivityCategory', 'toolTarget', 'activityIcon', 'activityChevron', 'esc']
+  const body = ['processCardHtml', 'processLineHtml', 'processLineText', 'processRows', 'toolActivityCategory', 'toolTarget', 'activityIcon', 'activityChevron', 'esc']
     .map((name) => extractFunction(js, name)).join('\n')
   const sandbox = new Function('L', `
     ${body}
     const zh=${locale === 'zh'}
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
-    // Pin the reference clock without breaking the constructor: formatMessageClock
-    // both constructs Dates and reads Date.now(). The extends clause reads the
-    // global through globalThis to dodge the lexical TDZ of the shadowing name.
-    const Date=class extends globalThis.Date{static now(){return ${NOW}}}
     const turnOpenState=new Map()
     const markdown=s=>'<p>'+String(s==null?'':s)+'</p>'
     let pendingQuestion=null
@@ -61,79 +57,24 @@ function processSandbox(locale) {
 }
 
 const DAY = 24 * 60 * 60 * 1000
-// A stamp of 2024-03-14 11:59:21 local; formatMessageClock uses its own Date.now()
-// reference, so the fixtures pin the day the same way the shipped tail tests do.
 // The reference clock is pinned: 2026-12-24 12:00 local. The sandboxes shim
 // Date.now to it, so every expected clock string below is deterministic.
 const NOW = new Date(2026, 11, 24, 12, 0, 0).getTime()
 const T = (h, m, s, base) => { const d = new Date(base === undefined ? NOW : base); d.setHours(h, m, s, 0); return d.getTime() }
 
-test('the process summary carries the block _time span, per-locale dash for a cross-step card', () => {
+test('the process card summary carries no clock node and its CSS placement rule is gone', () => {
   for (const locale of ['zh', 'en']) {
     const { processCardHtml } = processSandbox(locale)
-    const dash = locale === 'zh' ? '–' : '-'
     const card = processCardHtml([
       { kind: 'reasoning', text: '先看一眼', _time: T(11, 59, 21, NOW) },
       { kind: 'tool', name: 'read', status: 'done', args: {}, _time: T(11, 59, 21, NOW) },
       { kind: 'tool', name: 'bash', status: 'done', args: {}, _time: T(12, 31, 9, NOW) },
     ], false, 'k1')
     const summary = card.slice(card.indexOf('<summary>'), card.indexOf('</summary>'))
-    assert.ok(summary.includes(`<span class="msg-clock">11:59${dash}12:31</span>`), `${locale}: min-max span rides the summary: ${summary}`)
-    const clock = summary.slice(summary.indexOf('<span class="msg-clock">'), summary.indexOf('</span>', summary.indexOf('<span class="msg-clock">')) + 7)
-    assert.equal(summary.indexOf(clock) + clock.length, summary.length, `${locale}: the clock node is the summary's last element (chevron stays left)`)
-    assert.ok(summary.includes('activity-chevron') && summary.indexOf('activity-chevron') < summary.indexOf('<span class="msg-clock"'), `${locale}: chevron precedes the clock`)
+    assert.ok(summary.includes('activity-chevron'), `${locale}: the summary keeps its chevron`)
+    assert.ok(!card.includes('msg-clock'), `${locale}: the withdrawn process-card clock must not come back: ${summary}`)
   }
-})
-
-test('a one-step process card shows a single point, same-day, no dash', () => {
-  const { processCardHtml } = processSandbox('zh')
-  const card = processCardHtml([
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: T(11, 53, 3, NOW) },
-  ], false, 'k1')
-  assert.ok(card.includes('<span class="msg-clock">11:53</span>'), `single-point clock: ${card.slice(card.indexOf('<summary>'), card.indexOf('</summary>'))}`)
-})
-
-test('a card whose blocks carry no usable _time paints no clock node at all', () => {
-  const { processCardHtml } = processSandbox('zh')
-  const card = processCardHtml([
-    { kind: 'tool', name: 'read', status: 'done', args: {} },
-    { kind: 'tool', name: 'bash', status: 'error', args: {} },
-    { kind: 'reasoning', text: 'x', _time: 0 },
-    { kind: 'reasoning', text: 'y', _time: -5 },
-  ], false, 'k1')
-  assert.ok(!card.includes('msg-clock'), `empty data, no node: ${card.slice(card.indexOf('<summary>'), card.indexOf('</summary>'))}`)
-})
-
-test('a cross-day card carries dates on the ends that leave the same-day tier; both ends when neither is today', () => {
-  const { processCardHtml } = processSandbox('zh')
-  const fromYesterday = processCardHtml([
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: T(23, 10, 0, NOW - DAY) },
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: T(23, 10, 0, NOW + DAY) },
-  ], false, 'k1')
-  const summaryDay = fromYesterday.slice(fromYesterday.indexOf('<summary>'), fromYesterday.indexOf('</summary>'))
-  assert.ok(summaryDay.includes('<span class="msg-clock">12月23日 23:10–12月25日 23:10</span>'), `cross-day both ends dated: ${summaryDay}`)
-  const fromToday = processCardHtml([
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: T(23, 10, 0, NOW) },
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: T(23, 10, 0, NOW + DAY) },
-  ], false, 'k1')
-  const summaryMix = fromToday.slice(fromToday.indexOf('<summary>'), fromToday.indexOf('</summary>'))
-  assert.ok(summaryMix.includes('<span class="msg-clock">23:10–12月25日 23:10</span>'), `each end carries its own tier: ${summaryMix}`)
-  const crossYear = processCardHtml([
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: new Date(2024, 0, 2, 9, 5, 0).getTime() },
-    { kind: 'tool', name: 'read', status: 'done', args: {}, _time: new Date(2025, 2, 5, 18, 0, 0).getTime() },
-  ], false, 'k1')
-  const summaryYear = crossYear.slice(crossYear.indexOf('<summary>'), crossYear.indexOf('</summary>'))
-  assert.ok(summaryYear.includes('<span class="msg-clock">2024年1月2日 09:05–2025年3月5日 18:00</span>'), `cross-year both ends carry years: ${summaryYear}`)
-})
-
-test('the summary layout keeps its 34px row and the clock declares its own four rules', () => {
-  const { css } = assets.zh
-  const rule = css.match(/\.thinking summary \.msg-clock\{[^}]*\}/)
-  assert(rule, 'the single placement rule exists')
-  for (const declaration of ['margin-left:auto', 'font-size:11px', 'color:var(--muted)', 'font-variant-numeric:tabular-nums']) {
-    assert.ok(rule[0].includes(declaration), `the rule carries ${declaration}`)
-  }
-  assert.ok(!/\.msg-clock\{/.test(css.replace(rule[0], '')), 'no other .msg-clock CSS rule was added')
+  assert.ok(!/\.thinking summary \.msg-clock\{/.test(assets.zh.css), 'the withdrawn process-card clock CSS rule is gone')
 })
 
 // ---------------------------------------------------------------- 2. running elapsed
@@ -209,9 +150,12 @@ test('retry keeps its trailing timer suffix and stopping wins the whole line', (
 
 test('the tick chain only rewrites the .turn-status text node', () => {
   const s = statusSandbox('zh')
+  s.set('clock', { start: 0, now: 0 })
+  s.tick()
+  assert.equal(s.line().textContent, pageLabels('zh').deepDiving, 'with no start reading the bare phrase lands on the node')
   s.set('clock', { start: AT(0), now: AT(0) })
   s.tick()
-  assert.equal(s.line().textContent, pageLabels('zh').deepDiving, 'the bare phrase lands on the node')
+  assert.equal(s.line().textContent, pageLabels('zh').deepDivingFor.replace('{duration}', '1秒'), 'a known start at the same host stamp shows the 1s floor')
   s.set('clock', { start: AT(0), now: AT(12_000) })
   s.tick()
   assert.equal(s.line().textContent, pageLabels('zh').deepDivingFor.replace('{duration}', '12秒'), 'one tick moves the same text node to the counted phrase')

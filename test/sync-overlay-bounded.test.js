@@ -307,6 +307,7 @@ const SANDBOX_SRC = `
   function visibleMessages(events){return events.filter((e)=>e&&typeof e.role==='string').map((e)=>({role:e.role,blocks:e.blocks||[{kind:'text',text:e.text||''}],_seq:e.seq}))}
   function messagesWithOptimistic(d){return d.slice()}
   function updateRunning(){}
+  function tvp(){return false}
   function updateTodos(){}
   function updateGoal(){}
   function updateQueue(){}

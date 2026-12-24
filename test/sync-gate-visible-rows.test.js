@@ -63,6 +63,7 @@ function gateSandbox({ rows, lastTimes = {}, bootTails }) {
     extractFunction(SHIPPED, 'tailPack'),
     extractFunction(SHIPPED, 'absorbTail'),
     extractFunction(SHIPPED, 'applyBootTails'),
+    extractFunction(SHIPPED, 'titleRowsOnScreen'),
     tailHelpers(SHIPPED),
   ].join('\n')
   return new Function('sessionSummaries', 'saveTailBase', 'seedLastTimes', 'boot', `
@@ -78,7 +79,8 @@ function gateSandbox({ rows, lastTimes = {}, bootTails }) {
     const refreshUnreadBadges=()=>{}
     const tailBaseHas=()=>false
     const noSyncIds=new Set(),connectionMode='lan'
-    const titleRowsOnScreen=()=>sessionSummaries
+    const expandedWsIds=new Set(['w']),revealedLists=new Map(),workspaces=[{workspaceId:'w',sessionIds:sessionSummaries.map(r=>r.sessionId)}]
+    const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length
     ${body}
     if(boot)applyBootTails(boot)
     return {
@@ -152,7 +154,7 @@ test('确定性终态三种都算就绪，行戳推进后旧终态失配', async
 })
 
 test('poolFresh 水印守卫保持严格：tailReadyAt 必须盖在同一行戳上', () => {
-  assert.match(SHIPPED, /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp;/)
+  assert.match(SHIPPED, /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp&&\(!tvp\(\)\|\|tv\.full===poolStamp\);/)
   assert.match(SHIPPED, /const poolStamp=rowStampOf\(summary\);/)
 })
 
@@ -185,6 +187,7 @@ function pullSandbox({ rows, visible, tails = {}, bootTails, lastTimes = {}, sto
     extractFunction(SHIPPED, 'absorbTail'),
     extractFunction(SHIPPED, 'applyBootTails'),
     extractFunction(SHIPPED, 'requestVisibleTails'),
+    extractFunction(SHIPPED, 'titleRowsOnScreen'),
     tailHelpers(SHIPPED),
   ].join('\n')
   const make = new Function('doc', 'sessionSummaries', 'saveTailBase', 'rpc', 'asked', 'seedLastTimes', 'store', 'boot', 'seedActiveSession', `
@@ -205,7 +208,8 @@ function pullSandbox({ rows, visible, tails = {}, bootTails, lastTimes = {}, sto
     const syncRowClock=()=>{}
     const refreshUnreadBadges=()=>{}
     const noSyncIds=new Set(),connectionMode='lan'
-    const titleRowsOnScreen=()=>sessionSummaries
+    const expandedWsIds=new Set(['w']),revealedLists=new Map(),workspaces=[{workspaceId:'w',sessionIds:sessionSummaries.map(r=>r.sessionId)}]
+    const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length
     ${store ? '' : 'const tailBaseHas=()=>false'}
     let activeSession=seedActiveSession
     let tailRound=Promise.resolve()

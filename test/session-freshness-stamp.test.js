@@ -104,7 +104,8 @@ test('watermark advanced while the prompt clock stood still', async () => {
   })
   box.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
   await box.requestVisibleTails()
-  assert.equal(asked.length, 1, 'Bot 回复推进了 asOfSeq 而 updatedAt 不动 ⇒ 必须补拉')
+  assert.equal(asked.filter((m) => m === 'session.tails').length, 1, 'Bot 回复推进了 asOfSeq 而 updatedAt 不动 ⇒ 必须补拉')
+  assert.ok(asked.includes('session.history'), 'fresh 尾巴到手后继续补到满屏或最早一页')
   assert.equal(box.tailCache.get('a').text, '新消息', '补到的是新包')
   assert.equal(box.tailArmedAt.a, 11, '盖的是水印戳')
 
@@ -113,7 +114,7 @@ test('watermark advanced while the prompt clock stood still', async () => {
   const quietBox = tailSandbox({ state: quiet, rpcImpl: async (...a) => { quietAsked.push(a); return { tails: {} } } })
   quietBox.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
   await quietBox.requestVisibleTails()
-  assert.equal(quietAsked.length, 0, '水印未变即不补拉')
+  assert.equal(quietAsked.filter(([method]) => method === 'session.tails').length, 0, '水印未变即不重拉尾巴')
   assert.equal(quietBox.repaintRef(), 0, '水印未变也不重画')
 })
 

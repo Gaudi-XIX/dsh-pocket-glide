@@ -62,7 +62,7 @@ function renderSandbox(locale) {
   const names = [
     'toolActivityCategory', 'processLineText', 'toolTarget',
     'renderBlock', 'processRows', 'processLineHtml', 'renderProcessLine', 'processCardHtml', 'pad2',
-    'formatMessageClock', 'processSpanCode',
+    'formatMessageClock',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(
@@ -475,7 +475,7 @@ function messageSandbox(locale) {
   const names = [
     'toolActivityCategory', 'processLineText', 'renderBlock', 'toolTarget',
     'processRows', 'processLineHtml', 'renderProcessLine', 'renderMessage', 'processCardHtml',
-    'renderMessageTail', 'formatMessageClock', 'pad2', 'processSpanCode',
+    'renderMessageTail', 'formatMessageClock', 'pad2',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(

@@ -229,7 +229,7 @@ function paintTranscript(rows) {
   const names = [
     'toolActivityCategory', 'processLineText', 'renderBlock',
     'processRows', 'processLineHtml', 'renderProcessLine', 'toolTarget', 'processCardHtml', 'renderMessage',
-    'formatMessageClock', 'pad2', 'processSpanCode',
+    'formatMessageClock', 'pad2',
   ]
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   const sandbox = new Function(

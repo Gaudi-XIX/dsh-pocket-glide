@@ -337,8 +337,8 @@ test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale 
   )
   assert.match(
     open,
-    /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp;/,
-    'freshness is the watermark tailReadyAt covering the same rowStampOf(summary) row stamp — a changed one is never fresh',
+    /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp&&\(!tvp\(\)\|\|tv\.full===poolStamp\);/,
+    'freshness is the watermark tailReadyAt covering the same rowStampOf(summary) row stamp, and a full-screen pack when the viewport is measurable — a changed or short one is never fresh',
   )
   assert.match(
     open,
@@ -370,7 +370,7 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
   assert.match(
     open,
     // 2026-12-23 reopen-delta: 缓存命中时先试 tails 增量，fillTail 仅作失败退路
-    /const f=fillTail\(id,poolHit\);/,
+    /const f=fillTail\(id,poolHit&&!t\);/,
     'the pool miss fills inside the try, racing the prefetch winner before repainting — a stale pack is never shown first',
   )
   assert.match(

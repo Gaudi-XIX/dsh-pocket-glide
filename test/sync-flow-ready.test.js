@@ -106,7 +106,8 @@ function makePage(options = {}) {
     `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
     `let connectionMode=${JSON.stringify(options.connectionMode || 'lan')};`,
     `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},sessionSummaries=SUMMARY_ROWS,lastMessageAt={};`,
-    `let activeSession=null,tailRound=Promise.resolve();const noSyncIds=new Set();const titleRowsOnScreen=()=>SUMMARY_ROWS;`,
+    `let activeSession=null,tailRound=Promise.resolve();const noSyncIds=new Set(),serverUngroupedIds=[],expandedWsIds=new Set(['w']),revealedLists=new Map(),workspaces=[{workspaceId:'w',sessionIds:SUMMARY_ROWS.map(r=>r.sessionId)}];const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length;`,
+    extractFunction(SHIPPED, 'titleRowsOnScreen'),
     `const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at},saveTailBase=()=>{},tailBaseHas=()=>false,trimTo=p=>p;`,
     extractFunction(SHIPPED, 'contentBlocks'),
     extractFunction(SHIPPED, 'rowStampOf'), extractFunction(SHIPPED, 'lastMessageAtOf'), extractFunction(SHIPPED, 'eventSeq'),
@@ -154,7 +155,7 @@ test('冷开 84 行：10 个预载不够收卡，门循环 60+14 补齐；四格
   assert.equal(new Set(asked).size, 74, '74 个缺行都请求过且无重复')
   assert.equal(asked.some((id) => ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'].includes(id)), false, '10 个已预载行不重拉')
   assert.equal(h.tailCache.size, 84, '缓存容下全部 84 个新鲜包')
-  assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false }, '只有全部新鲜才 m=0')
+  assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, bot: { v: 0, f: 0, e: 0, m: 0 }, ws: { v: 84, f: 84, e: 0, m: 0 } }, '只有全部新鲜才 m=0')
   assert.equal(h.overlay.hidden, false, '门通过只推末行阶梯，尚未隐藏')
   h.tick(1000)
   assert.equal(h.overlay.hidden, true, '末行停留结束收卡')
