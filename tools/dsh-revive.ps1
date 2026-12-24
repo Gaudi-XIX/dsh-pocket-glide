@@ -134,6 +134,161 @@ function Get-DshPids {
   return ,@(Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 }
 
+function Initialize-DshWindowNative {
+  try {
+    if (-not ('DshReviveUser32' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class DshReviveUser32 {
+  private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  public static IntPtr[] VisibleWindows(uint[] pids) {
+    var targets = new HashSet<uint>();
+    if (pids != null) { foreach (var p in pids) { targets.Add(p); } }
+    var found = new List<IntPtr>();
+    if (targets.Count == 0) { return found.ToArray(); }
+    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+      uint pid;
+      GetWindowThreadProcessId(hWnd, out pid);
+      if (targets.Contains(pid) && IsWindowVisible(hWnd)) { found.Add(hWnd); }
+      return true;
+    }, IntPtr.Zero);
+    return found.ToArray();
+  }
+  public static bool IsAlive(IntPtr hWnd) { return hWnd != IntPtr.Zero && IsWindow(hWnd); }
+  public static bool IsMinimized(IntPtr hWnd) { return hWnd != IntPtr.Zero && IsWindow(hWnd) && IsIconic(hWnd); }
+  public static bool Minimize(IntPtr hWnd) { return ShowWindow(hWnd, 6); }
+  public static uint GetPid(IntPtr hWnd) { uint pid; GetWindowThreadProcessId(hWnd, out pid); return pid; }
+}
+'@
+    }
+    return $true
+  } catch {
+    Log "[warn] 窗口最小化：加载 user32 接口失败，跳过窗口看守：$($_.Exception.Message)"
+    return $false
+  }
+}
+
+function Update-DshWindowWatch {
+  param($State)
+  if ($null -eq $State -or -not $State.ApiReady) { return }
+  try {
+    $now = Get-Date
+    $currentPids = Get-DshPids
+    $targetPids = @($currentPids | Where-Object { $_ -notin $State.BaselinePids })
+    $handles = @()
+    if ($targetPids.Count -gt 0) {
+      $handles = @([DshReviveUser32]::VisibleWindows([uint32[]]$targetPids))
+    }
+    $State.VisibleCount = $handles.Count
+    $State.LastHandles = @($handles)
+    if ($handles.Count -eq 0) {
+      $State.AllMinimized = $false
+      $State.StableSince = $null
+      return
+    }
+    $State.Found = $true
+    foreach ($handle in $handles) {
+      if (-not [DshReviveUser32]::IsAlive($handle)) { continue }
+      if ([DshReviveUser32]::IsMinimized($handle)) { continue }
+      $hwnd = [int64]$handle
+      $winPid = [DshReviveUser32]::GetPid($handle)
+      $seenBefore = $State.MinimizedHandles.ContainsKey($hwnd)
+      $shown = [DshReviveUser32]::Minimize($handle)
+      Start-Sleep -Milliseconds 150
+      if ([DshReviveUser32]::IsMinimized($handle)) {
+        $State.Actions++
+        $State.StableSince = Get-Date
+        $State.MinimizedHandles[$hwnd] = $true
+        if ($seenBefore) {
+          Log ("窗口最小化：目标窗口再次 show/restore（hwnd=0x{0:X} pid={1}），再次执行 ShowWindow(SW_MINIMIZE)，核验 IsIconic=True。" -f $hwnd, $winPid)
+        } else {
+          Log ("窗口最小化：发现目标窗口 hwnd=0x{0:X} pid={1}，执行 ShowWindow(SW_MINIMIZE)，核验 IsIconic=True。" -f $hwnd, $winPid)
+        }
+      } elseif (($now - $State.LastWarnAt).TotalSeconds -ge 3) {
+        $State.LastWarnAt = $now
+        Log ("[warn] 窗口最小化：目标窗口 hwnd=0x{0:X} pid={1} 执行 ShowWindow(SW_MINIMIZE) 后核验 IsIconic=False（ShowWindow 返回 {2}），稍后重试。" -f $hwnd, $winPid, $shown)
+      }
+    }
+    $aliveHandles = @()
+    $aliveCount = 0
+    $allIconic = $true
+    foreach ($handle in $handles) {
+      if (-not [DshReviveUser32]::IsAlive($handle)) { continue }
+      $aliveCount++
+      $aliveHandles += $handle
+      if (-not [DshReviveUser32]::IsMinimized($handle)) { $allIconic = $false }
+    }
+    $State.VisibleCount = $aliveCount
+    $State.LastHandles = @($aliveHandles)
+    $State.AllMinimized = ($aliveCount -gt 0 -and $allIconic)
+    if (-not $State.AllMinimized) {
+      $State.StableSince = $null
+    } elseif ($null -eq $State.StableSince) {
+      $State.StableSince = Get-Date
+    }
+  } catch {
+    $State.AllMinimized = $false
+    $State.StableSince = $null
+    $now = Get-Date
+    if (($now - $State.LastWarnAt).TotalSeconds -ge 3) {
+      $State.LastWarnAt = $now
+      Log "[warn] 窗口最小化：枚举或压下窗口异常（本轮跳过）：$($_.Exception.Message)"
+    }
+  }
+}
+
+function Wait-DshWindowMinimized {
+  param($State, [int]$AppearSec = 20, [int]$StableSec = 6)
+  if ($null -eq $State -or $State.Done) { return }
+  try {
+    $started = Get-Date
+    $appearDeadline = $started.AddSeconds($AppearSec)
+    $hardDeadline = $appearDeadline.AddSeconds($StableSec)
+    $exitDeadline = $appearDeadline
+    $State.StableSince = $null
+    while ($true) {
+      Update-DshWindowWatch -State $State
+      $now = Get-Date
+      if ($State.Found -and $State.AllMinimized) {
+        if ($null -eq $State.StableSince) { $State.StableSince = $now }
+        $stableDue = $State.StableSince.AddSeconds($StableSec)
+        if ($now -ge $stableDue) {
+          $State.Done = $true
+          $hwnds = @($State.LastHandles | ForEach-Object { '0x{0:X}' -f ([int64]$_) }) -join ','
+          Log ("窗口最小化核验成功：hWnd={0} IsIconic=True，连续稳定 {1}s（看守期间最小化动作 {2} 次）。" -f $hwnds, $StableSec, $State.Actions)
+          return
+        }
+        if ($exitDeadline -lt $stableDue) {
+          $exitDeadline = if ($stableDue -lt $hardDeadline) { $stableDue } else { $hardDeadline }
+        }
+      } else {
+        $State.StableSince = $null
+        if ($State.Found -and $exitDeadline -lt $now.AddSeconds($StableSec)) {
+          $candidate = $now.AddSeconds($StableSec)
+          $exitDeadline = if ($candidate -lt $hardDeadline) { $candidate } else { $hardDeadline }
+        }
+      }
+      if ($now -ge $exitDeadline) { break }
+      Start-Sleep -Milliseconds 250
+    }
+    if (-not $State.Found) {
+      Log ("[warn] 窗口最小化：等待 {0}s 未发现新 DSH 可见顶层窗口，放弃看守并按原流程继续。" -f $AppearSec)
+    } else {
+      Log ("[warn] 窗口最小化：核验超时（窗口未连续稳定处于 IsIconic=True 达 {0}s），放弃看守并按原流程继续。" -f $StableSec)
+    }
+  } catch {
+    Log "[warn] 窗口最小化：看守循环异常，已跳过并按原流程继续：$($_.Exception.Message)"
+  }
+}
+
 function Remove-OwnTask {
   # 用完即走：成败都要走到，否则机器上留一个待命条目。
   try {
@@ -344,6 +499,7 @@ try {
   }
 
   # 2) 拉起桌面端
+  $windowWatch = $null
   if ($Rehearse) {
     Log '[rehearse] 跳过杀进程与拉起，只验触发/等待/推送/自删这条链。'
   } else {
@@ -357,8 +513,38 @@ try {
     # 控制台；等计划任务的 powershell 退场后，conhost 成了「父死子活」的僵尸窗口
     # ——不再输出，也不会自己关（2026-10-09 实测：屏幕上留着一个乱码的 powershell 窗口）。
     # explorer 本身无控制台，经它 exec 出来的进程 ppid=explorer，与本次控制台彻底无关。
+    # 拉起前记下已有 DSH pid 作为基线：只看守本次新起的进程，不碰强杀残留的旧窗口。
+    $windowBaselinePids = @()
+    try {
+      $windowBaselinePids = Get-DshPids
+    } catch {
+      Log "[warn] 窗口最小化：记录拉起前进程失败，放弃窗口看守：$($_.Exception.Message)"
+      $windowBaselinePids = $null
+    }
     Start-Process -FilePath 'explorer.exe' -ArgumentList "`"$exePath`"" | Out-Null
     Log '已发起桌面端（经 explorer，不继承控制台）。'
+    if ($null -ne $windowBaselinePids) {
+      try {
+        if (Initialize-DshWindowNative) {
+          $windowWatch = @{
+            ApiReady = $true
+            BaselinePids = @($windowBaselinePids)
+            Found = $false
+            Done = $false
+            Actions = 0
+            VisibleCount = 0
+            AllMinimized = $false
+            StableSince = $null
+            LastWarnAt = [datetime]::MinValue
+            LastHandles = @()
+            MinimizedHandles = @{}
+          }
+        }
+      } catch {
+        Log "[warn] 窗口最小化：初始化看守失败，跳过窗口看守：$($_.Exception.Message)"
+        $windowWatch = $null
+      }
+    }
   }
 
   # 3) 等就位
@@ -408,6 +594,13 @@ try {
       }
     }
     if ($gui -and $bridge) { break }
+    if ($null -ne $windowWatch) {
+      try {
+        Update-DshWindowWatch -State $windowWatch
+      } catch {
+        Log "[warn] 窗口最小化：就位等待期间观察异常，已跳过本轮：$($_.Exception.Message)"
+      }
+    }
     Start-Sleep -Seconds 3
   }
 
@@ -416,6 +609,18 @@ try {
     Log "[timeout] 没等到全部就位：gui=$gui bridge=$bridge（仍然会推一条，写明实况）"
   } else {
     Log '桌面端与 Pocket 桥都在。'
+  }
+
+  # 3.5) 压低本次新起宿主的主窗口（纯旁路保障：全部异常只告警，绝不改 $ok/推送/注销/退出码）。
+  #      端口就位可能早于 navigateMain 后的 window.show()，且启动流程仍可能再次 show/restore；
+  #      因此就位后继续有界看守：等窗口出现并压到最小，再连续核验 6s；不出现最多等 20s，
+  #      超时只告警。仅正常拉起路径有 $windowWatch（-Rehearse 不建、-DryRun 提前退出）。
+  if ($null -ne $windowWatch) {
+    try {
+      Wait-DshWindowMinimized -State $windowWatch -AppearSec 20 -StableSec 6
+    } catch {
+      Log "[warn] 窗口最小化：看守阶段异常，已跳过并按原流程继续：$($_.Exception.Message)"
+    }
   }
 
   # 4) 推「已重启」
