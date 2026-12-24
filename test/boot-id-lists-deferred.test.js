@@ -150,6 +150,7 @@ function pageSandbox(seed = {}) {
     'let activeSession=null,subagentView=null;',
     'let pendingQuestion=null;',
     'const expandedWsIds=new Set();',
+    'const noSyncWsIds=new Set();',
     'const L={ungrouped:"Ungrouped"};',
     'function botStage(){return []}',
     'function setListFingerprint(){}',

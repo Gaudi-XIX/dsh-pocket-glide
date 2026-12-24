@@ -32,6 +32,9 @@ const HIDDEN_WS = 'ws-hidden'
 // bootBefore=390974（boot 侧零改动 ⇒ 恒定，即下方 BOOT_BEFORE 常量）。
 const WS_LIST_BEFORE = 429602
 const BOOT_BEFORE = 390974
+// 2026-12-24：首屏新增工作区级 noSyncWsIds（本夹具无不同步工作区 ⇒ 空数组），
+// boot 只允许增加这一个必要字段的字节数，其它内容不回退。
+const NOSYNC_FIELD_BYTES = Buffer.byteLength(',"noSyncWsIds":[]')
 const WS_LIST_TARGET = 45000
 
 const pageRecord = (seq) => ({ seq, event: { type: 'user/message', time: Date.now() - 60000, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'x' }] }, stream: 'x', header: 'h', meta: 'm' } } })
@@ -132,12 +135,14 @@ test('两腿桶同集合：boot 首帧的未分组项与刷新回包的桶排序
   )
 })
 
-test('boot 首发包不回退：字节与改造前一致（本卡 boot 侧零改动）', async () => {
+test('boot 首发包不回退：字节只增加工作区级 noSyncWsIds 字段', async () => {
   const { bridge } = makeFixture()
   const boot = await bridge.buildMobileBoot()
   const after = bytesOf(boot)
   console.log('bootBefore=' + BOOT_BEFORE + ' bootAfter=' + after + ' delta=' + (after - BOOT_BEFORE))
-  assert.equal(after - BOOT_BEFORE, 0, 'boot 差值 0（改造前 ' + BOOT_BEFORE + ' B，改造后 ' + after + ' B）')
+  assert.deepEqual(boot.noSyncWsIds, [], '无不同步工作区时显式发空列表')
+  assert.equal(after - BOOT_BEFORE, NOSYNC_FIELD_BYTES,
+    'boot 差值只等于新增 noSyncWsIds 字段（改造前 ' + BOOT_BEFORE + ' B，改造后 ' + after + ' B）')
   assert.equal(boot.ws.idListsDeferred, true, '首发包侧「名单推迟」标记仍在')
   assert.ok(after > Buffer.byteLength('{}') && BOOT_PAYLOAD_CAP_BYTES === 300000, 'cap 常量不得改动')
 })
@@ -178,6 +183,7 @@ function pageSandbox(seed = {}) {
     'let activeSession=null,subagentView=null;',
     'let pendingQuestion=null;',
     'const expandedWsIds=new Set();',
+    'const noSyncWsIds=new Set();',
     'const L={ungrouped:"Ungrouped"};',
     'function botStage(){return []}',
     'function setListFingerprint(){}',
@@ -263,4 +269,3 @@ test('页侧：pending-created 去重每趟都跑 —— 手机侧新建行不�
   assert.deepEqual(page.state().pendingCreatedSessions, [], '归档一条即销账')
   assert.deepEqual(page.state().workspaces[0].sessionIds, ['a'], '销账后不再拼回')
 })
-
