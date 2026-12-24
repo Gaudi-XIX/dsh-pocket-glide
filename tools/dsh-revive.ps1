@@ -611,18 +611,6 @@ try {
     Log '桌面端与 Pocket 桥都在。'
   }
 
-  # 3.5) 压低本次新起宿主的主窗口（纯旁路保障：全部异常只告警，绝不改 $ok/推送/注销/退出码）。
-  #      端口就位可能早于 navigateMain 后的 window.show()，且启动流程仍可能再次 show/restore；
-  #      因此就位后继续有界看守：等窗口出现并压到最小，再连续核验 6s；不出现最多等 20s，
-  #      超时只告警。仅正常拉起路径有 $windowWatch（-Rehearse 不建、-DryRun 提前退出）。
-  if ($null -ne $windowWatch) {
-    try {
-      Wait-DshWindowMinimized -State $windowWatch -AppearSec 20 -StableSec 6
-    } catch {
-      Log "[warn] 窗口最小化：看守阶段异常，已跳过并按原流程继续：$($_.Exception.Message)"
-    }
-  }
-
   # 4) 推「已重启」
   if ($SkipPush) {
     Log '跳过推送。'
@@ -661,6 +649,20 @@ try {
 
   # 5) 注销自己
   Remove-OwnTask
+
+  # 5.5) 推送与自注销均已完成后的窗口看守（纯旁路保障：全部异常只告警，绝不回外层 catch/exit 1，不改 $ok/退出码）。
+  #      特意放在步骤 4/5 之后：推送与 Remove-OwnTask 的时点、顺序保持原样，不被窗口出现/稳定/超时等待拖住。
+  #      端口就位可能早于 navigateMain 后的 window.show()，且启动流程仍可能再次 show/restore；
+  #      因此就位后继续有界看守：等窗口出现并压到最小，再连续核验 6s；不出现最多等 20s，
+  #      超时只告警。仅正常拉起路径有 $windowWatch（-Rehearse 不建、-DryRun 提前退出）。
+  if ($null -ne $windowWatch) {
+    try {
+      Wait-DshWindowMinimized -State $windowWatch -AppearSec 20 -StableSec 6
+    } catch {
+      Log "[warn] 窗口最小化：看守阶段异常，已跳过并按原流程结束：$($_.Exception.Message)"
+    }
+  }
+
   Log '── revive 结束，任务已注销 ──'
   exit $(if ($ok) { 0 } else { 4 })
 }
