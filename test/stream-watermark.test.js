@@ -244,7 +244,8 @@ test('AC-A7 an empty repaint clears a stale load block rather than masking it', 
 
 test('AC-A7 the watchdog judges painted content and ends on a tappable retry', () => {
   const watchdog = between('function armSkeletonWatchdog(sessionId,attempt=0)', 'function schedulePoll()')
-  assert.ok(watchdog.includes("querySelector('.message:not(.earlier-msg)')"), 'it asks whether anything was painted')
+  assert.ok(watchdog.includes('if(contentUp()){hideSyncOverlay();return}'), 'it asks whether anything was painted and takes the overlay down first')
+  assert.ok(between('function contentUp(){', 'function hideOverlayIfContent(){').includes("querySelector('.message:not(.earlier-msg)')"), 'contentUp asks whether anything was painted')
   assert.ok(!watchdog.includes("querySelector('.loading')"), 'and no longer whether a skeleton is up')
   assert.ok(watchdog.includes('if(attempt>3)return'), 'four tries then stop: the last one belongs to the transcript slot ladder')
   assert.ok(watchdog.includes("transcriptSlotLabel('slow')") && watchdog.includes("transcriptSlotLabel('retry')"),

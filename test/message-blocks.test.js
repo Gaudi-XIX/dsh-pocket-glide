@@ -120,7 +120,7 @@ const PAGE_L = JSON.parse(PAGE_JS.match(/^const L=(\{.*\});/m)[1])
 // 遮罩三件套（+ 它们依赖的 esc）从出货壳切真身，**不再整函数替换**：整函数替换正是
 // 2026-11-26 review-loop Blocker 的漏点——替身永远 `hidden=false` 就完事，「注入那一步
 // 到底跑没跑」没有任何断言碰过。切真身之后，替身里发生的就是出货实现会发生的事。
-const SYNC_OVERLAY_FNS = ['esc', 'syncOverlayHtml', 'showSyncOverlay', 'hideSyncOverlay']
+const SYNC_OVERLAY_FNS = ['esc', 'syncOverlayHtml', 'contentUp', 'showSyncOverlay', 'hideSyncOverlay']
   .map((name) => extractFunction(PAGE_JS, name))
   .join('\n')
 const RENDER_CONST = `
@@ -612,6 +612,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     // 读的必须是浏览器真会读到的那串。出货一旦回退成自带 card，这里跟着非空、注入被挡，
     // 下面的断言当场红（见 test/sync-overlay-injection.test.js 的回归用例）。
     const syncOverlayEl = { innerHTML: ${JSON.stringify(innerHtmlOf('syncOverlay'))}, hidden: true, querySelector: () => null }
+    const transcriptHasContent = () => false
     ${SYNC_OVERLAY_FNS}
     // 2026-12-08 卡：未上屏分支改为 showSyncOverlayFor（owner 不是当前会话就立即 show），600ms arm 时钟已删。
     // 本档钉的是视图切换＋「遮罩文案真由出货函数写进 DOM」这一半；这里给出货函数等价的同步替身，

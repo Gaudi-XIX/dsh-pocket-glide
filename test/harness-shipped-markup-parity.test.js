@@ -66,6 +66,8 @@ function injectionHarness(html, initialHtml) {
   const body = [
     extractFunction(script, 'esc'),
     extractFunction(script, 'syncOverlayHtml'),
+    'const transcriptHasContent=()=>false;',
+    extractFunction(script, 'contentUp'),
     extractFunction(script, 'showSyncOverlay'),
     extractFunction(script, 'hideSyncOverlay'),
     "const $=(id)=>(id==='syncOverlay'?box:null);",
