@@ -61,6 +61,7 @@ const winListeners = new Map()
 const docListeners = new Map()
 const timers = []
 const schedule = (fn) => { timers.push(fn); return timers.length }
+const visibilityCalls = []
 
 const document = {
   getElementById: $,
@@ -87,8 +88,16 @@ const navigator = {
   platform: 'iPhone', maxTouchPoints: 5, language: 'zh-CN', onLine: true,
   serviceWorker: { register: async () => { throw new Error('no sw in sandbox') } },
   clipboard: { writeText: async () => {} },
+  sendBeacon: (url, body) => {
+    if (url === '/api/page-visibility') {
+      visibilityCalls.push({ via: 'beacon', body: String(body) })
+      return true
+    }
+    return false
+  },
 }
 const fetchStub = async (url, options) => {
+  if (url === '/api/page-visibility') visibilityCalls.push({ via: 'fetch', body: String(options?.body ?? '') })
   const body = { ok: true, value: { ws: { items: [] }, sess: { items: [] }, items: [] } }
   return {
     ok: true, status: 200,
@@ -156,4 +165,38 @@ test('the whole shipped shell script runs to its tail without reference errors',
   // ⑤ Viewport/return wiring on window.
   assert.ok(winListeners.get('resize'), 'the resize listener was never registered')
   assert.ok(winListeners.get('pagehide'), 'the pagehide listener was never registered')
+
+  // ⑥ Page presence: the shipped script itself reports foreground visibility,
+  //    and reacts to the browser's real visibility/pagehide events.
+  assert.deepEqual(
+    visibilityCalls.map((c) => c.body),
+    ['{"visible":true}'],
+    'the loaded page announces itself foreground-visible once'
+  )
+  visibilityCalls.length = 0
+  document.hidden = true
+  document.visibilityState = 'hidden'
+  for (const fn of docListeners.get('visibilitychange') ?? []) fn()
+  assert.ok(
+    visibilityCalls.some((c) => c.via === 'beacon' && c.body === '{"visible":false}'),
+    'visibilitychange hidden sends the hidden report by beacon'
+  )
+  assert.ok(
+    visibilityCalls.some((c) => c.via === 'fetch' && c.body === '{"visible":false}'),
+    'visibilitychange hidden also sends a keepalive fetch fallback'
+  )
+  visibilityCalls.length = 0
+  document.hidden = false
+  document.visibilityState = 'visible'
+  for (const fn of docListeners.get('visibilitychange') ?? []) fn()
+  assert.ok(
+    visibilityCalls.some((c) => c.body === '{"visible":true}'),
+    'returning to the foreground reports visible again'
+  )
+  visibilityCalls.length = 0
+  for (const fn of winListeners.get('pagehide') ?? []) fn()
+  assert.ok(
+    visibilityCalls.some((c) => c.body === '{"visible":false}'),
+    'pagehide reports hidden even when WeChat unloads/switches the page'
+  )
 })

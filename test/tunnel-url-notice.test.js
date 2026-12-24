@@ -108,7 +108,7 @@ test('a tunnel URL change pushes even while the phone page is live (ignorePhoneL
   const sent = []
   const t = await barkBridge(sent)
   try {
-    t.bridge.devices.set('live-device', { lastSeenAt: Date.now() }) // page seen 0 s ago
+    t.bridge.notePageVisibility(true) // page foreground-visible now
     t.bridge.tunnelInstance = { url: 'https://live-page.trycloudflare.com', stop: async () => {} }
     const pushed = await t.bridge.announceTunnelUrl()
     assert.equal(pushed, true, 'the tunnel-URL push is not suppressed by a live page')
@@ -126,7 +126,7 @@ test('an ordinary session notice is still suppressed by a live phone page', asyn
   const sent = []
   const t = await barkBridge(sent)
   try {
-    t.bridge.devices.set('live-device', { lastSeenAt: Date.now() })
+    t.bridge.notePageVisibility(true)
     const delivered = await t.bridge.sendNotice('会话', '完成')
     assert.equal(delivered, false, 'ordinary notices keep the 30 s foreground suppression')
     assert.equal(sent.length, 0)

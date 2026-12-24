@@ -179,7 +179,7 @@ test('a Bot turn that reached the user settles with a push', async () => {
     ok: true,
     value: {
       records: [
-        { type: 'event', event: { type: 'user/message', seq: 10, data: { source: { kind: 'user' }, content: '在吗' } } },
+        { type: 'event', event: { type: 'user/message', seq: 10, data: { source: { kind: 'user', rpcId: '2ae7456d-2747-40e0-8d37-0d82cdc86153', clientTimeZone: 'Asia/Shanghai' }, content: '在吗' } } },
         { type: 'event', event: { type: 'user/message', seq: 11, data: { source: { kind: 'plugin:memory' }, content: '…' } } }
       ],
       hasMore: false
@@ -283,7 +283,7 @@ test('the same roster-stamped row still pushes when the operator is in the windo
       ok: true,
       value: {
         records: [
-          { type: 'event', event: { type: 'user/message', seq: 11, data: { source: { kind: 'user' }, content: '在吗' } } }
+          { type: 'event', event: { type: 'user/message', seq: 11, data: { source: { kind: 'user', rpcId: '2ae7456d-2747-40e0-8d37-0d82cdc86153', clientTimeZone: 'Asia/Shanghai' }, content: '在吗' } } }
         ],
         hasMore: false
       }
@@ -619,7 +619,7 @@ test('botTurnReachedUser：session/page 请求必须带 request 包裹、首请�
     value: {
       records: [
         { type: 'event', event: { type: 'turn/start', seq: 40, data: {} } },
-        { type: 'event', event: { type: 'user/message', seq: 41, data: { source: { kind: 'user' }, content: '在吗' } } },
+        { type: 'event', event: { type: 'user/message', seq: 41, data: { source: { kind: 'user', rpcId: '2ae7456d-2747-40e0-8d37-0d82cdc86153', clientTimeZone: 'Asia/Shanghai' }, content: '在吗' } } },
         { type: 'event', event: { type: 'turn/end', seq: 50, data: { reason: { kind: 'completed' } } } }
       ],
       hasMore: false
@@ -675,6 +675,135 @@ test('botTurnReachedUser：全部读失败时 fireCompletion 照推且不记 ski
       !t.logs.some(({ message }) => message.includes('notify skipped (bot turn did not reach the user)')),
       '不记 skipped'
     )
+  } finally {
+    await t.stop()
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 2026-12-24 回归：投标会话把 `[Dispatch receipt …]` 记成 source.kind='user' 的
+// user/message（真实记录 session-7b6e0de7… seq 206：rpcId=session-…@1798071869316，
+// 无 clientTimeZone），旧 turnReachedUser 只看 kind 就判回用户，每次章回执都推
+// 「已完成 | 投标」。程序化 controller.prompt 没有 clientTimeZone，用户输入有。
+// ---------------------------------------------------------------------------
+test('投标回执回合不推：source.kind===user 但无 clientTimeZone 的 Dispatch receipt', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    {
+      sessionId: 's1',
+      running: true,
+      updatedAt: clock.at,
+      projections: { asOfSeq: 212, values: { title: '投标', botName: '投标' } }
+    }
+  ]
+  const t = await startWith(sent, items, clock, () => ({
+    ok: true,
+    value: {
+      records: [
+        { type: 'event', event: { type: 'turn/start', seq: 202, data: { turn: 17 } } },
+        {
+          type: 'event',
+          event: {
+            type: 'user/message',
+            seq: 206,
+            data: {
+              source: { kind: 'user', rpcId: 'session-1ade3f7c-6454-4d8f-beb4-e1260796f4cb@1798071869316' },
+              content: [{ type: 'text', text: '[Dispatch receipt · 目录v117·第12章 进度管控] [DISPATCH DONE]' }]
+            }
+          }
+        },
+        { type: 'event', event: { type: 'assistant/message', seq: 211, data: { message: { role: 'assistant', content: [{ type: 'text', text: '收执摘要' }] } } } },
+        { type: 'event', event: { type: 'turn/end', seq: 212, data: { reason: { kind: 'completed' } } } }
+      ],
+      hasMore: false
+    }
+  }))
+  try {
+    await settle(t, items, clock)
+    assert.equal(sent.length, 0, '收执应答不是回给用户，不推')
+    assert.ok(
+      t.logs.some(({ message }) => message.includes('notify skipped (bot turn did not reach the user): s1')),
+      '跳过日志写明是 Bot 回执回合'
+    )
+  } finally {
+    await t.stop()
+  }
+})
+
+test('出错（verdict 出错了）在用户可见轮次上要推', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    {
+      sessionId: 's1',
+      running: true,
+      updatedAt: clock.at,
+      lastError: 'boom',
+      projections: { asOfSeq: 1071, values: { title: '仓库', botName: '仓库' } }
+    }
+  ]
+  const t = await startWith(sent, items, clock, () => ({
+    ok: true,
+    value: {
+      records: [
+        {
+          type: 'event',
+          event: {
+            type: 'user/message',
+            seq: 1065,
+            data: { source: { kind: 'user', rpcId: '7dfd32d6-4c57-41e5-a8f4-614a945a1cbe', clientTimeZone: 'Asia/Shanghai' }, content: '你是不是卡住了呀？' }
+          }
+        },
+        { type: 'event', event: { type: 'assistant/message', seq: 1070, data: { message: { role: 'assistant', content: [] } } } },
+        { type: 'event', event: { type: 'turn/end', seq: 1071, data: { reason: { kind: 'error', error: { message: 'boom' } } } } }
+      ],
+      hasMore: false
+    }
+  }))
+  try {
+    await settle(t, items, clock)
+    assert.equal(sent.length, 1, '用户可见的出错回合推一次')
+    assert.ok(sent[0].includes(encodeURIComponent('出错了')), `verdict 是出错了：${sent[0]}`)
+    assert.ok(!sent[0].includes(encodeURIComponent('已完成')), '出错不写成已完成')
+  } finally {
+    await t.stop()
+  }
+})
+
+test('出错回合若是纯 Bot 回执也不推', async () => {
+  const sent = []
+  const clock = { at: 1_000_000 }
+  const items = [
+    {
+      sessionId: 's1',
+      running: true,
+      updatedAt: clock.at,
+      lastError: 'boom',
+      projections: { asOfSeq: 50, values: { title: '投标', botName: '投标' } }
+    }
+  ]
+  const t = await startWith(sent, items, clock, () => ({
+    ok: true,
+    value: {
+      records: [
+        {
+          type: 'event',
+          event: {
+            type: 'user/message',
+            seq: 49,
+            data: { source: { kind: 'user', rpcId: 'session-1ade3f7c-6454-4d8f-beb4-e1260796f4cb@1798071869316' }, content: '[Dispatch receipt · 目录v117·第12章 进度管控] [DISPATCH DONE]' }
+          }
+        },
+        { type: 'event', event: { type: 'turn/end', seq: 50, data: { reason: { kind: 'error' } } } }
+      ],
+      hasMore: false
+    }
+  }))
+  try {
+    await settle(t, items, clock)
+    assert.equal(sent.length, 0, '纯 Bot 回执的出错回合不推')
+    assert.ok(t.logs.some(({ message }) => message.includes('notify skipped (bot turn did not reach the user)')))
   } finally {
     await t.stop()
   }
