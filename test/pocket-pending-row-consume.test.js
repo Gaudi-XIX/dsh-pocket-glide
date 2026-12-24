@@ -149,6 +149,7 @@ test('page: only an array payload replaces the ledger — a notModified answer k
     'let bootSettings=null,busyEnter="queue",performanceUsage="detailed",teamState=null,ih=false;',
     'let activeSession=null,subagentView=null,pendingQuestion=null,ovPendIds=[];',
     'const expandedWsIds=new Set();',
+    'const noSyncWsIds=new Set();',
     'const L={ungrouped:"Ungrouped"};',
     'function botStage(){return []}',
     'function setListFingerprint(){}',

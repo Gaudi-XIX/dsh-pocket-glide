@@ -59,6 +59,7 @@ function makePage({ summaries, workspaces, expanded, pinned = [], lastMessageAt 
       'const sessionTitleCache=new Map()',
       'let lastMessageAt={...fixture.lastMessageAt}',
       'let noSyncIds=new Set()',
+      'let noSyncWsIds=new Set()',
       'let bootListPartial=false',
       'let bootSettings=null',
       "let busyEnter='queue',performanceUsage='detailed'",
