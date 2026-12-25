@@ -122,6 +122,5 @@ Git-bash 下 `test/tunnel.test.js` 会出 2 条假红（MSYS 把 `C:\...` 当远
 
 全局正本：`~/.agents/AGENTS.md`「信息与排查纪律」的「实测落盘」条（何时必须当轮落盘以它为准）。本节只写本仓的落点细则：
 
-- 实测记录落 `.agents/docs/verify-<主题>-<YYYYMMDD>.md`，与判据文档 `ui-*.md` 同目录；格式范式见 `.agents/docs/verify-pocket-entry-public-20261225.md`。
-- 存档三层分工：回归用例落 `test/`、判据落 `ui-*.md`、实测记录落 `verify-*.md`。
-- 驱动脚本收进仓内 `tools/`，或在实测记录文档内附完整可复现命令；只留在对话或 `C:/tmp` 这类临时目录不算存档。
+- 存档三层分工：回归用例落 `test/`、判据落 `.agents/docs/ui-*.md`、实测记录落 `.agents/docs/verify-<主题>-<YYYYMMDD>.md`（格式范式见 `.agents/docs/verify-pocket-entry-public-20261225.md`）。
+- 实测驱动脚本收进仓内 `tools/`，或在实测记录文档内附完整可复现命令。
