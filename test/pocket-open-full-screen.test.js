@@ -271,8 +271,8 @@ test('冷开自愈：载荷有行却一行没画出来 → ensureLandingRows 重
 test('冷开过渡页：补齐期间卡上持续写铺行数进度，未画出行时自愈重画', () => {
   assert.match(js, /if\(lr<0\)ensureLandingRows\(\);/,
     '门循环在未画出行时自愈')
-  assert.match(js, /note\.textContent=.*String\(blk\.f\).*String\(blk\.v\);/,
-    '补齐期间卡上持续显示已铺行数（不是一行卡干等）')
+  assert.ok(!js.includes('String(blk.f)'), '补齐期间不再把 f/v 拼进 bootNote')
+  assert.ok(!js.includes('String(blk.v)'), 'bootNote 不再写 f/v 分口径')
   assert.match(js, /tag:'bootRows',detail:'rows='\+rows\+' heal=1'/, '自愈留读数')
 })
 

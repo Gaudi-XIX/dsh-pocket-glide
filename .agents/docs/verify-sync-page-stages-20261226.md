@@ -141,3 +141,45 @@ cmd /c "npm test"
   `.syn` 四行与折叠详情仍以 DOM/字节断言为准。截图是一次性产物，不进仓。
 - host 侧为何对同一 `beforeSeq` 反复返回同一页未定位到 host 代码（只依据日志与夹具复现）；
   修复按「无进展即停手」做在端上，未改桥/host。
+## 八、本轮（撤过渡页 f/v 口径残留）实测记录（2026-12-26）
+
+### 8.1 问题与订正
+公网链 individuals-rated-jerry-closure.trycloudflare.com 03:57 读取到过渡页残留：
+t+3621ms {"hidden":false,"note":"正在同步最新的消息 0/7","syn":[...]} —— 同屏两套口径（.syn 四行真实阶段 与 bootNote 上的 f/v 拼接）。
+来源：lib/pages.js gL 门循环内 note.textContent=L.syncingMessages+' '+String(blk.f)+'/'+String(blk.v)（tStat() 的 f/v，分母随渲染漂移）。
+
+订正：
+1. 删掉那条把 f/v 拼进 bootNote 的赋值（lib/pages.js 门循环内），旧 f/v 口径不再出现在过渡页面。
+2. 保留 #bootNote 其它用途不动：重试路径写 L.syncingMessages；hostStarting 文档等待门降级文案保留。
+3. .syn 四行是过渡页唯一进度来源；bootRelease/tStat 内部判据不变（判据 2 不放宽）。
+4. 新增回归断言：过渡页 DOM 中不出现 /同步最新的消息\s+\d+\s*\/\s*\d+/（零命中），且主位四行阶段行存在。
+
+### 8.2 方法（驱动命令）
+git stash push -- lib/pages.js          # 退到 fc46423e 口径（先红）
+node --test test/pocket-sync-page-stages.test.js   # 期望新断言红
+git stash pop                            # 恢复修复（后绿）
+node --test test/pocket-sync-page-stages.test.js test/boot-overlay-counts.test.js test/sync-overlay-bounded.test.js test/pocket-open-full-screen.test.js test/mobile-assets.test.js  # 五档目标回归
+cmd /c "npm test"                        # 全量
+node tools/shell-bytes.mjs --json        # 壳字节
+
+### 8.3 读数
+- 先红（git stash 后 lib/pages.js 为 fc46423e 内容）：pocket-sync-page-stages.test.js 4 条中 1 条红，失败点 bootNote 赋值不得再拼 String(blk.f)；其余 3 条绿。
+- 后绿（修复后同文件）：4/4 pass。
+- 五档目标回归：68/68 pass（含配套改动后的 pocket-open-full-screen 新断言）。
+- 全量 npm test：tests 2713 / pass 2708 / fail 3 / skipped 2；3 条红均为既有：
+  - test\boot-preload-bot-hidden.test.js 判据 8 夹具（SyntaxError: Identifier 'hit' has already been declared）；
+  - test\dsh-client-connection-fallback.test.js 真 asar 版本漂移（0.3.0-rc.5 vs 0.3.0-rc.2）；
+  - test\dsh-client-connection-fallback.test.js 真 asar 文件 sha256 漂移（package.json）。
+  无新增红。
+- 壳字节（node tools/shell-bytes.mjs --json，工作树）：
+  - zh: css 49561 + js 282324 = 331885 B，headroom 9115 B（预算 341000）
+  - en: css 49561 + js 282213 = 331774 B，headroom 9226 B（预算 341000）
+  硬底 8000 未破，未破预算。
+
+### 8.4 结论
+过渡页已不再写入 f/v 分口径，.syn 四行是唯一进度来源，回归断言零命中，五档目标回归全绿，全量测试仅留 3 条既有红，壳字节在预算与硬底内。订正完成，可本地 commit。
+
+### 8.5 未覆盖项
+- 真机截图走判：本会话无桌面会话控制，.syn 四行与 f/v 清除仍以 DOM/字节断言为准。
+- 本次未动 lib/bridge.js、PRODUCT.md、AGENTS.md，按约束不动。
+

@@ -105,3 +105,14 @@ test('多批并发上限 2：第一批未回来前只发两批，回来后补下
   await p
   assert.equal(asked.length, 3, '25 行 = 10 + 10 + 5 三批')
 })
+
+test('过渡页不再写入 f/v 口径：bootNote「正在同步最新的消息 N/M」零命中，主位仍是四行阶段', () => {
+  // 主位：四行真实阶段存在（取会话清单 / 各对话最新内容 / 补整屏 / 已就绪）
+  assert.ok(SHIPPED.includes('<div class="syn">'), '主位有 .syn 阶段区')
+  for (const k of ['list', 'tails', 'fill', 'ready']) assert.ok(SHIPPED.includes(`data-k="${k}"`), `阶段行 ${k} 在主位`)
+  // 过渡页 DOM（出货 HTML）里不得出现 f/v 分口径
+  assert.equal((SHIPPED.match(new RegExp('正在同步最新的消息\\s+\\d+\\s*\\/\\s*\\d+', 'g')) || []).length, 0, '过渡页 DOM 零「正在同步最新的消息 N/M」')
+  // 曾把 f/v 拼进 bootNote 的那行源码必须不出现在出货脚本里
+  assert.ok(!js.includes('String(blk.f)'), 'bootNote 赋值不得再拼 String(blk.f)')
+  assert.ok(!js.includes("L.syncingMessages+' '"), 'bootNote 不得再把同步进度拼进文案')
+})
