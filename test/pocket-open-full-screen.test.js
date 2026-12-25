@@ -275,3 +275,21 @@ test('冷开过渡页：补齐期间卡上持续写铺行数进度，未画出�
     '补齐期间卡上持续显示已铺行数（不是一行卡干等）')
   assert.match(js, /tag:'bootRows',detail:'rows='\+rows\+' heal=1'/, '自愈留读数')
 })
+
+test('session-847a7937 形状：host 反复返回同一页且内容不足一屏时，fillTail 有限次停手并放行', async () => {
+  const h = makeHarness({ bootTails: { s1: { updatedAt: NOW, seq: 5, lastMessageAt: NOW, events: [toolMsg(5), toolMsg(4)] } } })
+  // 该会话的记录几乎全是 job/系统投喂，可见行始终不足一屏（qj 恒假）；host 的 session/page
+  // 又总把手里已有的那一页原样返回且 hasMore 恒真——旧循环两条出口（满屏/到顶）都不成立，
+  // 每轮固定 8 次 session.history（实测 9 分钟 96 次）。
+  h.setHistoryPages(Array.from({ length: 8 }, () => [toolMsg(5), toolMsg(4)]))
+  h.api.applyBootData(h.boot)
+  h.api.renderWorkspaces()
+  await h.api.fillTail('s1')
+  assert.equal(h.historyCalls.length <= 1, true, `同一戳只发 1 次 history，实际 ${h.historyCalls.length}`)
+  const c = h.api.tailCache.get('s1')
+  assert.ok(c && (c.top === 5 || h.state.tailSettled.s1 === 5), '停手时记到顶或 tailSettled')
+  assert.equal(h.api.visibleRowsReady(), true, '终态就绪后收卡门不再停在这一步')
+  const asked = h.historyCalls.length
+  await h.api.fillTail('s1')
+  assert.equal(h.historyCalls.length, asked, '同一 stamp 不会再来一轮')
+})

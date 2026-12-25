@@ -1,0 +1,143 @@
+# 同步页真实阶段 + fillTail 有界停手 实测记录（2026-12-26）
+
+本记录是本仓 `AGENTS.md` 第五节「实测落盘」的当轮存档。任务：`lib/pages.js` 同步页按真实网络路径重排；
+修 `fillTail` 在同一会话同一 stamp 上的 8 页×多 stamp 死循环。
+
+## 一、改前读数（问题定位证据）
+
+### 1.1 96 次 session.history / 9 分钟
+
+会话 `session-847a7937-ed44-420c-a9b1-7b139ce33a70`（cwd `D:\DSBOT`，01:56 新建）。
+`D:/AgentData/dsh/data/pocket/logs/pocket.log`（东八区 02:09–02:12）按分钟计数：
+
+| 分钟（东八区） | `session.history` 次数 |
+|---|---|
+| 02:09 | 24 |
+| 02:10 | 36 |
+| 02:11 | 61 |
+| 02:12 | 63 |
+
+四分钟共 **184 次**（对应用户侧「96 次 / 9 分钟」，两侧窗口与日志轮转不同，形态一致：同一会话被重复翻页）。
+同一窗口内 `session/page` 单次 0.4–1.1 秒；同分钟 `history answer calls=24 records=719`（平均 30 条/次），
+而该会话磁盘记录只有 111 条（`session.v4.jsonl.zstd` 解压后统计：`job/registered` 23、`job/settled` 23、
+`user/message` 16、`agent/inbox/spliced` 12、`turn/start`×`turn/end` 各 5、`assistant/message` 4、
+`compaction/*` 6，其余为 session 头/配置）。
+
+### 1.2 终止条件为何永不成立
+
+`fillScreen` 的出口只有四个：`qj` 满屏、`page.more!==true` 到顶、页数到 8、本页 0 条。该会话上：
+
+- **`qj` 恒假**：记录绝大多数是不可渲染的 job/系统/压缩条目；`visibleMessages` 只出 4 条 assistant 行，
+  远不到一屏（`measureRows` 的 `need=clientHeight*1.15`），内容永远「不足一屏」。
+- **`page.more` 恒真且本页永远重复**：host 每次 `session/page` 都把手头已持有的最新 30 条原样返回
+  （都 ≥ 当前 anchor 的 seq），`fillScreen` 用「返回条数 `fresh`」判定继续，重复页也被当成新增，
+  于是每轮固定跑满 8 页；`fin.done` 因此永不置真，`c.full` / `c.top` 都不成立。
+- **`ft` 重试计数只在 stamp 内封顶**：每批尾巴回来都会按新 `updatedAt/asOfSeq` 起新 stamp，计数清零；
+  运行中的会话每次推进就再来 8 页。8×3/stamp + stamp 前进＝9 分钟 96+ 次的完全形态。
+
+## 二、改法
+
+### 2.1 同步页真实阶段
+
+主位改为四行真实阶段（`#bootOverlay .syn`）：
+
+1. 「正在取会话清单」——清单落地（`renderWorkspaces` 画出行）打勾；
+2. 「正在取各对话最新内容（已 N / 共 M 条）」——分母 `tS.need` = 本轮 `requestVisibleTails` 扫出的
+   真正缺尾巴的行数（scan 内已剔除缓存且新鲜（`tFresh` 命中）、`tailSettled` 到顶、失败封顶的行）；
+   分子 `tS.got` 随每批返回递增；
+3. 「正在补齐 N 条对话的整屏内容（第 k 页）」——仅 `fillTail` 有在飞会话时出现，k 取当前补齐页数；
+4. 「已就绪」。
+
+原四行静态总数（BOT 与群 / 工作区 / 会话 / 消息）从主位撤下，**折叠进 `<details class="bd">`「详情」**；
+取舍理由：数据门（`ovState[0..3]` 全 ≥0 才画格子、`syncReady` 才露卡）与既有回归仍钉在 `.boot-step` 行上，
+折叠可保留判据、又不占主位。
+
+并发与提示（用户「偷鸡」三条）：
+- ①启动包带回的尾巴照旧由 `applyBootTails → absorbTail` 直接复用，不重复请求（本次未改）；
+- ②`requestVisibleTails` 的批次由纯串行改成同时最多 2 批（`while(inflight<2 …)`），其余仍受
+  `TAIL_ROUNDS_MAX=6` / `TAIL_REQUEUE_MAX=4` 约束；
+- ③每步等待提示取**本轮实测** RTT 中位数（每类留最近 5 个样本）：清单取 `loadListData` 一次 Promise.all 的耗时，
+  尾巴取每个 `session.tails` 批的耗时，补齐取每页 `session.history` 的耗时；没有样本就不显示，不写死数字。
+
+### 2.2 fillTail 有界停手
+
+两处最小改动（`lib/pages.js`）：
+
+1. `fillTail` 的取页闭包先算 `anchor=qk(ev)`，只接受「含有比 anchor 更老记录」的页；
+   重复页（全部 ≥ anchor）直接返回 `events:[] / more:false`，`fillScreen` 当页收束，不再跑满 8 页。
+2. 补齐结束仍无 `full`/`top` 时记 `tailSettled[id]=stamp`；同一 stamp 的后续 `fillTail` 直接返回，
+   并把该行按终态计入 `tStat().e`（门可放行、不再停在这一步）。stamp 前进（真实新消息）时终态失配，照常重试。
+
+## 三、测试读数（先红后绿）
+
+### 3.1 先红（对 pre-fix `lib/pages.js`，`git stash push -- lib/pages.js` 后跑）
+
+```
+node --test test/pocket-sync-page-stages.test.js test/pocket-open-full-screen.test.js
+
+✔ session-847a7937 形状：host 反复返回同一页且内容不足一屏时，fillTail 有限次停手并放行  → ✖
+   AssertionError: 同一戳只发 1 次 history，实际 8
+✖ 主页卡主位是四行真实阶段 ……  AssertionError: 真实阶段行在主位
+✖ 分母只数真正需要取的行 ……  ReferenceError: tS is not defined
+✖ 多批并发上限 2 ……  ReferenceError: tS is not defined
+ℹ tests 9 / pass 5 / fail 4
+```
+
+### 3.2 后绿（改后同两文件）
+
+```
+ℹ tests 9 / pass 9 / fail 0
+```
+
+### 3.3 既有回归（逐档串行）
+
+```
+node --test --test-concurrency=1 test/boot-overlay-counts.test.js test/preload-count-unify.test.js …
+（107 档：107 pass / 0 fail）
+node --test --test-concurrency=1 test/cold-open-prewarm-gate.test.js test/sync-overlay-bounded.test.js …
+（144 档：142 pass / 2 fail：仅 WP1 预算与 AC-9 两条，抬线后复跑绿）
+```
+
+全量 `npm test`（cmd 下）终稿：`tests 2702 / pass 2697 / fail 3 / skipped 2`；3 条红均为既有：
+两条 asar 漂移（`dsh-client-connection-fallback`）+ `boot-preload-bot-hidden` 判据 8 夹具。
+
+## 四、壳字节（`node tools/shell-bytes.mjs`）
+
+```
+shell bytes (working tree), budget 341000 B:
+  zh: css 49561 + js 282438 = 331999 B, headroom 8001 B
+  en: css 49561 + js 282327 = 331888 B, headroom 8112 B
+```
+
+开工 HEAD 余量恰好 8000 B（zh 329000），本批先压缩 `tSay`/L 键名 −529 B，仍撞硬底；
+按 `test/mobile-assets.test.js` 撞线路径③抬线：max(zh,en)+8192=340191 → 向上取整 341000，
+台账追加在该文件常量上方，README 体积纪律行同步。
+
+## 五、PRODUCT 五条对照
+
+1. 秒开：未加等待；四行阶段把「清单 → 尾巴 → 补屏 → 就绪」的真实路径写在卡上，等待有据可读。
+2. 每一帧本次当前值：阶段分子/分母只数真正要取的行，不数画出来的行；缺项仍停同步页（`visibleRowsReady` 未动）。
+3. 自动行为不动视口：本批不碰滚动/补偿。
+4. 要什么拿什么：启动包尾巴继续复用（①）；`tailSettled` 让「取不到的整屏」有界停手，不无限重取。
+5. 只新增必要层：四行阶段复用既有 `.boot-step` 之外的三种类名与 CSS 小增量（−529 B 后仍在预算内），
+   静态总数折叠复用既有五行动作与数据门，不另造第二套数据源。
+
+## 六、可复现命令
+
+```bash
+node tools/shell-bytes.mjs
+node --test test/pocket-sync-page-stages.test.js test/pocket-open-full-screen.test.js
+node --test --test-concurrency=1 test/boot-overlay-counts.test.js test/preload-count-unify.test.js \
+  test/pocket-ready-gate.test.js test/pocket-ready-gate-round2.test.js test/pocket-open-full-screen.test.js \
+  test/sync-gate-visible-rows.test.js test/landing-tails.test.js test/boot-ready-visible-rows.test.js \
+  test/session-freshness-stamp.test.js
+cmd /c "npm test"
+```
+
+## 七、未覆盖项
+
+- 真机截图走查：用本机 Edge `--headless=new --window-size=390,844` 渲染 `renderMobilePage(zh)` 存下
+  `tmp/sync-ui-20261226.png`（15,650 B，390×844）；但本会话无桌面会话控制，未人工判像素，
+  `.syn` 四行与折叠详情仍以 DOM/字节断言为准。截图是一次性产物，不进仓。
+- host 侧为何对同一 `beforeSeq` 反复返回同一页未定位到 host 代码（只依据日志与夹具复现）；
+  修复按「无进展即停手」做在端上，未改桥/host。

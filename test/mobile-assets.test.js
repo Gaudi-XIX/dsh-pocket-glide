@@ -1249,7 +1249,16 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   离开三判、按 scrollHeight 高差锁滚动落屏）；注释已被 stripAssetComments 剥掉、不计出货字节，
 //   再瘦只能删判据。审批人＝派单方（本单为「普通工作会话，跑到本地 commit 为止」的常设授权，
 //   可回退＝单行常量 + 本段 git revert）；本笔随本卡 commit 一并披露。
-const ASSET_BUDGET_BYTES = 337_000
+// 2026-12-26 同步页按真实网络路径重排 + fillTail 有界停手（本单「普通工作会话」）：
+//   终稿实测 zh 331 999（css 49 561 + js 282 438）/ en 331 888——新增的真实阶段四行、
+//   分母只数需要取的行、并发 2 批、RTT 中位数提示与 fillTail 的无进展停手，都是本单语义的最小实现；
+//   开工 HEAD 余量恰好 8 000 B（zh 329 000），任何净增都必撞硬底；本批已先压缩 tSay 与 L 键名（−529 B），
+//   仍差在硬底之外，按撞线处置路径③抬线。
+//   公式 max(zh,en) + 8 192 = 340 191，向上取整到千位 ⇒ 341 000（余量 zh 9 001 / en 9 112，均 ≥ 8 000 硬底）。
+//   审批人＝派单方（本单为「跑到本地 commit 为止」的常设授权）；可回退＝本轮常量与 README 一行 git revert。
+//   提额回执见 .agents/docs/verify-sync-page-stages-20261226.md。
+//   下一批改动前必须先瘦身，不许再直接抬这一行。
+const ASSET_BUDGET_BYTES = 341_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //
