@@ -122,10 +122,12 @@ function makeHarness() {
     parseInt, parseFloat, isNaN, console,
     setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
     window: { innerHeight: 400 }, document: { body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} } },
-    navigator: { sendBeacon(url, body) { beacons.push(JSON.parse(body)); return true } },
+    navigator: { sendBeacon(url, body) { try { beacons.push(JSON.parse(body)) } catch { beacons.push(String(body)) } return true } },
+    performance: { now: () => 0 },
     history: { pushState() {}, replaceState() {} },
     L, $, line, messagesBox,
     TAIL_TEXT_LIMIT: numberAt(/const TAIL_TEXT_LIMIT=(\d+);/, 'TAIL_TEXT_LIMIT'),
+    TITLE_BATCH_MAX: numberAt(/const TITLE_BATCH_MAX=(\d+);/, 'TITLE_BATCH_MAX'),
     TAIL_PACK_MAX: numberAt(/const TAIL_PACK_MAX=(\d+);/, 'TAIL_PACK_MAX'),
     TAIL_CACHE_MAX: numberAt(/const TAIL_CACHE_MAX=(\d+);/, 'TAIL_CACHE_MAX'),
     TAIL_RETRY_MAX: numberAt(/const TAIL_RETRY_MAX=(\d+);/, 'TAIL_RETRY_MAX'),
@@ -312,6 +314,7 @@ function makeHarness() {
     'contentBlocks', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime', 'rowStampOf', 'lastMessageAtOf', 'sortAtOf', 'pinRank', 'cardTasks', 'ungroupedCards', 'titleRowsOnScreen',
     'bootRangeCap', 'botStage', 'applyBootData', 'extractTail', 'tailPack', 'mergeEntries', 'tailHave', 'absorbTail', 'applyBootTails',
     'requestVisibleTails', 'fillTail', 'jt', 'visibleRowsReady', 'olderButtonHtml', 'ensureTranscriptFilled', 'openSession',
+    'eT', 'titleMissing',
   ]
   const body = [
     ...names.map((name) => (name === 'openSession' || name === 'ensureTranscriptFilled' ? 'async ' : '') + extractFunction(js, name)),
@@ -331,7 +334,7 @@ function makeHarness() {
       const box=$('messages'),ln=box?box.querySelector('.turn-status'):null;
       if(ln)ln.textContent=agentRunning?statusLabel():'';
     }`,
-    `return { applyBootData, jt, requestVisibleTails, tIdle, tStat, visibleRowsReady, openSession, olderButtonHtml, gK, qj, visibleMessages, tailCache, tailArmedAt, tailReadyAt, expandedWsIds, noSyncIds, noSyncWsIds, titleRowsOnScreen, getState:()=>state }`,
+    `return { applyBootData, jt, requestVisibleTails, tIdle, tStat, visibleRowsReady, openSession, olderButtonHtml, gK, qj, visibleMessages, tailCache, tailArmedAt, tailReadyAt, expandedWsIds, noSyncIds, noSyncWsIds, titleRowsOnScreen, eT, getState:()=>state }`,
   ].join('\n')
   const api = new Function('scope', `with(scope){${body}}`)(proxy)
   const boot = {
@@ -349,7 +352,7 @@ function makeHarness() {
     noSyncWsIds: [DS_BOT_WS],
     tails: preload,
   }
-  return { api, state, boot, askedTails, beacons, calls, line, messagesBox, stampOf }
+  return { api, state, boot, askedTails, beacons, calls, line, messagesBox, stampOf, historyPages, historyIndex }
 }
 
 test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放行，补齐后收卡并按板块上报', async () => {
@@ -456,4 +459,132 @@ test('只有 BOT 行可见、普通工作区可见行为 0 时：BOT 未就绪�
   assert.equal(api.visibleRowsReady(), false, '不能因普通工作区 visible=0 就放行')
   assert.equal(api.titleRowsOnScreen(true).length, 8)
   assert.equal(api.titleRowsOnScreen(false).filter((r) => !state.noSyncIds.has(r.sessionId)).length, 0)
+})
+
+// —— 2026-12-25 真机回归三条：恰好一屏的裁后包不得卡门 / 短会话到顶放行 / boot 尾包落 cache 且 c 口径对 ——
+
+test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自本次拉取的实际结果，门照常放行不再重证', async () => {
+  const h = makeHarness()
+  const { api, state, boot, askedTails, beacons, messagesBox } = h
+  // 与产线 trimTo 同款：measureRows 在本沙箱一屏=4 行，吸收时把包裁回恰好一屏。
+  state.trimTo = (pack) => {
+    const rows = api.visibleMessages(pack)
+    const n = Math.min(rows.length, 4)
+    return n >= rows.length ? pack : pack.slice(rows.length - n)
+  }
+  // 行戳（projections.asOfSeq）领先包内事件 seq（投影水位含非消息记录）：b0 行戳 9，包内事件到 7。
+  boot.sess.items.find((r) => r.sessionId === 'b0').projections.asOfSeq = 9
+  // b0：boot 尾包 2 条（seq 6,7），会话还有更早三页（4,5 / 3 / 1,2）——qj 在第二页后收束，hasMore 仍为真。
+  boot.tails.b0 = { updatedAt: NOW, seq: h.stampOf('b0'), events: [6, 7].map((k) => userMsg(`b0-${k}`, NOW - 1000 + k, k)), lastMessageAt: NOW }
+  h.historyPages.b0 = [[4, 5], [3], [1, 2]]
+  api.applyBootData(boot)
+  await api.jt()
+
+  const c0 = api.tailCache.get('b0')
+  assert.equal(c0.pack.length, 4, 'b0 的包被裁回恰好一屏（4 行）')
+  assert.equal(api.qj(api.visibleMessages(c0.pack), messagesBox), false, '裁后恰好一屏：qj 判「内容严格超过一屏」为假——旧判据的输入在这里恒假')
+  assert.equal(c0.full, h.stampOf('b0'), '满屏裁定落条目独立字段 full：取自本次拉取未裁剪的 5 条积累')
+  assert.equal(api.tailArmedAt.b0, h.stampOf('b0'), '再吸收沿用已盖的 armed 水位，不改写')
+  assert.equal(h.historyIndex.b0, 2, 'qj 在第二页收束：会话还有更早内容（第三页未拉，hasMore 仍为真）')
+  let st = api.tStat()
+  assert.equal(st.bot.f, 2, 'b0/b1 已满屏记 fresh')
+  assert.equal(st.ws.f, 2, 'n1 满屏、n2 到顶记 fresh')
+
+  let rounds = 0
+  while (!api.visibleRowsReady() && rounds < 8) {
+    const before = state.tSeq
+    await api.requestVisibleTails({ querySelectorAll: () => [] })
+    await api.tIdle()
+    rounds++
+    if (state.tSeq === before) break
+  }
+  assert.equal(api.visibleRowsReady(), true, '裁回恰好一屏的包不卡门：门照常放行')
+  assert.equal(rounds, 1, '只补缺行一轮')
+  assert.deepEqual(askedTails.flat().sort(), ['b2', 'b3', 'b4', 'b5', 'b6', 'b7'], '只拉未预载行；满屏行不回头重拉')
+  st = api.tStat()
+  assert.deepEqual(st.bot, { v: 8, f: 8, e: 0, m: 0 })
+  assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 })
+  api.gK('ladder', st)
+  const release = beacons.find((b) => b && b.tag === 'bootRelease')
+  assert.ok(release, 'bootRelease 信标出现')
+  assert.deepEqual(release.detail.bot, { visible: 8, fresh: 8, terminal: 0, missing: 0 })
+
+  // 放行后再扫一轮：满屏的裁后包不再被当作「必须重新证明满屏」的输入——不起补取、不重拉。
+  const seq = state.tSeq
+  const asked = askedTails.length
+  await api.requestVisibleTails({ querySelectorAll: () => [] })
+  await api.tIdle()
+  assert.equal(state.tSeq, seq, '放行后不再起补取（无限循环已断）')
+  assert.equal(askedTails.length, asked, '不再重拉 session.tails 重证满屏')
+})
+
+test('会话短于一屏：拉到会话开头即到顶（acc.done），门照常放行', async () => {
+  const h = makeHarness()
+  const { api, state, boot, askedTails, messagesBox } = h
+  // 行戳领先包内事件 seq：b0 行戳 9，会话只有 2 条（seq 4,5），没有更早页：短于一屏。
+  boot.sess.items.find((r) => r.sessionId === 'b0').projections.asOfSeq = 9
+  boot.tails.b0 = { updatedAt: NOW, seq: h.stampOf('b0'), events: [4, 5].map((k) => userMsg(`b0-${k}`, NOW - 1000 + k, k)), lastMessageAt: NOW }
+  h.historyPages.b0 = []
+  api.applyBootData(boot)
+  await api.jt()
+
+  const c0 = api.tailCache.get('b0')
+  assert.equal(c0.pack.length, 2, '短会话的包只有 2 条')
+  assert.equal(api.qj(api.visibleMessages(c0.pack), messagesBox), false, '短于一屏：qj 判不出满屏')
+  assert.equal(c0.full, h.stampOf('b0'), '到顶（page.more!==true → acc.done）即记满屏')
+  assert.equal(api.tailArmedAt.b0, h.stampOf('b0'), '再吸收不改写 armed 水位')
+  assert.equal(h.historyIndex.b0, 1, '补取探到会话开头（一页空返回，hasMore=false）')
+
+  let st = api.tStat()
+  assert.equal(st.bot.f, 2, 'b0 到顶、b1 满屏均记 fresh')
+  assert.equal(st.ws.f, 2)
+
+  let rounds = 0
+  while (!api.visibleRowsReady() && rounds < 8) {
+    const before = state.tSeq
+    await api.requestVisibleTails({ querySelectorAll: () => [] })
+    await api.tIdle()
+    rounds++
+    if (state.tSeq === before) break
+  }
+  assert.equal(api.visibleRowsReady(), true, '短于一屏的会话到顶即放行')
+  assert.deepEqual(askedTails.flat().sort(), ['b2', 'b3', 'b4', 'b5', 'b6', 'b7'], '只补未预载行')
+  st = api.tStat()
+  assert.deepEqual(st.bot, { v: 8, f: 8, e: 0, m: 0 })
+  assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 })
+})
+
+test('boot 尾包吸收后 tailCache 非空，entry tl c 口径 = 已 filled 且水位对上行戳的行数', async () => {
+  const h = makeHarness()
+  const { api, boot, beacons } = h
+  // 行戳领先包内事件 seq（投影水位含非消息记录）：boot 尾包 hit.seq 盖的是行戳，不是事件 seq。
+  for (const [id, seq] of Object.entries({ b0: 9, b1: 9, n1: 8, n2: 6 })) boot.sess.items.find((r) => r.sessionId === id).projections.asOfSeq = seq
+  for (const id of Object.keys(boot.tails)) boot.tails[id].seq = h.stampOf(id)
+  api.applyBootData(boot)
+  const preloaded = ['b0', 'b1', 'n1', 'n2']
+  assert.equal(api.tailCache.size, 4, 'boot 尾包 4 行全部落进 tailCache')
+  for (const id of preloaded) {
+    const c = api.tailCache.get(id)
+    assert.ok(c && c.filled === true && Array.isArray(c.pack) && c.pack.length > 0, `${id}: tailCache 有非空包`)
+    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: armed 盖上行戳（asOfSeq）`)
+    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: ready 盖上行戳`)
+  }
+  for (const id of ['b2', 'b7', 'n3']) assert.equal(api.tailCache.get(id), undefined, `${id}: 未预载无包`)
+
+  const entryLines = () => beacons.filter((b) => typeof b === 'string' && b.startsWith('entry tl'))
+  api.eT(api.titleRowsOnScreen())
+  assert.equal(entryLines().length, 1, 'entry tl 信标发出')
+  assert.match(entryLines()[0], /c=4\/11$/, 'entry tl c：4 行已 filled 且水位对上行戳 / 11 行可见 = 预载数')
+
+  await api.jt() // 补取：fillTail 吸收不带 seq——水位必须沿用，不能掉出 asOfSeq 序号空间
+  for (const id of preloaded) {
+    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: jt 补取后 armed 仍是行戳`)
+    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: jt 补取后 ready 仍是行戳`)
+    assert.ok(api.tailCache.get(id).pack.length > 0, `${id}: 补取后包仍在`)
+    assert.equal(api.tailCache.get(id).full, h.stampOf(id), `${id}: full 盖在行戳上`)
+  }
+  api.eT.d = false
+  api.eT(api.titleRowsOnScreen())
+  assert.equal(entryLines().length, 2, '第二次入口信标发出')
+  assert.match(entryLines()[1], /c=4\/11$/, '补取一轮后 entry tl c 仍是 4/11（口径正确，不被吸收打成 0）')
 })
