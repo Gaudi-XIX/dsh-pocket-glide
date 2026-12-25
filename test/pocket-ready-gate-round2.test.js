@@ -243,7 +243,14 @@ function makeHarness(options = {}) {
     rpc: async (method, payload) => {
       if (method === 'session.tails') {
         tailsCalls.push(payload.sessions.slice())
-        return { tails: Object.fromEntries(payload.sessions.map((id) => [id, state.tailsFor(id)])) }
+        // 桥的 have 契约：手机已有这段尾巴时只回 delta（这里模型化为空 delta），
+        // 不再把同一行整包重发——否则夹具会用旧包替掉补屏后的包。
+        return { tails: Object.fromEntries(payload.sessions.map((id) => {
+          const hit = state.tailsFor(id)
+          const have = payload.have && payload.have[id]
+          if (have) return [id, { updatedAt: hit.updatedAt, seq: hit.seq, lastMessageAt: hit.lastMessageAt, delta: [], base: { s: have.s, n: have.n, f: have.f } }]
+          return [id, hit]
+        })) }
       }
       if (method === 'session.history') {
         historyCalls.push(payload.sessionId)
@@ -431,14 +438,16 @@ test('session.tails 吸收后不无条件起 fillTail：已带 full 或空页答
 
   // 带 full 的再吸收：沿用已证明的满屏裁定，仍不触发 session.history。
   const h2 = makeHarness({ botCount: 1 })
-  h2.api.applyBootData({ ...h2.fastBoot, tails: {} })
+  h2.api.applyBootData(h2.fastBoot)
   const st2 = h2.stampOf('b0')
-  h2.api.absorbTail('b0', { seq: st2, events: [userMsg('x', st2)], full: st2 })
-  h2.setTailsFor(() => ({ updatedAt: NOW, seq: st2, events: [userMsg('x', st2)], lastMessageAt: NOW }))
+  await h2.api.fillTail('b0')
+  assert.equal(h2.api.tailCache.get('b0').full, st2, 'fillTail 先实证满屏')
+  const before = h2.historyCalls.length
+  h2.setTailsFor(() => ({ updatedAt: NOW, seq: st2, events: h2.api.tailCache.get('b0').pack, lastMessageAt: NOW }))
   h2.api.renderWorkspaces()
   await h2.api.requestVisibleTails(h2.workspacesHost)
   await settle()
-  assert.equal(h2.historyCalls.length, 0, '已 full 的行再吸收不重证满屏')
+  assert.equal(h2.historyCalls.length, before, '已 full 的行再吸收不重证满屏')
 })
 
 test('BOT 行没有 asOfSeq 时，session.tails 的 seq 不得盖成行戳', async () => {

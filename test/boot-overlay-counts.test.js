@@ -211,7 +211,7 @@ function harness({
   // 也能收到卡（旧写法把 ovFail 留在 try 的块作用域里，catch 里一调就 ReferenceError）。
   // 2026-12-10 缺项消费项：出货卡片的复流判据读模块级 ovPendIds；旧 harness 的替身
   // 不给它（本次测试仍钉各自原有语义），补一个空账本为默认值，不引入新门。
-  const body = `var ovPendIds=[],tHold=false,tSeq=0,tGate=false;function tMode(){}function tReset(){}function tFail(){}function tHoldOn(){}function tTerm(){return false}const tJobs=new Set();function tIdle(){return Promise.resolve()}function tStat(){return {v:0,f:0,e:0,m:visibleRowsReady()?0:1,x:0,tunnel:false}}\n${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${bootTrigger ? `${bootTriggerSource(bootTrigger)}\n` : ''}${wrap || 'return {ovData,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle,gKick,gD}'}`
+  const body = `var ovPendIds=[],tHold=false,tSeq=0,tGate=false,lr=-1;function tMode(){}function tReset(){}function tFail(){}function tHoldOn(){}function tTerm(){return false}const tJobs=new Set();function tIdle(){return Promise.resolve()}function tStat(){return {v:0,f:0,e:0,m:visibleRowsReady()?0:1,x:0,tunnel:false}}function ensureLandingRows(){return false}\n${pre}\n${ladderSource()}\n${cardSource({ keepFallback })}\n${bootTrigger ? `${bootTriggerSource(bootTrigger)}\n` : ''}${wrap || 'return {ovData,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle,gKick,gD}'}`
   const make = new Function(
     '$',
     'setTimeout',

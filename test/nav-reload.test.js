@@ -290,7 +290,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // 这里钉新的逐字表达式；「空容器」与「无骨架」由下面两条继续钉。
   assert.match(
     open,
-    /let painted=poolFresh&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
+    /let painted=poolFull&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\)/,
     'painted is the real question: did pixels land, not did a branch run (R14-4.6)',
   )
   // R14-4.3：会话打开路径（命中/未命中/补拉/失败）一律不许出现骨架或占位文案，
@@ -324,7 +324,7 @@ test('F leaving one chat for another drops the outgoing transcript — the one-s
   assert.equal(open.indexOf('resetEarlierParts();closeSessionStream(activeSession===id)') > open.indexOf('const seq=++openSeq'), true,
     'the teardown strictly follows the token bump that invalidates the outgoing open')
   assert.ok(open.includes("if(transcriptOwner!==id)clearTranscript();"), 'a switch into another session drops the previous transcript before the first paint')
-  assert.ok(open.indexOf("if(transcriptOwner!==id)clearTranscript();") < open.indexOf('let painted=poolFresh'), 'the drop happens before the paint decision, not after it')
+  assert.ok(open.indexOf("if(transcriptOwner!==id)clearTranscript();") < open.indexOf('let painted=poolFull'), 'the drop happens before the paint decision, not after it')
   assert.equal((open.match(/armSyncOverlay|clearSyncOverlayArm|SYNC_OVERLAY_DELAY|syncOverlayArm/g)||[]).length, 0, 'the retired 600ms arm clock must not reappear in the entry path')
 })
 
@@ -337,7 +337,13 @@ test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale 
   )
   assert.match(
     open,
-    /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp&&\(!tvp\(\)\|\|tv\.full===poolStamp\);/,
+    /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp;/,
+    'stamp freshness is freshness only',
+  )
+  assert.match(
+    open,
+    /const poolFull=poolFresh&&\(\!tvp\(\)\|\|tv\.full===poolStamp\);/,
+    'the direct-entry gate is freshness plus a proven full screen',
     'freshness is the watermark tailReadyAt covering the same rowStampOf(summary) row stamp, and a full-screen pack when the viewport is measurable — a changed or short one is never fresh',
   )
   assert.match(
@@ -379,7 +385,7 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
     'an unpainted entry shows the centred sync overlay at once instead of leaving an empty box',
   )
   assert.ok(
-    open.indexOf('let painted=poolFresh&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank||tailPending.has(id))hideSyncOverlay()'),
+    open.indexOf('let painted=poolFull&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank||tailPending.has(id))hideSyncOverlay()'),
     'the overlay verdict only follows a failed paint — a session whose pixels landed never sees it',
   )
 })

@@ -313,7 +313,7 @@ function makeHarness() {
     'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning',
     'contentBlocks', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime', 'rowStampOf', 'lastMessageAtOf', 'sortAtOf', 'pinRank', 'cardTasks', 'ungroupedCards', 'titleRowsOnScreen',
     'bootRangeCap', 'botStage', 'applyBootData', 'extractTail', 'tailPack', 'mergeEntries', 'tailHave', 'absorbTail', 'applyBootTails',
-    'requestVisibleTails', 'fillTail', 'jt', 'visibleRowsReady', 'olderButtonHtml', 'ensureTranscriptFilled', 'openSession',
+    'requestVisibleTails', 'fillTail', 'jt', 'visibleRowsReady', 'olderButtonHtml', 'transcriptFilled', 'tailTopProven', 'ensureTranscriptFilled', 'openSession',
     'eT', 'titleMissing',
   ]
   const body = [
@@ -422,6 +422,7 @@ test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放
     await Promise.resolve()
     const od = state.od
     assert.equal(od.poolFresh, true, `${id}: poolFresh true`)
+
     assert.equal(od.painted, true, `${id}: first frame painted`)
     assert.equal(od.reason, 'fresh_painted', `${id}: fresh first paint`)
     assert.ok(od.packEvents >= 5, `${id}: pack carries a full screen`)

@@ -49,7 +49,6 @@ function buildSandbox(opts = {}) {
     extractFunction(js, 'mergeEntries'),
     extractFunction(js, 'tailHave'),
     extractFunction(js, 'absorbTail'),
-    extractFunction(js, 'visibleMessages'),
     extractFunction(js, 'prefetchSession'),
   ].join('\n')
   const openSessionBody = extractFunction(js, 'openSession')
@@ -92,6 +91,10 @@ function buildSandbox(opts = {}) {
     },
     fillTail: (id, force) => { calls.fillTail.push({ id, force }); return opts.fillTailPromise ?? Promise.resolve() },
     paintInstantSession: () => { calls.paint++; return opts.paintSession ?? false },
+    qj: () => true,
+    screenFull: () => true,
+    transcriptFilled: () => true,
+    tailTopProven: () => false,
     showSyncOverlayFor: () => { calls.showOverlay++ },
     hideSyncOverlay: () => { calls.hideOverlay++ },
     openRealtime: (id) => { calls.openRealtime.push(id) },
@@ -103,6 +106,8 @@ function buildSandbox(opts = {}) {
     startEarlierParts: noop, armSkeletonWatchdog: noop, markStreamSnapshot: noop, schedulePoll: noop,
     fetchProjectionsNow: () => Promise.resolve(), refreshSubagentRowsIfNeeded: noop, transcriptSlotLabel: noop,
     transcriptHasContent: () => false, windowEvents: () => [], agentPresetOf: () => null,
+    // 本夹具不量真 DOM 布局：满屏判据的两种来源都由 state 的 screenFull 替身直接给真。
+    visibleMessages: (events) => (Array.isArray(events) ? events : []),
     paintInstantHistory: noop,
     noteSessionMessageAt: noop, partClock: { set: noop }, syncRowClock: noop, refreshUnreadBadges: noop,
     saveTailBase: noop, tailBaseHas: () => false,
@@ -132,7 +137,7 @@ function buildSandbox(opts = {}) {
 
 const seedCache = (box, id, events, stamp) => {
   const pack = events.slice()
-  box.tailCache.set(id, { filled: true, pack, text: 'seed', time: 0 })
+  box.tailCache.set(id, { filled: true, full: stamp, pack, text: 'seed', time: 0 })
   box.tailArmedAt[id] = stamp
   box.tailReadyAt[id] = stamp
 }

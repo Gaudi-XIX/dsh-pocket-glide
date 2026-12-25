@@ -315,6 +315,11 @@ const SANDBOX_SRC = `
   function syncSettingsControls(){}
   function showSessionModel(){}
   function modelSelectionOf(){return null}
+  // 本夹具只验遮罩与打开判定；满屏判据（qj 实量）与到最早证明由
+  // test/pocket-open-full-screen.test.js 用真 measureRows 押。
+  function transcriptFilled(){return true}
+  function screenFull(){return true}
+  function tailTopProven(){return true}
   function absorbTail(){return 0}
   function tailHave(){return []}
   function rpc(method,payload){return bridge.rpc(method,payload)}
@@ -403,6 +408,7 @@ test('验收1 快路径：新鲜包直达，零 RPC、遮罩始终隐藏，reaso
     poolStamp: 11,
     tailReadyAt: 11,
     packEvents: 1,
+    poolFull: true,
     painted: true,
     reason: 'fresh_painted',
     outcome: 'painted_first',

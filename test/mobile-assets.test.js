@@ -1230,7 +1230,19 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   透传与两处 tail 排除缺一即功能不成立；注释已被 stripAssetComments 剥掉、不计出货字节，裁注释无效，
 //   再瘦只能删功能。审批人=LEAD 会话（用户派单常设授权「不许向用户弹审批卡」，可回退＝单行常量
 //   git revert）；本笔随本卡 commit 一并披露。
-const ASSET_BUDGET_BYTES = 332_000
+// 2026-12-25 点入满屏与冷开铺内容（pocket-open-full-screen / boot-fill-progress）：
+//   点入判据从「画出 1 条就算 painted」改成「渲染高度 ≥ 1.15 屏或已到最早」（screenFull，复用
+//   measureRows 的总高/阈值读数，不另立阈值）；尾巴满屏水印改为只在覆盖式再吸收时沿用、
+//   替换式收包一律重证（去掉 pf===stamp / hit.full 两条无证据捷径）；fillScreen 不再把
+//   「这一页没新增可见行」当到顶；冷开补一行卡加自愈重画（ensureLandingRows）与铺行数进度。
+//   开工 HEAD 余量 8 000 B（实测 zh 324 000 = css 49 361 + js 274 639 / en 323 922），
+//   本批页侧净增 2 210 B（zh 326 210 / en 326 132），余量落到 5 790 B，撞穿 8 000 硬底。
+//   公式 max(zh,en) + 8 192 = 334 402，向上取整到千位 ⇒ 335 000（余量 8 790 / 8 868，均 ≥ 8 000 硬底）。
+//   瘦不下来的具体原因：净增全是两条判据的最小语义实现（满屏证明的两种来源、替换式撤水印、
+//   fillScreen 的到顶/停滞之分、自愈重画与进度文案）；注释已被 stripAssetComments 剥掉、不计
+//   出货字节，裁注释无效，再瘦只能删功能。审批人=派单方（本单为「普通工作会话，跑到本地 commit
+//   为止」的常设授权，可回退＝单行常量 git revert）；本笔随本卡 commit 一并披露。
+const ASSET_BUDGET_BYTES = 335_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //

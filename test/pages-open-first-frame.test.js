@@ -48,7 +48,13 @@ function makeOpenSession(options = {}) {
     sessionOwnership,
     teamState: null,
     sessionCache: new Map(),
-    tailCache: options.freshPacket ? new Map([['s1', { filled: true, pack: [{ event: 'message', text: 'hi' }] }]]) : new Map(),
+    tailCache: options.freshPacket ? new Map([['s1', { filled: true, full: 11, pack: [{ event: 'message', text: 'hi' }] }]]) : new Map(),
+    // 沙箱不量真布局：freshPacket 夹具表示「包已实证满屏」（qj 为真），
+    // 未满屏路径由 pocket-open-full-screen.test.js 用真量 high 押。
+    qj: () => true,
+    screenFull: () => true,
+    transcriptFilled: () => true,
+    tailTopProven: () => false,
     streamConnected: false,
     streamSnapshotReady: options.streamSnapshotReady ?? Promise.resolve(true),
     openPrefetch: options.openPrefetch ?? null,
