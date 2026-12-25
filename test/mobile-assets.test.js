@@ -1242,7 +1242,14 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   fillScreen 的到顶/停滞之分、自愈重画与进度文案）；注释已被 stripAssetComments 剥掉、不计
 //   出货字节，裁注释无效，再瘦只能删功能。审批人=派单方（本单为「普通工作会话，跑到本地 commit
 //   为止」的常设授权，可回退＝单行常量 git revert）；本笔随本卡 commit 一并披露。
-const ASSET_BUDGET_BYTES = 335_000
+//   本档抬线（2026-12-25，点入会话页：1 次隧道往返 + 1 次非阻塞预取）：旧值 335 000 → 实测 zh 328 247 /
+//   en 328 169（css 49 361 + js 278 886 / 278 808）→ max(zh,en)+8 192 = 336 439 → 向上取整到千位
+//   ⇒ 337 000（余量 zh 8 753 / en 8 831，均 ≥ 8 000 硬底）。本笔页侧净增 1 761 B 瘦不下来：净增全是
+//   预取机制自身的语义（首帧之后的 requestAnimationFrame 里才发的一次性续页、到达时满屏/读者滚动/
+//   离开三判、按 scrollHeight 高差锁滚动落屏）；注释已被 stripAssetComments 剥掉、不计出货字节，
+//   再瘦只能删判据。审批人＝派单方（本单为「普通工作会话，跑到本地 commit 为止」的常设授权，
+//   可回退＝单行常量 + 本段 git revert）；本笔随本卡 commit 一并披露。
+const ASSET_BUDGET_BYTES = 337_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的
 // 触发线——上一档就是因为没有这条，被四批功能吃到只剩 249 B。
 //
