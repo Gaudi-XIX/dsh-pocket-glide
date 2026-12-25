@@ -28,4 +28,3 @@
 
 4. [位置: ui-nosync-default-folded-20261224.md:12；lib/bridge.js:3499-3517,7901-7904；test/workspace-prefs.test.js:318-334] 背景说明可顺带写清两项勾选并非独立：勾「不显示」会固定「不同步」，保存和回读视图都会把 `hidden` 并入 `noSync`。正因如此，判据 1 用 `hidden` 优先排除是必要的，不只是防御性措辞；把依赖关系前置说明，可防止实现者看到 `noSync` 已含 `hidden` 就漏掉排除步骤，或误以为需要改动勾选联动。
 
-[DISPATCH DONE]

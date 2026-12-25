@@ -28,8 +28,8 @@
    - RPC 超时：`RPC_TIMEOUT_MS=12000`、`RPC_SLOW_TIMEOUT_MS=180000`（`lib/pages.js:1797`），不改；
    - 隧道地址失效时沿用既有 `L.tunnelGone` 原因与出路文案，不用普通「消息没能加载出来」顶替。
 5. **视觉零新增**：不新增徽标、图标、颜色、进度条、新文案或设置项；过渡层与失败态全部复用现有 `.boot-steps`、`.loading-failed`、`.older-row` 样式与既有文案。
-6. **可观测性（原因码封闭枚举）**：在现有客户端诊断里加一次 `openDecision` 记录，至少含 sessionId、`poolHit/poolFresh/poolStamp/tailReadyAt`、包内事件数、绘制结果；`reason` 只取四个值之一：`fresh_painted`（`poolFresh && !sessionBlank && paintInstantSession()` 产生 `.message`）、`no_pool`（`!poolHit`）、`stale_stamp`（`poolHit` 但 `poolFresh` 假：`poolStamp<=0` 或 `tailReadyAt[id]!==poolStamp`）、`blank_pack`（`poolFresh` 真但 `sessionBlank` 或未画出 `.message`）；`outcome` 只取三个值之一：`painted_first`、`painted_after_fetch`、`timeout_retry`（20 秒重试块出现）。桥对宿主的调用记录 `received/forwardStart/firstByte/end/queueMs/abort` 及同一 traceId。诊断不改用户可见文案。
-7. **预算不变**：不抬 `ASSET_BUDGET_BYTES`（现 332000，硬底 8000；`test/mobile-assets.test.js:1233,1245`）。
+6. **可观测性（原因码封闭枚举）**：在现有客户端诊断里加一次 `openDecision` 记录，至少含 sessionId、`poolHit/poolFresh/poolFull/poolStamp/tailReadyAt`、包内事件数、绘制结果；`reason` 只取五个值之一（2026-12-26 对齐：现役 `lib/pages.js:3444` 因 `99b6a58` 拆 `poolFresh`/`poolFull` 而补入 `pack_not_full`；`openDecision` 另记 `poolFull`）：`fresh_painted`（`poolFull && !sessionBlank && paintInstantSession()` 产生 `.message`，现另要求 `screenFull||tailTopProven`）、`no_pool`（`!poolHit`）、`stale_stamp`（`poolHit` 但 `poolFresh` 假：`poolStamp<=0` 或 `tailReadyAt[id]!==poolStamp`）、`pack_not_full`（`poolFresh` 真但 `poolFull` 假：新鲜包尚未证满屏）、`blank_pack`（`poolFull` 真但 `sessionBlank` 或未画出 `.message`）；`outcome` 只取三个值之一：`painted_first`、`painted_after_fetch`、`timeout_retry`（20 秒重试块出现）。桥对宿主的调用记录 `received/forwardStart/firstByte/end/queueMs/abort` 及同一 traceId。诊断不改用户可见文案。
+7. **预算不变**：不抬 `ASSET_BUDGET_BYTES`（2026-12-26 对齐后的现值 337000；`test/mobile-assets.test.js:1252,1264`；硬底余量 8000 不得下调，抬线须走 WP1 路径③留台账）。
 
 ## 验收场景（假桥注入）
 

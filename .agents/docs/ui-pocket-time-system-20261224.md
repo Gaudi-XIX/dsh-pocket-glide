@@ -39,6 +39,7 @@
 ## 判据（可机械核对）
 
 1. **过程折叠卡补时钟（核心一）**：每张过程折叠卡（`processCardHtml` 产出的 `<details class="thinking">`）在 summary 行内加一节时间，取该卡全部块的宿主 `_time` 的 min 与 max：
+   - **状态注记（2026-12-26 对齐）**：判据 1 已按 2026-12-25 02:12 用户裁定撤回，见文末「范围收窄」；`processCardHtml` summary 不再输出 `.msg-clock`，删除 `.thinking summary .msg-clock` CSS 与相关测试。原文保留作历史留痕，不再作为现行验收依据。
    - min=max（单步卡）：单点 `HH:mm`。
    - min≠max（跨步卡）：同日 `HH:mm–HH:mm`（en `HH:mm-HH:mm`）。
    - 跨日：两端按 `formatMessageClock` 三档规则各带日期（两端档位不同时各自带，格式如 `M月D日 HH:mm–M月D日 HH:mm`）；跨年同理带年。
@@ -74,7 +75,7 @@
 
 8. **视觉零新增**：不新增 CSS 类（时间节点复用 `.msg-clock` 语汇；summary 行内落位允许新增**一条**既有风格的落位规则：`.thinking summary .msg-clock` 的声明集合含 `margin-left:auto`、`font-size:11px`、`color:var(--muted)`、`font-variant-numeric:tabular-nums` 四条——这是判据 1 视觉要求的唯一落点；验收机械核对点按**声明/属性集合**核对（不依赖书写顺序，例如先写 `font-size` 后写 `margin-left:auto` 同样通过），建议按上面顺序书写便于人读；属性全为 `.msg-tail` 现值，不算新视觉体系）、不新增图标/颜色/进度条/设置项/文案 key（`deepDivingFor/dur*` 是恢复旧 key，不算新增）。
 
-9. **预算（贴底警告）**：不抬 `ASSET_BUDGET_BYTES=332000`、`ASSET_MIN_HEADROOM_BYTES=8000`（`test/mobile-assets.test.js:1233,1245`）。当前实测 zh 余 **8000** / en 余 **8033**，恰好贴硬底。页侧毛增估算 ≈0.8–1.0 KB（判据 1 ≈120-180 B、判据 2 ≈600-700 B、判据 4 ≈50-70 B），必须净瘦同量级：量化判据＝**净出字节数 ≥ 本单页侧新增实测值**（回执给实测净增/净减数）；注释剥离已无余量，瘦身走死代码与冗余压缩（`compactShippedJs`，`lib/pages.js:1067`，是现成入口）。**瘦身与加码必须同批落地**（预算断言测终态，zh 恰 0 富余，任何单边落地即红）；确实无法平衡时停下来单独报用户拍板，不得默默抬预算。
+9. **预算（贴底警告）**：不抬 `ASSET_BUDGET_BYTES=337000`（2026-12-26 对齐后的现值）、`ASSET_MIN_HEADROOM_BYTES=8000`（`test/mobile-assets.test.js:1252,1264`；硬底余量 8000 不得下调，抬线须走 WP1 路径③留台账）。当时（2026-12-25 commit `60ac0b06`）实测 zh 余 **8000** / en 余 **8033**，恰好贴硬底。页侧毛增估算 ≈0.8–1.0 KB（判据 1 ≈120-180 B、判据 2 ≈600-700 B、判据 4 ≈50-70 B），必须净瘦同量级：量化判据＝**净出字节数 ≥ 本单页侧新增实测值**（回执给实测净增/净减数）；注释剥离已无余量，瘦身走死代码与冗余压缩（`compactShippedJs`，`lib/pages.js:1067`，是现成入口）。**瘦身与加码必须同批落地**（预算断言测终态，zh 恰 0 富余，任何单边落地即红）；确实无法平衡时停下来单独报用户拍板，不得默默抬预算。
 
 10. **性能边界**：1s 计时器只写 `.turn-status` 的 `textContent`（文本不变时不写），不触发整屏重绘；过程卡时钟在 `processCardHtml` 渲染期算好，不为跳字另开渲染路径。
 
@@ -98,7 +99,7 @@
 - commit `60ac0b06`（父 `971f5ba4`），28 文件 `+460/−94`；已跟踪树干净，仅 `?? .agents/`，未 push、未重启宿主。
 - 目标面 16 文件实跑 `295 tests / 295 pass / 0 fail`（含新增 `test/pocket-time-system.test.js` 12 项与改写后的 `turn-footer-meta` 守卫）。
 - 全量 `npm test` 实跑 `2675 tests / 2671 pass / 2 fail / 2 skipped`；2 红均为已知环境漂移 `test/dsh-client-connection-fallback.test.js:293,:307`（asar `0.3.0-rc.5` vs profile `0.3.0-rc.2`），无新增失败。
-- `node tools/shell-bytes.mjs`：zh `323868 B` 余 **8132** / en `323790 B` 余 **8210**（预算 332000 / 硬底 8000 未改）；实现方实测毛增峰值 zh +2600 / en +2582，净瘦 zh −2732 / en −2759，同批平衡。
+- `node tools/shell-bytes.mjs`：zh `323868 B` 余 **8132** / en `323790 B` 余 **8210**（当时预算 332000 / 硬底 8000，均为 2026-12-25 commit `60ac0b06` 的历史读数；2026-12-26 对齐后的预算现值见判据 9）；实现方实测毛增峰值 zh +2600 / en +2582，净瘦 zh −2732 / en −2759，同批平衡。
 - 核心实现逐项核上：`processCardHtml` summary 末位 `.msg-clock`（chevron 在左，块 `_time` min/max 三档）、`formatElapsed` 位于 `renderMessageTail` 之前、`deepDivingFor`/`dur*` 旧值含尾部 ` ···`、`runningElapsedMs` 只增护栏 + 1 秒出口下限、1s 计时器只改 `.turn-status` 文本、`earlierRowMessage` user/answer 传 `messageTime`、CSS 仅新增 `.thinking summary .msg-clock` 四条声明。
 - AC-5 守卫：改后在旧代码资产上红、新资产绿（实现方实测 19 pass/1 fail 与 20/20；独立核旧 `0b13261b^:lib/pages.js:2011` 出口为 `return turnElapsedShown`，无 1 秒下限，守卫新增的 `Math.max(1000,turnElapsedShown)` 形状钉确有区分力）。
 - 生效条件：宿主重启后手机重开页面拿新壳；真机核验三处——过程折叠卡带时间区间、运行中「深度求索中，用时 X」、更早行带钟。

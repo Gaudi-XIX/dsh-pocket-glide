@@ -47,8 +47,8 @@
 ## 判据（可机械核对）
 
 1. **同步页的「消息」是真步骤，不是装饰**：进页同步页（四步卡）的消息同步与就绪，只在「本次主页将要显示的所有会话的一屏消息」真正就位后才算完成。不得只凭名单/摘要到达、或只凭 ≤10 个预载批次完成就收卡放行。不得设固定停留时长或人为拖卡（不设 500ms 等下限），停留时间只由真实同步进度决定；真同步完可以 1 秒内收卡，没同步完就得留在卡上。
-2. **收卡门＝屏上所有可点会话都有新鲜尾巴或明确终态**：主页首次显示（`#bootOverlay` 收起）前，`titleRowsOnScreen()` 的每个可见会话必须满足：`tailCache` 有 `filled` 包且 `tailArmedAt` / `tailReadyAt` 与当前 `rowStampOf(summary)` 一致；或桥明确终态 `no-cursor` / `subagent` / `unknown`（终态行不要求持有包，也不计入「可直出消息」）。`page-failed` / `agent-busy` / `timeout` 等失败即使达到重试上限也**不算就绪**，不得再借 `tailSettled` 获得放行豁免。收卡门必须驱动现有 `requestVisibleTails` 持续补齐：保留 `TAIL_BATCH_MAX=10`、`TAIL_ROUNDS_MAX=6` 的**单次调用**上限，一轮返回后仍有缺行就再次进入，直到全部收敛或进入判据 4 的 B 类失败态。同一会话 id 在任一时刻不重复在途（沿用 `tailPending` 去重）；不要求全局至多一个在途批次（现网 `renderWorkspaces` 可连续起两批；若实现要加全局串行锁须列入回执）。允许改的客户端容量常量：`TAIL_CACHE_MAX` 改为足够大的**纯数字常量**（84 行夹具下 ≥84，建议 ≥128 留余量；保持 `const TAIL_CACHE_MAX=<数字>` 字面格式，少动既有按字面量正则抽取它的测试与沙箱注入；若改用动态表达式，须同批更新抽取测试并列回执）。不得改 `BOOT_PRELOAD_CAP=10`、`BOOT_PAYLOAD_CAP_BYTES=300000`、`ASSET_BUDGET_BYTES=332000` 来规避。失败计数沿用 `TAIL_RETRY_MAX=3`（每行每行戳独立计数，行戳变即清零重来）。不得放宽 `tailReadyAt === rowStampOf` 的新鲜度门槛，不拿旧包、空包或假 0 顶数。
-3. **收卡后落地即直开**：主页出现后，点开任意可见会话：`poolFresh` 为真 → `paintInstantSession()` 直接出消息，0 次 `session.tails` / `session.history` RPC，不出现 `#syncOverlay`「正在同步最新的消息」，原因码 `fresh_painted`。落地后若某会话行戳因新消息前进，由既有列表/事件轮询经 `requestVisibleTails` 的后台腿把该行尾巴刷新到新行戳；用户恰好在其刷新完成前点开时，沿用既有单飞请求原地补齐，不得重新盖上「正在同步最新的消息」全屏遮罩（会话内既有骨架等待态仍受 `ui-sync-overlay-bounded-20261224.md` 约束）。
+2. **收卡门＝屏上所有可点会话都有新鲜尾巴或明确终态**：主页首次显示（`#bootOverlay` 收起）前，`titleRowsOnScreen()` 的每个可见会话必须满足：`tailCache` 有 `filled` 包且 `tailArmedAt` / `tailReadyAt` 与当前 `rowStampOf(summary)` 一致；或桥明确终态 `no-cursor` / `subagent` / `unknown`（终态行不要求持有包，也不计入「可直出消息」）。`page-failed` / `agent-busy` / `timeout` 等失败即使达到重试上限也**不算就绪**，不得再借 `tailSettled` 获得放行豁免。收卡门必须驱动现有 `requestVisibleTails` 持续补齐：保留 `TAIL_BATCH_MAX=10`、`TAIL_ROUNDS_MAX=6` 的**单次调用**上限，一轮返回后仍有缺行就再次进入，直到全部收敛或进入判据 4 的 B 类失败态。同一会话 id 在任一时刻不重复在途（沿用 `tailPending` 去重）；不要求全局至多一个在途批次（现网 `renderWorkspaces` 可连续起两批；若实现要加全局串行锁须列入回执）。允许改的客户端容量常量：`TAIL_CACHE_MAX` 改为足够大的**纯数字常量**（84 行夹具下 ≥84，建议 ≥128 留余量；保持 `const TAIL_CACHE_MAX=<数字>` 字面格式，少动既有按字面量正则抽取它的测试与沙箱注入；若改用动态表达式，须同批更新抽取测试并列回执）。不得改 `BOOT_PRELOAD_CAP=10`、`BOOT_PAYLOAD_CAP_BYTES=300000`、`ASSET_BUDGET_BYTES=337000`（2026-12-26 对齐后的现值；硬底余量 8000 不得下调，抬线须走 WP1 路径③留台账）来规避。失败计数沿用 `TAIL_RETRY_MAX=3`（每行每行戳独立计数，行戳变即清零重来）。不得放宽 `tailReadyAt === rowStampOf` 的新鲜度门槛，不拿旧包、空包或假 0 顶数。
+3. **收卡后落地即直开**：主页出现后，点开任意可见会话：现役直进门槛为 `poolFull` 且 `screenFull(visibleMessages(windowEvents()))||tailTopProven(id,poolStamp)`（`lib/pages.js:3441-3443`，`poolFull = poolFresh && (!tvp()||tv.full===poolStamp)`），满足时 `paintInstantSession()` 直接出消息，0 次 `session.tails` / `session.history` RPC，不出现 `#syncOverlay`「正在同步最新的消息」，原因码 `fresh_painted`；未满屏时 `reason=pack_not_full`，`primeNextPage` 在 `poolFull&&!painted` 窄分支首帧后至多非阻塞补一页并锁滚动，`painted` 门槛未放宽。落地后若某会话行戳因新消息前进，由既有列表/事件轮询经 `requestVisibleTails` 的后台腿把该行尾巴刷新到新行戳；用户恰好在其刷新完成前点开时，沿用既有单飞请求原地补齐，不得重新盖上「正在同步最新的消息」全屏遮罩（会话内既有骨架等待态仍受 `ui-sync-overlay-bounded-20261224.md` 约束）。
 4. **主页卡失败态单列（唯一真值表）**：主页收卡前不套会话内 5/15/20 自链。失败类别、卡片可见性、展示、重试动作与代码出口按下表唯一取值：
 
 | 类别 | 触发 / 现网现场 | `#bootOverlay` | 用户看到 | 重试 / 恢复 | 允许收卡？ |
@@ -67,7 +67,7 @@
    - **点击委托**：由 `#bootOverlay` 作用域内的委托监听（`e.target.closest('[data-boot-retry]')`）接收，执行「清失败计数/失败标记 → 重新进入收卡门」；不复用只绑在 `$('messages')` 上的 `[data-reload]` 委托（`:3723`）。
    - **位置**：`.loading-failed` 与重试按钮必须渲染在 `#bootOverlay .card` 内，不得写进隐藏的 `#messages`。
 7. **可观测性**：沿用 `ui-sync-overlay-bounded-20261224.md` 判据 6 的 `openDecision`（sessionId、poolHit/poolFresh/poolStamp/tailReadyAt、包内事件数、reason/outcome），并新增收卡记录（如 `bootRelease`：触发出口、可见行数、新鲜包数、终态数、缺包数、收卡耗时）；`entry tl` 的 `c` 口径补上新鲜度（或用新字段）以便事后核对。诊断不改用户可见文案。
-8. **预算边界（两本账分开）**：壳资产预算不抬（`ASSET_BUDGET_BYTES=332000`、`ASSET_MIN_HEADROOM_BYTES=8000`，`test/mobile-assets.test.js:1233,1245`）；boot 载荷上限 `BOOT_PAYLOAD_CAP_BYTES=300000`（`lib/bridge.js:1469`）与 `BOOT_PRELOAD_CAP=10` 不改，壳字节有余量不能当作可动 boot 载荷的依据。可改的仅客户端容量/计数常量（`TAIL_CACHE_MAX` 等）与收卡流程；改动后须实测壳字节 zh/en 余量仍 ≥8000。
+8. **预算边界（两本账分开）**：壳资产预算不抬（`ASSET_BUDGET_BYTES=337000`，2026-12-26 对齐后的现值；`ASSET_MIN_HEADROOM_BYTES=8000`，`test/mobile-assets.test.js:1252,1264`；硬底余量 8000 不得下调，抬线须走 WP1 路径③留台账）；boot 载荷上限 `BOOT_PAYLOAD_CAP_BYTES=300000`（`lib/bridge.js:1469`）与 `BOOT_PRELOAD_CAP=10` 不改，壳字节有余量不能当作可动 boot 载荷的依据。可改的仅客户端容量/计数常量（`TAIL_CACHE_MAX` 等）与收卡流程；改动后须实测壳字节 zh/en 余量仍 ≥8000。
 
 ## 验收场景（假桥 / 假时钟）
 
@@ -82,7 +82,7 @@
    b) **B 类逐行失败**：一行在假桥持续返回 `page-failed`（或 `agent-busy` / `timeout` / 该行所在批次 RPC 失败）→ 累计失败达 `TAIL_RETRY_MAX=3` 时 `#bootOverlay` 仍可见；卡内 `#bootOverlay .card` 出现唯一 `.loading-failed`（`L.loadFailed`）与重试按钮（`[data-boot-retry]`，文案 `L.retry`）；不得写进隐藏的 `#messages`；失败行不得进 `tailSettled` 放行；主页不露出；失败态期间无自动重试请求。重试必须经真实可交互路径断言：该按钮计算样式 `pointer-events` 非 `none`（含父层 `#bootOverlay` 为 `none` 时的覆盖规则），用 click 事件从按钮冒泡到 `#bootOverlay` 委托触发——不能只直调内部函数；点击后清失败计数并重进收卡门，假桥此次成功补齐 → 84 行就绪后才收卡；收卡或离开失败态后按钮不再可命中（恢复父层透传）。隧道失效时文案为 `L.tunnelGone` + `L.retry`。
    c) **C 类顶层数据异常**：非 `timeout/transport/disconnected` 的数据异常走既有 `ovFail` → `#bootOverlay` 收起，`#listError` 显示既有错误文本，无新增重试按钮；不得宣称已就绪。
 6. 真同步完的小数据集（全部尾巴立即可得）：允许 1 秒内收卡，不加任何固定延时——证明没有人为下限。
-7. 目标测试与全量 `npm test` 通过；壳字节 zh/en 余量均 ≥8000；`ASSET_BUDGET_BYTES=332000`、`BOOT_PAYLOAD_CAP_BYTES=300000`、`BOOT_PRELOAD_CAP=10` 均未改；boot 首发包字节不增（新门不加字段），若增须说明来源；`openDecision` 与 `bootRelease` 诊断输出的断言通过。
+7. 目标测试与全量 `npm test` 通过；壳字节 zh/en 余量均 ≥8000；`ASSET_BUDGET_BYTES=337000`（2026-12-26 对齐后的现值；硬底余量 8000 不得下调，抬线须走 WP1 路径③留台账）、`BOOT_PAYLOAD_CAP_BYTES=300000`、`BOOT_PRELOAD_CAP=10` 均未改；boot 首发包字节不增（新门不加字段），若增须说明来源；`openDecision` 与 `bootRelease` 诊断输出的断言通过。
 
 ## 不做什么
 
