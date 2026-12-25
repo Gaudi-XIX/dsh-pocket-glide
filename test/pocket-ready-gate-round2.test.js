@@ -320,7 +320,8 @@ test('场景 A：prewarm 缺 team/BOT 时，空 DOM 与 team=0 都不放行；fa
   assert.ok(rel, 'bootRelease 出现')
   assert.ok(rel.detail.visible > 0 && rel.detail.visible === workspacesHost.rowCount, 'visible > 0 且等于屏上可点行数')
   assert.deepEqual(rel.detail.bot, { visible: 8, fresh: 8, terminal: 0, missing: 0 })
-  assert.match(js, /applyBootData\(b\);boot=b;ovPaint\(sm\);ovEnter\(\)/, 'fast boot 补位后进入收卡门')
+  assert.match(js, /if\(trustedTeam\)\{applyBootData\(b\);boot=b;ovPaint\(sm\)\}/, 'fast boot 带 BOT 名册就先吸收并画列表，不因尾巴未齐把 bwp 钉死')
+  assert.match(js, /trustedTeam&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{ovEnter\(\);return\}/, '完整摘要才直接进入收卡门')
   assert.match(js, /typeof renderWorkspaces==='function'&&typeof workspaces!=='undefined'&&workspaces\.length\)renderWorkspaces\(\)/,
     'fast boot 补位后立刻真画列表，不再等 6 秒标题腿')
 })

@@ -257,6 +257,35 @@ test('AC1c-b one shot only: a team-less fast payload paints numbers, settles pen
   assert.equal(note.innerHTML, undefined, 'the one-shot block writes no cold-return copy')
 })
 
+test('AC1c-b2 a team-bearing fast payload with incomplete tails still reaches applyBootData', async () => {
+  const note = {}
+  const bootOv = { hidden: false }
+  const applied = []
+  const painted = []
+  let entered = 0
+  let pending = 0
+  const fixtures = {
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ws: { items: [] }, sess: { items: [] }, team: { updatedAt: 1 },
+        stageSummary: { ready: true, syncReady: false, workspaces: 4, sessions: 10, bots: 6, botSessions: 6, rooms: 0, messages: null },
+      }),
+    }),
+    applyBootData: (b) => applied.push(b),
+    bootOv, note,
+    sink: { paint: (s) => painted.push(s), enter: () => { entered += 1 }, pending: () => { pending += 1 } },
+  }
+  const { timers } = runPollBlock(fixtures)
+  const tick = timers.shift()
+  await tick.fn()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(applied.length, 1, 'team + rows must land even when tails are still syncing')
+  assert.equal(painted.length, 1, 'the numbers that exist still get painted')
+  assert.equal(pending, 1, 'incomplete tails take the pending exit')
+  assert.equal(entered, 0, 'incomplete tails do not enter the landing')
+})
+
 test('AC1c-c the unload hook and the one-shot tick both clear the poll timer', async () => {
   // 单拍后 timer 的生命周期只剩两段：挂上（0 ms 首拍）→ 拍到自己清 / 页面卸载清。
   const note = {}

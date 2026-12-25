@@ -134,7 +134,10 @@ test('t15: the full-summary card paints all four cells before the ladder runs', 
 
 test('t11: the fast reconcile enters only on team + full summary, after painting the cells', () => {
   // 2026-12-10（本卡）：ovEnter 仍过门，gated 返回后要补一手 ovPendingSettle，否则 return 吞掉 :4181。
-  assert.match(pageSrc, /if\(b\.team&&typeof b\.team==='object'&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{applyBootData\(b\);boot=b;ovPaint\(sm\);ovEnter\(\);return\}/)
+  // 2026-12-25：带 team 但尾巴未齐的 fast boot 也要先 applyBootData（清 bwp），
+  // 完整摘要只决定能否直接 enter；否则 bwp 钉死在 pending，收卡门永远不放行。
+  assert.match(pageSrc, /if\(trustedTeam\)\{applyBootData\(b\);boot=b;ovPaint\(sm\)\}/)
+  assert.match(pageSrc, /if\(trustedTeam&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{ovEnter\(\);return\}/)
   assert.match(pageSrc, /const ovPaint=\(s\)=>\{if\(s\)ovData\(s\)/)
 })
 
