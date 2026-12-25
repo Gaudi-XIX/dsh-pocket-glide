@@ -3,6 +3,7 @@
 ## 一、复述
 
 修订稿保留一审方向：快路径不放宽水印校验、`#syncOverlay` 复用 `armSkeletonWatchdog` 5/15/20 秒自链、视觉零新增、预算不变、不声称宿主 30 秒长尾已修。相对一审新增：判据 2 改为无条件不变量（`#messages` 一旦出现 `.message:not(.earlier-msg)` 或 `transcriptHasContent()` 为真即收起 `#syncOverlay`，不等计时器、不受 `entryToken===kr` 限制、不依赖 `transcriptOwner!==id`），验收场景 3 注入「消息上屏后重入」；判据 4 写死 `attempt>3`（5/10/15/20 四个拍点）、`fillTail` 的 `jn` Map、`loadHistory` 的 `hJob/hKey`、`RPC_TIMEOUT_MS=12000` / `RPC_SLOW_TIMEOUT_MS=180000`；判据 6 封闭原因码四值与结果三值，验收 2 逐类绑定；事实基线与判据 3 补准 `:3345`/`:3294`，改为点重试走 `[data-reload]`、不重盖遮罩。
+状态注记（2026-12-26 对齐）：原因码现为五值（补 pack_not_full）、直进门槛现为 poolFull 且 screenFull||tailTopProven，见 ui-sync-overlay-bounded-20261224.md 与 ui-pocket-ready-gate-20261225.md；本段为一审当时留痕。
 
 ## 二、判定
 
