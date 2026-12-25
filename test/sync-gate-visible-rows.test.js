@@ -82,6 +82,7 @@ function gateSandbox({ rows, lastTimes = {}, bootTails }) {
     const expandedWsIds=new Set(['w']),revealedLists=new Map(),workspaces=[{workspaceId:'w',sessionIds:sessionSummaries.map(r=>r.sessionId)}]
     const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length
     ${body}
+    lr=sessionSummaries.length
     if(boot)applyBootTails(boot)
     return {
       ready: () => visibleRowsReady(), stat: () => tStat(), absorbTail, applyBootTails, sortAtOf, lastMessageAtOf,
@@ -214,6 +215,7 @@ function pullSandbox({ rows, visible, tails = {}, bootTails, lastTimes = {}, sto
     let activeSession=seedActiveSession
     let tailRound=Promise.resolve()
     ${body}
+    lr=sessionSummaries.length
     ${store ? 'loadTailBase()' : ''}
     if(boot)applyBootTails(boot)
     return {

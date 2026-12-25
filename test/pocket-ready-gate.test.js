@@ -334,7 +334,7 @@ function makeHarness() {
       const box=$('messages'),ln=box?box.querySelector('.turn-status'):null;
       if(ln)ln.textContent=agentRunning?statusLabel():'';
     }`,
-    `return { applyBootData, jt, requestVisibleTails, tIdle, tStat, visibleRowsReady, openSession, olderButtonHtml, gK, qj, visibleMessages, tailCache, tailArmedAt, tailReadyAt, expandedWsIds, noSyncIds, noSyncWsIds, titleRowsOnScreen, eT, getState:()=>state }`,
+    `return { applyBootData, jt, requestVisibleTails, tIdle, tStat, visibleRowsReady, openSession, olderButtonHtml, gK, qj, visibleMessages, tailCache, tailArmedAt, tailReadyAt, expandedWsIds, noSyncIds, noSyncWsIds, titleRowsOnScreen, eT, setPainted:(n)=>{lr=n}, getState:()=>state }`,
   ].join('\n')
   const api = new Function('scope', `with(scope){${body}}`)(proxy)
   const boot = {
@@ -358,7 +358,7 @@ function makeHarness() {
 test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放行，补齐后收卡并按板块上报', async () => {
   const h = makeHarness()
   const { api, state, boot, askedTails, beacons, calls, line, messagesBox } = h
-  api.applyBootData(boot)
+  api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
 
   // 真实 applyBootData 写出的展开集合与 noSync 集合：BOT 卡展开，DS Bot 普通工作区不展开。
   assert.ok(state.expandedWsIds.has('bot:bot'), 'BOT 卡必须展开')
@@ -450,7 +450,7 @@ test('只有 BOT 行可见、普通工作区可见行为 0 时：BOT 未就绪�
   ]
   boot.sess.items = boot.sess.items.filter((r) => r.sessionId !== 'n1' && r.sessionId !== 'n2')
   boot.tails = {}
-  api.applyBootData(boot)
+  api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
   const st = api.tStat()
   assert.equal(st.ws.v, 0, '普通工作区可见行为 0')
   assert.equal(st.ws.m, 0, '普通工作区没有可点行，不欠账')
@@ -477,7 +477,7 @@ test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自�
   // b0：boot 尾包 2 条（seq 6,7），会话还有更早三页（4,5 / 3 / 1,2）——qj 在第二页后收束，hasMore 仍为真。
   boot.tails.b0 = { updatedAt: NOW, seq: h.stampOf('b0'), events: [6, 7].map((k) => userMsg(`b0-${k}`, NOW - 1000 + k, k)), lastMessageAt: NOW }
   h.historyPages.b0 = [[4, 5], [3], [1, 2]]
-  api.applyBootData(boot)
+  api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
   await api.jt()
 
   const c0 = api.tailCache.get('b0')
@@ -525,7 +525,7 @@ test('会话短于一屏：拉到会话开头即到顶（acc.done），门照常
   boot.sess.items.find((r) => r.sessionId === 'b0').projections.asOfSeq = 9
   boot.tails.b0 = { updatedAt: NOW, seq: h.stampOf('b0'), events: [4, 5].map((k) => userMsg(`b0-${k}`, NOW - 1000 + k, k)), lastMessageAt: NOW }
   h.historyPages.b0 = []
-  api.applyBootData(boot)
+  api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
   await api.jt()
 
   const c0 = api.tailCache.get('b0')
@@ -560,7 +560,7 @@ test('boot 尾包吸收后 tailCache 非空，entry tl c 口径 = 已 filled 且
   // 行戳领先包内事件 seq（投影水位含非消息记录）：boot 尾包 hit.seq 盖的是行戳，不是事件 seq。
   for (const [id, seq] of Object.entries({ b0: 9, b1: 9, n1: 8, n2: 6 })) boot.sess.items.find((r) => r.sessionId === id).projections.asOfSeq = seq
   for (const id of Object.keys(boot.tails)) boot.tails[id].seq = h.stampOf(id)
-  api.applyBootData(boot)
+  api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
   const preloaded = ['b0', 'b1', 'n1', 'n2']
   assert.equal(api.tailCache.size, 4, 'boot 尾包 4 行全部落进 tailCache')
   for (const id of preloaded) {

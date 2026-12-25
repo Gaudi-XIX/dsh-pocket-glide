@@ -115,7 +115,7 @@ function makePage(options = {}) {
     extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
     tailHelpers(SHIPPED),
     extractFunction(SHIPPED, 'ladderRun'),
-    `applyBootTails(PRELOAD);`,
+    `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;`,
     cardSource(),
     `return {ovFail,ovState,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
   ].join('\n')
