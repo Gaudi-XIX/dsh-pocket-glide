@@ -84,7 +84,7 @@ function tailEnv(seed = {}) {
   }
   const notes = []
   const build = new Function(
-    'localStorage', 'contentBlocks', 'eventSeq', 'noteSessionMessageAt',
+    'localStorage', 'contentBlocks', 'eventSeq', 'noteSessionMessageAt', 'sessionSummaries',
     // 屏尺另有专测（test/screen-fill-window.test.js）；这一档只验水印形状，落包不裁。
     'const trimTo=(pack)=>pack\n' + TAIL_SRC + '\nreturn {tailCache,tailArmedAt,tailHave,absorbTail,loadTailBase,saveTailBase,tailPack,extractTail,TAIL_BASE_MAX,TAIL_BASE_KEY}'
   )
@@ -92,7 +92,8 @@ function tailEnv(seed = {}) {
     localStorage,
     (blocks) => (Array.isArray(blocks) ? blocks : []).map((b) => ({ kind: b.type, text: b.text })),
     eventSeq,
-    (id, time) => notes.push([id, time])
+    (id, time) => notes.push([id, time]),
+    []
   )
   return { ...api, store, notes, base: () => JSON.parse(store.get(KEY) || '{}') }
 }

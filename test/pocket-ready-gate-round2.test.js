@@ -320,8 +320,8 @@ test('场景 A：prewarm 缺 team/BOT 时，空 DOM 与 team=0 都不放行；fa
   assert.ok(rel, 'bootRelease 出现')
   assert.ok(rel.detail.visible > 0 && rel.detail.visible === workspacesHost.rowCount, 'visible > 0 且等于屏上可点行数')
   assert.deepEqual(rel.detail.bot, { visible: 8, fresh: 8, terminal: 0, missing: 0 })
-  assert.match(js, /if\(trustedTeam\)\{applyBootData\(b\);boot=b;ovPaint\(sm\)\}/, 'fast boot 带 BOT 名册就先吸收并画列表，不因尾巴未齐把 bwp 钉死')
-  assert.match(js, /trustedTeam&&sm&&typeof ovFull==='function'&&ovFull\(sm\)\)\{ovEnter\(\);return\}/, '完整摘要才直接进入收卡门')
+  assert.match(js, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;ovPaint\(sm\)\}/, 'fast boot 带 BOT 名册或 botPending 已落定就先吸收并画列表，不因尾巴未齐把 bwp 钉死')
+  assert.match(js, /if\(t&&sm&&ovFull\(sm\)\)\{ovEnter\(\);return\}/, '完整摘要才直接进入收卡门')
   assert.match(js, /typeof renderWorkspaces==='function'&&typeof workspaces!=='undefined'&&workspaces\.length\)renderWorkspaces\(\)/,
     'fast boot 补位后立刻真画列表，不再等 6 秒标题腿')
 })
@@ -439,6 +439,21 @@ test('session.tails 吸收后不无条件起 fillTail：已带 full 或空页答
   await h2.api.requestVisibleTails(h2.workspacesHost)
   await settle()
   assert.equal(h2.historyCalls.length, 0, '已 full 的行再吸收不重证满屏')
+})
+
+test('BOT 行没有 asOfSeq 时，session.tails 的 seq 不得盖成行戳', async () => {
+  const h = makeHarness({ botCount: 8, normalCount: 0 })
+  for (const row of h.botRows) delete row.projections.asOfSeq
+  h.api.applyBootData({ ...h.fastBoot, tails: {} })
+  h.api.renderWorkspaces()
+  // 桥的尾巴 seq 是事件序号；行上没有 asOfSeq 时收卡水位是 updatedAt。
+  h.setTailsFor((id) => h.fastBoot.tails[id])
+  await h.api.requestVisibleTails(h.workspacesHost)
+  await settle()
+  assert.equal(h.api.visibleRowsReady(), true, '水位改用行 updatedAt 后应放行')
+  for (const row of h.botRows) {
+    assert.equal(h.api.tailCache.get(row.sessionId).full, row.updatedAt, `${row.sessionId} full 必须等于行戳`)
+  }
 })
 
 function stateMeasureNeverFull(api) {

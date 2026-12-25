@@ -84,6 +84,7 @@ function runPollBlock(fixtures) {
     setTimeout: (fn, ms) => { const id = ++seq; timers.push({ id, fn, at: ms }); return id },
     clearTimeout: (id) => { const at = timers.findIndex((entry) => entry.id === id); if (at >= 0) timers.splice(at, 1) },
     applyBootData: fixtures.applyBootData,
+    teamState: fixtures.teamState ?? null,
     bootOv: fixtures.bootOv,
     document: { querySelectorAll: () => [] },
     syncRowClock: () => {},
@@ -106,9 +107,9 @@ function runPollBlock(fixtures) {
     outer,
     raw,
   ].join('\n')
-  const names = ['window', 'fetch', 'setTimeout', 'clearTimeout', 'applyBootData', 'bootOv', 'document', 'syncRowClock', 'refreshUnreadBadges', 'L', '$', 'sink']
+  const names = ['window', 'fetch', 'setTimeout', 'clearTimeout', 'applyBootData', 'teamState', 'bootOv', 'document', 'syncRowClock', 'refreshUnreadBadges', 'L', '$', 'sink']
   const run = new Function(...names, body)
-  run(scope.window, scope.fetch, scope.setTimeout, scope.clearTimeout, scope.applyBootData, scope.bootOv, scope.document, scope.syncRowClock, scope.refreshUnreadBadges, scope.L, scope.$, scope.sink)
+  run(scope.window, scope.fetch, scope.setTimeout, scope.clearTimeout, scope.applyBootData, scope.teamState, scope.bootOv, scope.document, scope.syncRowClock, scope.refreshUnreadBadges, scope.L, scope.$, scope.sink)
   return { timers, pagehide }
 }
 
@@ -284,6 +285,30 @@ test('AC1c-b2 a team-bearing fast payload with incomplete tails still reaches ap
   assert.equal(painted.length, 1, 'the numbers that exist still get painted')
   assert.equal(pending, 1, 'incomplete tails take the pending exit')
   assert.equal(entered, 0, 'incomplete tails do not enter the landing')
+})
+
+test('AC1c-b3 a team-less fast payload with an inline team still reaches applyBootData', async () => {
+  const note = {}
+  const bootOv = { hidden: false }
+  const applied = []
+  const fixtures = {
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({
+        ws: { items: [] }, sess: { items: [] }, botPending: false,
+        stageSummary: { ready: true, syncReady: true, workspaces: 1, sessions: 1, bots: null, botSessions: null, rooms: null, messages: null },
+      }),
+    }),
+    applyBootData: (b) => applied.push(b),
+    teamState: { bots: [] },
+    bootOv, note,
+    sink: { paint: () => {}, enter: () => {}, pending: () => {} },
+  }
+  const { timers } = runPollBlock(fixtures)
+  const tick = timers.shift()
+  await tick.fn()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(applied.length, 1, 'team-less fast boot must still land data to clear bwp when inline team exists')
 })
 
 test('AC1c-c the unload hook and the one-shot tick both clear the poll timer', async () => {
