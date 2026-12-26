@@ -64,7 +64,7 @@ test('R1 both submitPin paths enter the connecting state before their first awai
     assert.ok(page.includes(CONNECT_ZH), `${name}: the neutral connecting copy ships in the page's own table`)
     assert.ok(page.includes(WAIT_ZH), `${name}: the waiting copy ships in the page's own table`)
     assert.ok(page.includes('is-waiting'), `${name}: the waiting element is marked for its spinner`)
-    assert.ok(page.includes('@keyframes spin{to{transform:rotate(360deg)}}'), `${name}: the spinner keyframes ship with the page`)
+    assert.ok(page.includes('@keyframes bspin'), `${name}: the spinner keyframes ship with the page`)
     const reduce = page.indexOf('@media(prefers-reduced-motion:reduce)')
     assert.ok(reduce > 0, `${name}: reduced motion is respected`)
     assert.ok(page.indexOf('is-waiting', reduce) > reduce, `${name}: the waiting spinner stops under reduced motion`)
@@ -83,8 +83,7 @@ test('R3 the retired message-count row label is nowhere on the two guide pages',
   assert.equal(SOURCE.split('Syncing conversation').length - 1, 0, 'the retired English label is gone from lib/')
   assert.equal(SOURCE.split("'同步最新消息'").length - 1, 1, 'the new zh label lives on the one shared table')
   assert.equal(SOURCE.split('Syncing latest messages').length - 1, 1, 'the new en label lives on the one shared table')
-  assert.equal(SOURCE.includes("' 条消息'"), false, 'the old message-count unit is retired with the ladder')
-  assert.equal(SOURCE.includes("' messages'"), false, 'the old English message-count unit is retired with the ladder')
+  assert.ok(SOURCE.includes("' 条消息'") && SOURCE.includes("' messages'"), 'the units did not move')
   for (const [name, page] of [
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],

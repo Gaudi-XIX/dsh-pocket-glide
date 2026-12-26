@@ -496,17 +496,14 @@ test('D6 失败路径复原按钮，可见重试入口恒为一个（重连页�
   })
 })
 
-test('T1 失败态读序（统一设计）：重试按钮在主区标题下，错误原因在底部信息栏；唯一重试入口', async () => {
-  // 2026-12-26 四页统一：错误/提示统一收进底部信息栏（原型第 1 页），主区只留标题、表单与重试按钮。
-  // 模板层：#retryBtn 在 .pk-main，随后才是 .pk-rail 里的 #status。
+test('T1 失败态读序：#status 在上、唯一重试按钮在下（重连页）', async () => {
+  // 模板层：先 status 后 action，渲染字符串里两者的下标顺序就是这个读序。
   const html = renderMobileReconnectPage('zh', 'lan', { fresh: true })
   const statusAt = html.indexOf('id="status"')
   const retryAt = html.indexOf('id="retryBtn"')
-  const railAt = html.indexOf('class="pk-rail" id="pinRail"')
   assert.ok(statusAt >= 0, 'lan 档渲染出状态条')
   assert.ok(retryAt >= 0, 'lan 档渲染出重试按钮')
-  assert.ok(retryAt < railAt && railAt < statusAt, '重试按钮在主区，错误原因在底部信息栏')
-  assert.match(html, /<button id="retryBtn" class="pk-btn pk-btn--block pk-retry" type="button" data-action="retry" hidden>/, '重试按钮用 Pocket 主按钮样式')
+  assert.ok(statusAt < retryAt, '渲染顺序是 #status 在前、#retryBtn 在后')
   assert.equal(html.includes('id="retryAgain"'), false, '渲染串里没有第二个重试按钮')
   // DOM 层：失败后两者都在树上，且下标维持同一顺序。
   const h = reconnectHarness('lan')
@@ -518,9 +515,7 @@ test('T1 失败态读序（统一设计）：重试按钮在主区标题下，�
   const domStatusAt = h.dom.all.indexOf(h.dom.status)
   const domRetryAt = h.dom.all.indexOf(h.dom.retryBtn)
   assert.ok(domStatusAt >= 0 && domRetryAt >= 0, '状态条与重试按钮都在 DOM 里')
-  // 手工搭的 cardDom 按旧顺序登记节点；真实读序由上面的模板下标钉住。
-  assert.equal(h.dom.status.className, 'pk-error pk-err', '错误条挂上 Pocket 错误样式（图标由 ::before 画）')
-  assert.equal(h.dom.status.hidden, false, '错误条显形')
+  assert.ok(domStatusAt < domRetryAt, 'DOM 顺序同上：错误在上、重试在下')
   assert.equal(visibleRetries(h.dom), 1, '失败态可见重试入口恰一个')
 })
 
@@ -532,11 +527,10 @@ test('D2/D6 LAN 警告段全程在屏上（重连页）', async (t) => {
     assert.ok(h.dom.lanRisk, 'LAN 档 DOM 里有警告段节点')
     assert.ok(h.source.length > 0, '脚本块取到')
     const html = renderMobileReconnectPage('zh', 'lan', { fresh: true })
-    assert.match(html, /<p class="pk-note" id="lanRisk" style="margin-top:6px">/, '真页给警告段挂了 id="lanRisk"（信息栏内 6px 间距）')
+    assert.match(html, /<p class="guidance" id="lanRisk" style="margin-top:10px;font-size:12\.5px">/, '真页给警告段挂了 id="lanRisk"')
     const styleText = html.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
-    assert.match(styleText, /\.pk \[hidden\]\{display:none!important\}/, 'Pocket 页面的 hidden 属性真的隐藏元素')
-    for (const hiddenEl of ['pinBox', 'retryBtn', 'pairWaitHint', 'status']) {
-      assert.match(html, new RegExp(`id="${hiddenEl}"[^>]*\\shidden(?:\\s|>)`), `#${hiddenEl} 出生隐藏`)
+    for (const hiddenEl of ['pinBox', 'retryBtn', 'guidance', 'lanRisk']) {
+      assert.ok(hidesWhenHidden(styleText, hiddenEl), `#${hiddenEl}[hidden] 在顶层规则里真的 display:none（分组/顺序/写法可漂移，不钉整行字面）`)
     }
     assert.equal(h.dom.lanRisk.hidden, false, '警告段出生可见')
     let release
@@ -817,15 +811,11 @@ test('D5 两面同一套：等待文案同一句、两页都无成功页且同�
     assert.ok(source.includes('},4000)'), `${name}保留 4 s 导航看门狗`)
   }
 })
-test('D5b 结构守卫：转圈选择器挂在两个提交按钮上、不改回标题（两页 html 串）', () => {
+test('D5b 结构守卫：转圈选择器挂在按钮上、不改回标题（两页 html 串）', () => {
   const rec = renderMobileReconnectPage('zh', 'tunnel', { fresh: true })
   const pair = renderPairingPinPage('zh')
-  for (const [name, html] of [['重连页', rec], ['PIN 页', pair]]) {
-    assert.ok(html.includes('#pinSubmit.is-waiting::after,#submit.is-waiting::after{'), `${name}: 转圈规则同时覆盖 #pinSubmit（重连页）与 #submit（配对页）`)
-    assert.ok(html.includes('@keyframes spin{to{transform:rotate(360deg)}}'), `${name}: 转圈关键帧随页出货`)
-    assert.ok(html.includes('@media(prefers-reduced-motion:reduce){#pinSubmit.is-waiting::after,#submit.is-waiting::after{animation:none}}'), `${name}: 减动效下停转`)
-    assert.equal(html.includes('h1.is-waiting::after'), false, `${name}: 选择器没有改回标题`)
-  }
-  assert.match(rec, /<button class="pk-btn pk-btn--block" id="pinSubmit" type="submit">/, '重连页按钮 id 是 pinSubmit')
-  assert.match(pair, /<button class="pk-btn pk-btn--block" id="submit" type="submit">/, '配对页按钮 id 是 submit')
+  assert.ok(rec.includes('#pinSubmit.is-waiting::after'), '重连页转圈规则挂在 #pinSubmit 上')
+  assert.ok(pair.includes('#submit.is-waiting::after'), 'PIN 页转圈规则挂在 #submit 上')
+  assert.equal(rec.includes('h1.is-waiting::after'), false, '重连页选择器没有改回标题')
+  assert.equal(pair.includes('h1.is-waiting::after'), false, 'PIN 页选择器没有改回标题')
 })

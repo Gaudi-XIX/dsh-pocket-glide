@@ -310,7 +310,7 @@ test('neither guide page preloads a read batch; neither walks a ladder', () => {
   assert.ok(pin.includes('markBooted();'), 'pairing still marks the boot before handing off')
   assert.ok(pin.includes("location.replace('/')"), 'pairing still hands off to the landing page (R1)')
   for (const [name, html] of [['pairing', pin], ['reconnect', reconnect]]) {
-    assert.equal(html.includes('class="boot-step'), false, `${name} paints no ladder row（共享样式表可由默认隐藏的主页壳复用）`)
+    assert.equal(html.includes('boot-step'), false, `${name} paints no ladder row`)
     assert.equal(html.includes('STAGE_ROWS'), false, `${name} carries no row table`)
     assert.equal(html.includes('stageRunner(openRow)'), false, `${name} has no row runner`)
     assert.equal(html.includes('gateLadder()'), false, `${name} has no ladder gate call`)

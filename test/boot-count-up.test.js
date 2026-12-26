@@ -25,7 +25,7 @@ test('neither bootstrap page ships a ladder rail, but both still connect and han
     ['pairing', renderPairingPinPage('zh', null, {})],
   ]) {
     const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join('\n')
-    assert.equal(html.includes('class="boot-step'), false, `${name}: no ladder row markup（统一设计的两行样式只在主页卡，由默认隐藏的壳复用）`)
+    assert.equal(html.includes('boot-step'), false, `${name}: no ladder CSS or row markup`)
     assert.equal(scripts.includes('STAGE_ROWS'), false, `${name}: no row table`)
     assert.equal(count(scripts, 'gateLadder();'), 0, `${name}: no ladder gate call`)
     assert.equal(scripts.includes('stageRunner(openRow)'), false, `${name}: no row runner`)
@@ -60,7 +60,7 @@ test('the two guide pages ship no ladder rows at all', () => {
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],
   ]) {
-    assert.equal(html.includes('class="boot-step'), false, `${name}: no row markup`)
+    assert.equal(html.includes('boot-step'), false, `${name}: no row markup`)
     assert.equal(html.includes('class="bsc"'), false, `${name}: no count cell`)
     assert.equal(html.includes('准备中'), false, `${name}: no preparing-row label`)
     assert.equal(html.includes('preparing'), false, `${name}: no english preparing-row label`)

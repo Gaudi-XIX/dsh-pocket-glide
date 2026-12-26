@@ -173,8 +173,7 @@ test('the app document names the icon route instead of inlining it repeatedly', 
   const { markup } = await render(bridge)
 
   assert.equal((markup.match(/data:image\/png/g) ?? []).length, 0, 'no base64 icon in the document')
-  // 2026-12-26 四页统一：静态四态同步遮罩也带品牌位，槽位 4 → 5；仍全部走缓存小图，不内联。
-  assert.equal((markup.match(/\/app-icon\?ui=1/g) ?? []).length, 5, 'all five icon slots point at the cached small form')
+  assert.equal((markup.match(/\/app-icon\?ui=1/g) ?? []).length, 4, 'all four icon slots point at the cached small form')
 
   // With no small bytes in hand (no icon configured, or pngjs unavailable), the
   // document must not invent a route that 404s differently than before.

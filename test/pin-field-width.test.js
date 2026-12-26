@@ -120,9 +120,8 @@ test('the pages do not spell the password width out', () => {
   // 所以这里钉「电脑端/连接密码」这组词，而不是钉上一版的具体句子。
   assert.ok(RECONNECT_ZH.includes('电脑端 Pocket 显示的连接密码'))
   assert.ok(RECONNECT_EN.includes('the pairing password shown in Pocket on the computer'))
-  // 2026-12-26 四页统一：PIN 页提示与重连页同一句原型 note（旧「密码在电脑的 Pocket 窗口里。」已撤）。
-  assert.ok(PIN_PAGE_ZH.includes('输入电脑端 Pocket 显示的连接密码。'))
-  assert.ok(PIN_PAGE_EN.includes('Enter the pairing password shown in Pocket on the computer.'))
+  assert.ok(PIN_PAGE_ZH.includes('Pocket 窗口'))
+  assert.ok(PIN_PAGE_EN.includes('Find the password in the Pocket window'))
 })
 
 test('the desktop panel shows a password as long as the one it issues', () => {

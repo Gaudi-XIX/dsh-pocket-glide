@@ -1,6 +1,6 @@
 // 收卡出口统一受新门约束（2026-12-24 判据 ui-sync-flow-ready）：
 // ovPendingSettle 不再直接隐藏遮罩，只把 qp 出口交给统一收卡门 gKick；
-// 实际收卡 gD 在隐藏前刷新可见行钟与未读态，并停表/清显示记账/发 bootRelease 诊断（阶梯已撤，不再有 ovLadder）。
+// 实际收卡 gD 在隐藏前刷新可见行钟与未读态，并停表/收阶梯/发 bootRelease 诊断。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
@@ -54,22 +54,21 @@ test('ovEnter 同样只委托统一收卡门', () => {
   assert.deepEqual(kicks, ['enter'])
 })
 
-test('gD 收卡前刷新可见行钟与未读态，停慢表/停轮询/清 tS.on，并上报 bootRelease 详情', () => {
-  const calls = { clocks: [], badges: [], slow: 0, poll: 0, mode: [], clear: 0, diag: null }
-  const tS = { on: true }
+test('gD 收卡前刷新可见行钟与未读态，停慢表/停轮询/收阶梯，并上报 bootRelease 详情', () => {
+  const calls = { clocks: [], badges: [], slow: 0, poll: 0, halt: 0, mode: [], clear: 0, diag: null }
   const rows = [{ getAttribute: () => 'a' }]
   const documentStub = { querySelectorAll: (sel) => (sel === '#workspaces .task-row[data-id]' ? rows : []) }
   const bootOv = { hidden: false }
   const gD = new Function(
-    'bootOv', 'tHold', 'ovPendBlk', 'oP', 'bootPollStop', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document', 'tS',
+    'bootOv', 'tHold', 'ovPendBlk', 'oP', 'bootPollStop', 'ovLadder', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document',
     `${extractArrow(SHIPPED, 'gD')}\nreturn gD`
   )(
     bootOv, false, () => false,
-    () => { calls.slow += 1 }, () => { calls.poll += 1 },
+    () => { calls.slow += 1 }, () => { calls.poll += 1 }, { halt: () => { calls.halt += 1 } },
     (v) => { calls.mode.push(v) }, () => { calls.clear += 1 },
     () => ({ v: 84, f: 84, e: 0, m: 0, x: 0 }),
     (trigger, st) => { calls.diag = { trigger, st } },
-    (id) => { calls.clocks.push(id) }, (id) => { calls.badges.push(id) }, documentStub, tS
+    (id) => { calls.clocks.push(id) }, (id) => { calls.badges.push(id) }, documentStub
   )
   gD('pending')
   assert.equal(bootOv.hidden, true)
@@ -77,8 +76,7 @@ test('gD 收卡前刷新可见行钟与未读态，停慢表/停轮询/清 tS.on
   assert.deepEqual(calls.badges, ['a'], '隐藏前刷新未读态')
   assert.equal(calls.slow, 1)
   assert.equal(calls.poll, 1)
-  assert.equal(tS.on, 0, '收起后 tS.on=0，late fill 的 tSay 不再上屏')
-  assert.equal(extractArrow(SHIPPED, 'gD').indexOf('ovLadder'), -1, 'gD no longer halts a ladder')
+  assert.equal(calls.halt, 1)
   assert.deepEqual(calls.mode, [false], '离开收卡门后清掉门控/失败态')
   assert.equal(calls.clear, 1, '清掉失败态 DOM')
   assert.deepEqual(calls.diag, { trigger: 'pending', st: { v: 84, f: 84, e: 0, m: 0, x: 0 } })
@@ -89,9 +87,9 @@ test('gD 在失败态、仍有 pending 缺行或已隐藏时不收卡', () => {
     const bootOv = { hidden }
     let cleared = 0
     const gD = new Function(
-      'bootOv', 'tHold', 'ovPendBlk', 'oP', 'bootPollStop', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document', 'tS',
+      'bootOv', 'tHold', 'ovPendBlk', 'oP', 'bootPollStop', 'ovLadder', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document',
       `${extractArrow(SHIPPED, 'gD')}\nreturn gD`
-    )(bootOv, hold, () => pend, () => {}, () => {}, () => {}, () => { cleared += 1 }, () => ({}), () => {}, () => {}, () => {}, { querySelectorAll: () => [] }, { on: true })
+    )(bootOv, hold, () => pend, () => {}, () => {}, null, () => {}, () => { cleared += 1 }, () => ({}), () => {}, () => {}, () => {}, { querySelectorAll: () => [] })
     gD('settle')
     return { hidden: bootOv.hidden, cleared }
   }

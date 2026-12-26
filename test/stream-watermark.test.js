@@ -19,7 +19,7 @@
 // this file, in the same house style.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mobilePageAssets, renderMobilePage, renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
+import { mobilePageAssets, renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
 
 const { js } = mobilePageAssets({ locale: 'zh' })
 
@@ -496,12 +496,8 @@ test('SEAM-3 the reconnect and disconnected pages emit no gated brand route', ()
     assert.ok(!html.includes(GATED_BRAND), 'no image may point at a gated route')
     assert.ok(!html.includes('/brand-logo'), 'not even as an unused fallback string')
     assert.ok(
-      html.includes('<header class="pk-brand"><span class="pk-wordmark">Pocket</span></header>'),
-      'a text-only Pocket wordmark stands in, wearing the same brand row as every other page',
-    )
-    assert.ok(
-      html.includes('<p class="pk-quote" lang="en"><span>Curiouser and curiouser!</span></p>'),
-      'the tagline sits in the shared quote slot',
+      html.includes('<div class="brand" style="flex-wrap:wrap"><span>Pocket</span><em style="flex-basis:100%;text-align:center">Curiouser and curiouser!</em></div>'),
+      'a text brand row stands in, wearing the same wordmark line as every other page',
     )
   }
 })
@@ -529,11 +525,12 @@ test('W taskState never reports running for a blank session', () => {
   assert.notEqual(taskState({ blank: true, running: undefined, descendantRunning: undefined }), 'running', 'nor by omission of the flags')
 })
 
-test('W the sync wait is a centred full-screen overlay shipped as static four-state DOM, not a wait row in the transcript', () => {
-  const html = renderMobilePage({ locale: 'zh', boot: null })
-  assert.match(html, /<div id="syncOverlay" class="switch-overlay pk pk--chat"[^>]*hidden>/, 'full-screen Pocket overlay ships hidden')
-  assert.match(html, /<div data-chat-panel="loading"><div class="boot-steps"><div class="boot-step is-active" style="justify-content:center;white-space:nowrap"><span class="boot-step-label" style="flex:none">同步最新消息<\/span>/, 'the pending sync renders as a centred active step with the neutral syncing copy')
-  assert.match(html, /<div class="pk-rail" id="chatSyncRail">/, 'inside the shared rail/card, not an inline wait row in #messages')
-  assert.equal(js.includes('syncOverlayHtml'), false, 'the old JS-injected overlay builder is gone')
-  assert.ok(js.includes('function setChatSyncState(state)'), 'state switching is the only runtime overlay writer')
+test('W the sync wait is a centred full-screen overlay, not a wait row in the transcript', () => {
+  const fn = extractFunction(js, 'syncOverlayHtml')
+  const esc = (s) => s
+  const L = { syncingMessages: '正在同步最新的消息' }
+  const row = new Function('esc', 'L', `${fn}; return syncOverlayHtml()`)(esc, L)
+  assert.match(row, /class="boot-step is-active"/, 'the pending sync renders as an active boot step')
+  assert.ok(row.includes(L.syncingMessages), 'and its label is L.syncingMessages, escaped')
+  assert.match(row, /class="switch-overlay|class="card"/, 'inside a full-screen card, not an inline wait row in #messages')
 })

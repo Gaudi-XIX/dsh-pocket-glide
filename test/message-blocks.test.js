@@ -118,10 +118,10 @@ const RENDER_NAMES = [
 // 手抄一份必然与真表漂移——这正是 ① 旧注入契约当年要守的东西，只是现在改成解析出货产物本身。
 const PAGE_L = JSON.parse(PAGE_JS.match(/^const L=(\{.*\});/m)[1])
 
-// 遮罩函数集（依赖的 esc/状态切换）从出货壳切真身，**不再整函数替换**：整函数替换正是
-// 2026-11-26 review-loop Blocker 的漏点。2026-12-26 四页统一后遮罩是静态四态 DOM，
-// showSyncOverlay 只写标题/切面板；替身仍然让真函数跑在从出货 markup 解析的初值上。
-const SYNC_OVERLAY_FNS = ['esc', 'setChatSyncState', 'contentUp', 'showSyncOverlay', 'hideSyncOverlay']
+// 遮罩三件套（+ 它们依赖的 esc）从出货壳切真身，**不再整函数替换**：整函数替换正是
+// 2026-11-26 review-loop Blocker 的漏点——替身永远 `hidden=false` 就完事，「注入那一步
+// 到底跑没跑」没有任何断言碰过。切真身之后，替身里发生的就是出货实现会发生的事。
+const SYNC_OVERLAY_FNS = ['esc', 'syncOverlayHtml', 'contentUp', 'showSyncOverlay', 'hideSyncOverlay']
   .map((name) => extractFunction(PAGE_JS, name))
   .join('\n')
 const RENDER_CONST = `
@@ -613,10 +613,7 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
     // 初值＝出货 markup 里 #syncOverlay 的 innerHTML，不是手写空串：守卫 if(!box.innerHTML)
     // 读的必须是浏览器真会读到的那串。出货一旦回退成自带 card，这里跟着非空、注入被挡，
     // 下面的断言当场红（见 test/sync-overlay-injection.test.js 的回归用例）。
-    const chatTitle = { textContent: '' }
-    const chatRail = { classes: new Set(), classList: { toggle: (n, on) => { if (on) chatRail.classes.add(n); else chatRail.classes.delete(n) } } }
-    const chatPanels = ['loading', 'slow', 'error', 'stale'].map((state) => ({ hidden: state !== 'loading', getAttribute: () => state }))
-    const syncOverlayEl = { innerHTML: ${JSON.stringify(innerHtmlOf('syncOverlay'))}, hidden: true, querySelector: (sel) => (sel === '#chatSyncTitle' ? chatTitle : sel === '#chatSyncRail' ? chatRail : null), querySelectorAll: (sel) => (sel === '[data-chat-panel]' ? chatPanels : []) }
+    const syncOverlayEl = { innerHTML: ${JSON.stringify(innerHtmlOf('syncOverlay'))}, hidden: true, querySelector: () => null }
     const transcriptHasContent = () => false
     ${SYNC_OVERLAY_FNS}
     // 2026-12-08 卡：未上屏分支改为 showSyncOverlayFor（owner 不是当前会话就立即 show），600ms arm 时钟已删。
@@ -649,12 +646,9 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
         chatViewActive: chats.classList.contains('active'),
         sessionsViewActive: lists.classList.contains('active'),
         chatOpen: document.body.classList.contains('chat-open'),
-        // 遮罩是真实现切的：标题由 showSyncOverlay 写入、面板切到 loading、finally 收起。
+        // 遮罩是真实现写下的：注入文案、finally 收起，两半都看得见。
         overlayHtml: syncOverlayEl.innerHTML,
         overlayHidden: syncOverlayEl.hidden,
-        overlayTitle: chatTitle.textContent,
-        overlayPanels: chatPanels.filter((p) => !p.hidden).map((p) => p.getAttribute('data-chat-panel')),
-        overlayTitleBefore: chatTitle.textContent,
       }),
     }
   `)({ summaries: [{ sessionId: 's-repo', blank: false }], ws: 'bot:bot' })
@@ -667,10 +661,14 @@ test('AC5.4：BOT 私聊行走 open 通道后真的落在会话页（chatView �
   assert.equal(seen.chatViewActive, true, "AC5.4 必须真的执行 $('chatView').classList.add('active')（lib/pages.js:3330）")
   assert.equal(seen.sessionsViewActive, false, 'AC5.4 会话页与列表页互斥：sessionsView 必须让位')
   assert.equal(seen.chatOpen, true, 'AC5.4 document.body 同步置上 chat-open')
-  // 遮罩走的不是替身：真 showSyncOverlay 把中性标题写进静态 DOM 的 #chatSyncTitle，finally 再收起。
-  assert.equal(seen.overlayTitle, PAGE_L.syncingMessages, 'AC5.4 出货 showSyncOverlay 必须真把中性标题写进 #chatSyncTitle（不是整函数替换的桩）')
-  assert.deepEqual(seen.overlayPanels, ['loading'], 'AC5.4 显示时只露静态 loading 面板')
-  assert.match(seen.overlayHtml, /data-chat-panel="loading"><div class="boot-steps"><div class="boot-step is-active" style="justify-content:center;white-space:nowrap">/, '静态 loading 面板带转圈步')
+  // 遮罩走的不是替身：出货 showSyncOverlay 在空初值上真的注入了文案，finally 又把它收起来。
+  // 出货 markup 哪天自带非空 card，这里会因为「守卫挡住注入」而红——那正是要人看见的信号。
+  assert.match(
+    seen.overlayHtml,
+    new RegExp(PAGE_L.syncingMessages),
+    'AC5.4 出货 showSyncOverlay 必须真把同步文案写进 #syncOverlay（不是整函数替换的桩）',
+  )
+  assert.match(seen.overlayHtml, /class="boot-step is-active"/, '注入的卡片必须带转圈步')
   assert.equal(seen.overlayHidden, true, 'openSession 的 finally 必须把遮罩收起来')
 })
 

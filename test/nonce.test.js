@@ -121,18 +121,18 @@ test('interactive reconnect page renders the guided restore flow', () => {
   assert.match(html, /id="retryBtn"[^>]*data-action="retry"/, 'manual retry button exists')
   // 逐选择器断言：CSS 的分组、顺序、逗号空格与 `display: none` 写法变化都不该让守卫误红（种子 reflux.md:18）。
   const styleText = html.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? ''
-  assert.match(styleText, /\.pk \[hidden\]\{display:none!important\}/, 'Pocket 页面的 hidden 属性真的隐藏元素（覆盖 flex/grid 子项）')
-  for (const hiddenEl of ['pinBox', 'retryBtn', 'pairWaitHint', 'status']) {
-    assert.match(html, new RegExp(`id="${hiddenEl}"[^>]*\\shidden(?:\\s|>)`), `#${hiddenEl} starts hidden in the markup`)
+  for (const hiddenEl of ['pinBox', 'retryBtn', 'guidance', 'lanRisk']) {
+    assert.ok(hidesWhenHidden(styleText, hiddenEl), `#${hiddenEl}[hidden] is really hidden`)
   }
-  // 失败态重试按钮用 Pocket 主按钮：居中整宽，与上方内容留 12px 间距。
-  assert.match(styleText, /\.pk-retry\{margin-top:12px\}/, 'failure-state retry button keeps a 12px gap')
-  assert.match(html, /<button id="retryBtn" class="pk-btn pk-btn--block pk-retry" type="button" data-action="retry" hidden>/, 'retry button wears the Pocket primary button')
-  assert.match(html, /\.pk-btn\{[^}]*background:var\(--ink\);color:var\(--on\)/, 'primary button is the inverted ink/on pair')
+  // 失败态按钮要贴住它回应的错误条：26px 是 .primary 的首屏间距，12px 是旧 #retryAgain 的内联值。
+  assert.ok(
+    topLevelDeclares(styleText, 'retryBtn', 'margin-top', '12px'),
+    'failure-state retry button keeps a 12px gap (deleted retryAgain value)'
+  )
   assert.match(html, /if\(MODE==='auto'\)startRetry\(\);/, 'reconnection auto-starts on load')
   assert.match(html, /fetch\('\/pair\/retry'/, 'calls the restore endpoint')
   assert.match(html, /id="pinBox" hidden/, 'PIN branch host is hidden until requested')
-  assert.match(html, /<form[^>]*data-form="pin"/, 'PIN form posts through the guided flow')
+  assert.match(html, /<form data-form="pin"/, 'PIN form posts through the guided flow')
   assert.doesNotMatch(html, /\son(click|change|submit)=/, 'no CSP-blocked inline event attributes')
   assert.match(html, /fetch\('\/pair\/verify'/, 'PIN branch verifies through the pairing endpoint')
   // D4：四腿预载已从 PIN→跳转路径移除（workspace.list、/api/boot、boot payload stash 不再出现在此段）。
@@ -158,7 +158,7 @@ test('PIN pairing page delegates its form and show-pin control', () => {
   const html = renderPairingPinPage('zh', null)
 
   assert.doesNotMatch(html, /\son(click|change|submit)=/, 'CSP blocks inline event attributes')
-  assert.match(html, /<form class="pk-form" id="pinForm" data-form="pin"/, 'form submit is delegated')
+  assert.match(html, /<form id="pinForm" data-form="pin"/, 'form submit is delegated')
   assert.match(html, /data-action="show-pin"/, 'show-on-desktop control is delegated')
 })
 

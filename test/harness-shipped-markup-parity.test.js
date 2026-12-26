@@ -1,10 +1,16 @@
 // 这一档钉的是「替身说的 DOM 必须等于出货 DOM」这条纪律本身，不钉某个业务行为。
 //
-// 2026-12-26 四页统一后：#syncOverlay 不再是空壳 + JS 注入，而是出货文档里的静态四态 DOM
-// （loading / slow / error / stale）；showSyncOverlay/setChatSyncState 只切换 hidden/标题/文案，不写 innerHTML。
-// 所以这里钉：① 解析器给出的初值确实是出货字节（非空元件非空、空元件是空、未知 id 是 null）；
-// ② 静态四态和两条错误态的整组 DOM 确实在出货 markup 里，状态函数只切状态不注入；
-// ③ harness 源码里继续走 shipped-markup helper，不把手写空串初值或整函数替换带回来。
+// 背景（2026-11-26 review-loop 判 Blocker）：3b163a2 出货的 #syncOverlay 自带一个非空
+// <div class="card"></div>，showSyncOverlay 的 if(!box.innerHTML) 恒假，真机上文案与 spinner
+// 永不注入；而当时的 harness 桩恒从手写空串起、还把 showSyncOverlay 整个换成
+// `hidden=false`，2215 档全绿照漏。修法不是补一条断言，而是把桩的初值接回出货产物。
+//
+// 所以这里同时钉三条具名断言（①–③）+ 一条 test/ 全局兜底（第 ④ 条，见文件尾）：
+//   ① 解析器给出的初值确实是出货字节（非空元件非空、空元件是空、未知 id 是 null）；
+//   ② 出货 markup 哪天回退成自带 card，解析桩会被守卫挡住 → 用例红；旧的手写空串桩
+//      在同一天仍写出文案（假绿）——两者并列，谁在说谎一眼看见；
+//   ③ 四个 harness 源码里再出现「整函数替换 showSyncOverlay」或「手写 innerHTML 空串
+//      做初值」就直接红，防止后来人把洞补回去。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -17,14 +23,13 @@ const SCRIPT = scriptBlock('function showSyncOverlay(', HTML)
 
 // 非空元件：出货 markup 里自带内容，桩必须原样带上（桩若给 ''，等于替浏览器抹掉它）。
 const SHIPPED_NON_EMPTY = {
-  bootOverlay: '正在进入 Pocket',
-  syncOverlay: 'data-chat-panel="stale"',
+  bootOverlay: '<h1>Pocket</h1>',
   hostCard: '确认远程重启',
   plusSheet: 'plus-handle',
   lightbox: 'lightbox-stage',
 }
 // 空元件：出货本就是空的，替身也该是空串（不是 null——元素存在，只是没内容）。
-const SHIPPED_EMPTY = ['messages', 'toast', 'workspaces', 'chatError']
+const SHIPPED_EMPTY = ['syncOverlay', 'messages', 'toast', 'workspaces', 'chatError']
 
 test('出货元件初值按实解析：非空元件非空、空元件是空串、未知 id 是 null', () => {
   for (const [id, marker] of Object.entries(SHIPPED_NON_EMPTY)) {
@@ -40,55 +45,66 @@ test('出货元件初值按实解析：非空元件非空、空元件是空串�
   assert.equal(openTagOf('noSuchId', HTML), null)
 })
 
-test('同步遮罩静态四态随文档出货：状态函数只切 hidden/标题/样式，从不写 innerHTML', () => {
-  const inner = innerHtmlOf('syncOverlay', HTML)
-  assert.match(openTagOf('syncOverlay', HTML), /id="syncOverlay"[^>]*hidden/, '遮罩出生隐藏')
-  const panels = [...inner.matchAll(/data-chat-panel="([^"]+)"/g)].map((m) => m[1])
-  assert.deepEqual(panels, ['loading', 'slow', 'error', 'stale'], '四态面板按序随文档出货')
-  assert.match(inner, /id="chatSyncTitle">同步最新消息</, '标题初始为中性同步文案')
-  assert.match(inner, /id="chatSyncRail"/, '信息栏随文档出货')
-  assert.match(inner, /网络较慢，仍在同步最新消息…/, 'slow 文案在文档里，不再由 JS 拼')
-  assert.match(inner, /最新消息没能同步出来/, 'error 文案在文档里')
-  assert.match(inner, /连接地址失效了：请回电脑前，在 Pocket 里重新获取地址。/, 'stale 文案在文档里')
-  assert.equal((inner.match(/data-reload="1"/g) || []).length, 2, 'error 与 stale 各有一个重试按钮')
-  assert.equal((inner.match(/<svg /g) || []).length, 2, 'error 与 stale 各有同一枚告警图标')
-  const script = scriptBlock('function setChatSyncState(', HTML)
-  const show = extractFunction(script, 'showSyncOverlay')
-  const hide = extractFunction(script, 'hideSyncOverlay')
-  const set = extractFunction(script, 'setChatSyncState')
-  assert.equal(/innerHTML|insertAdjacentHTML/.test(show + hide + set), false, '显示/切换/隐藏都不注入 DOM')
-  // 真函数 + 假元件：只切 class/hidden/文案。
-  const mk = (state) => ({ hidden: state !== 'loading', text: '', attrs: { 'data-chat-panel': state }, getAttribute() { return this.attrs['data-chat-panel'] } })
-  const panelsEls = ['loading', 'slow', 'error', 'stale'].map(mk)
-  const rail = { classes: new Set(), classList: { toggle: (n, on) => { if (on) rail.classes.add(n); else rail.classes.delete(n) } } }
-  const title = { textContent: '同步最新消息' }
-  const box = { hidden: true, querySelector: (sel) => (sel === '#chatSyncTitle' ? title : sel === '#chatSyncRail' ? rail : null), querySelectorAll: (sel) => (sel === '[data-chat-panel]' ? panelsEls : []) }
+// 把出货 markup 改回 3b163a2 的形状：遮罩自带一张空 card。
+function regressedHtml() {
+  const openTag = '<div id="syncOverlay" class="switch-overlay" hidden>'
+  const shipped = `${openTag}</div>`
+  assert.ok(HTML.includes(shipped), '出货 #syncOverlay 必须是空的（本档前提）')
+  return HTML.replace(shipped, `${openTag}<div class="card"></div></div>`)
+}
+
+// 最小注入台：box 的 innerHTML 初值由调用方给（这正是被钉的那一格），其余全用出货实现。
+function injectionHarness(html, initialHtml) {
+  let current = initialHtml
+  const box = { hidden: true, writes: [], querySelector: () => null }
+  Object.defineProperty(box, 'innerHTML', {
+    get: () => current,
+    set: (value) => { current = String(value); box.writes.push(current) },
+  })
+  const script = scriptBlock('function showSyncOverlay(', html)
   const L = JSON.parse(script.match(/^const L=(\{.*\});/m)[1])
-  const api = new Function('box', 'L', 'contentUp', 'tailDrain', 'odSet', 'transcriptHasContent', 'activeSession', 'transcriptOwner', 'clearTransientError', 'importantErrorActive', 'lastTranscriptErr', 'connectionMode', 'armSkeletonWatchdog', 'loadHistory', 'showSyncOverlayFor', 'hideSyncOverlay', 'showSyncOverlay', [
-    'const $=(id)=>id==="syncOverlay"?box:null;',
-    extractFunction(script, 'setChatSyncState'),
-    'function hideSyncOverlay(){const b=$("syncOverlay");if(b)b.hidden=true;if(typeof tailDrain==="function")tailDrain()}'.replace('const b=','const b='),
+  const body = [
+    extractFunction(script, 'esc'),
+    extractFunction(script, 'syncOverlayHtml'),
+    'const transcriptHasContent=()=>false;',
+    extractFunction(script, 'contentUp'),
     extractFunction(script, 'showSyncOverlay'),
-    'return {showSyncOverlay,hideSyncOverlay,setChatSyncState};',
-  ].join('\n'))(box, L, () => false, () => {}, () => {}, () => false, 's1', null, () => {}, false, null, 'lan', () => {}, async () => {}, () => {}, undefined, undefined)
-  const visible = () => panelsEls.filter((p) => !p.hidden).map((p) => p.getAttribute('data-chat-panel'))
-  api.showSyncOverlay()
-  assert.equal(box.hidden, false, 'showSyncOverlay 显示遮罩')
-  assert.equal(title.textContent, L.syncingMessages, '标题回中性同步文案')
-  assert.deepEqual(visible(), ['loading'], 'loading 面板可见')
-  assert.equal(rail.classes.has('is-error'), false)
-  api.setChatSyncState('slow')
-  assert.equal(title.textContent, L.syncingMessages, '慢同步不改标题')
-  assert.deepEqual(visible(), ['slow'])
-  api.setChatSyncState('error')
-  assert.equal(title.textContent, L.chatFailTitle, '失败标题')
-  assert.equal(rail.classes.has('is-error'), true, '信息栏挂 is-error')
-  assert.deepEqual(visible(), ['error'])
-  api.setChatSyncState('stale')
-  assert.equal(title.textContent, L.chatFailTitle)
-  assert.deepEqual(visible(), ['stale'])
-  api.hideSyncOverlay()
-  assert.equal(box.hidden, true, 'hide 只隐藏')
+    extractFunction(script, 'hideSyncOverlay'),
+    "const $=(id)=>(id==='syncOverlay'?box:null);",
+    'return {showSyncOverlay,hideSyncOverlay};',
+  ].join('\n')
+  return { box, L, api: new Function('box', 'L', body)(box, L) }
+}
+
+test('出货回退成自带 card 时：解析桩被守卫挡住，旧手写空串桩仍假绿', () => {
+  const regressed = regressedHtml()
+  const regressedInner = innerHtmlOf('syncOverlay', regressed)
+  assert.equal(regressedInner, '<div class="card"></div>', '回归 markup 的 #syncOverlay 必须自带一张 card')
+
+  // ① 解析桩（新口径）：出货真 DOM 非空 → 守卫恒假 → 不注入。用例在这一天会红。
+  const parsed = injectionHarness(regressed, regressedInner)
+  parsed.api.showSyncOverlay()
+  assert.equal(parsed.box.hidden, false, '遮罩仍会被显示（这是它本来的行为）')
+  assert.equal(parsed.box.writes.length, 0, '守卫挡住了注入：出货 DOM 非空时 showSyncOverlay 不写卡片')
+  assert.ok(
+    !parsed.box.innerHTML.includes(parsed.L.syncingMessages),
+    '解析桩必须复现真机故障：文案没进 DOM',
+  )
+
+  // ② 旧手写空串桩（原口径）：同一份回归 markup 上仍把文案写进去 → 与真机相反，假绿。
+  const legacy = injectionHarness(regressed, '')
+  legacy.api.showSyncOverlay()
+  assert.equal(legacy.box.writes.length, 1, '旧桩不知道 DOM 非空，照写不误')
+  assert.ok(
+    legacy.box.innerHTML.includes(legacy.L.syncingMessages),
+    '旧桩在回归 markup 上写出文案——这正是它误判的地方',
+  )
+
+  // ③ 出货是空的时候，解析桩照常注入（证明①的红来自 markup 非空，不是桩坏了）。
+  const ok = injectionHarness(HTML, innerHtmlOf('syncOverlay', HTML))
+  ok.api.showSyncOverlay()
+  assert.equal(ok.box.writes.length, 1, '出货为空时注入照常发生')
+  assert.match(ok.box.innerHTML, /class="boot-step is-active"/, '转圈步必须是激活态')
 })
 
 // 源码守卫：把「整函数替换」「手写空串初值」这两种回退挡在提交前。
@@ -108,9 +124,9 @@ test('harness 源码不再手写空串初值、不再整函数替换 showSyncOve
   }
 
   const blocks = readFileSync(new URL('./message-blocks.test.js', import.meta.url), 'utf8')
-  assert.match(blocks, /SYNC_OVERLAY_FNS/, 'message-blocks 必须拼入出货的遮罩函数集')
+  assert.match(blocks, /SYNC_OVERLAY_FNS/, 'message-blocks 必须拼入出货的遮罩三件套')
   assert.match(blocks, /innerHtmlOf\('syncOverlay'\)/, 'message-blocks 的遮罩初值必须来自出货 markup')
-  for (const name of ['showSyncOverlay', 'hideSyncOverlay', 'setChatSyncState']) {
+  for (const name of ['showSyncOverlay', 'hideSyncOverlay', 'syncOverlayHtml']) {
     assert.doesNotMatch(
       blocks,
       new RegExp(`const ${name}\\s*=`),
@@ -119,6 +135,14 @@ test('harness 源码不再手写空串初值、不再整函数替换 showSyncOve
   }
 })
 
+// 第 4 条全局守卫：test/ 下任何 harness/桩档都不许把 innerHTML / _html 的初值写死成空串——
+// 初值必须从 shippedHtml()/innerHtmlOf() 解析出货壳来（见 test/helpers/shipped-markup.js）。
+// 上面四个具名文件守卫只覆盖四档；这条对 test/ 全部 .test.js 兜底，防「新写第六档 harness 忘走
+// helper、手写空串起」静默漏过（2026-11-26 那次 Blocker 的同源盲区）。
+//
+// 存量违规不当场改造（本卡写域只有本文件），逐条挂进下面的 DELTA 豁免；清单只缩不扩——存量改造后
+// 条目变死须删（「无死条」断言红），新档写死空串即红（「无漏扫」断言红）。守卫文件自身自排除
+// （落地后豁免字面就写在本文件里，不自排除则自红）。
 const SM_INITIAL_HTML_RE = /(?:innerHTML|_html)\s*:\s*(?:''|"")/
 
 // DELTA 豁免：文件名 -> 允许存在的精确行文本（trim 后全等）。行号为 propose 基线时点值，按文本键合、不按行号。

@@ -121,15 +121,14 @@ test('t14: the doc leg never takes a catalogue already in hand', async () => {
   assert.equal(none.ok, false, 'nothing in hand => the document degrades instead of waiting for the Host')
 })
 
-test('t15: the full-summary card paints the two rows on the reveal frame; no ladder runs', () => {
+test('t15: the full-summary card paints all four cells before the ladder runs', () => {
   // 2026-12-10（本卡）：qy 腿的条件多了「&&!p」——pending 缺项那趟不许走一次性阶梯。
-  // 2026-12-26 统一设计：阶梯已撤，露卡帧只由 tSay 写两行；暖开 gR 成立直接 gP。
   const at = pageSrc.indexOf('if(bootOv&&ovSummary&&!p){')
   assert.ok(at > 0, 'the full-summary branch is in the shipped card')
-  const seg = pageSrc.slice(at, at + 700)
-  assert.ok(seg.indexOf('tS.on=1;tSay(tStat());') > 0, 'tSay writes the two rows on the reveal frame')
-  assert.equal(seg.indexOf('ladderRun('), -1, 'no ladder call in the reveal branch')
-  assert.ok(seg.indexOf('if(warm)gR()?gP():void gL();') > 0, 'warm open still goes through gR/gP')
+  const seg = pageSrc.slice(at, at + 900)
+  const painted = seg.indexOf('tSay(tStat());')
+  const ladder = seg.indexOf('ladderRun(')
+  assert.ok(painted > 0 && ladder > painted, 'tSay writes the four real-stage cells in the reveal frame, before the ladder')
 })
 
 test('t11: the fast reconcile enters only on team + full summary, after painting the cells', () => {
@@ -138,8 +137,7 @@ test('t11: the fast reconcile enters only on team + full summary, after painting
   // 完整摘要只决定能否直接 enter；否则 bwp 钉死在 pending，收卡门永远不放行。
   assert.match(pageSrc, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;.*tSay\(tStat\(\)\)\}/)
   assert.match(pageSrc, /if\(t&&sm&&ovFull\(sm\)\)\{ovEnter\(\);return\}/)
-  assert.doesNotMatch(pageSrc, /const bootLock=i=>/, 'old ladder lock table is gone')
-  assert.doesNotMatch(pageSrc, /ovLadder/, 'old ladder object is gone')
+  assert.match(pageSrc, /const bootLock=i=>/)
 })
 
 test('t6: a full summary dismisses the card at once', () => {
