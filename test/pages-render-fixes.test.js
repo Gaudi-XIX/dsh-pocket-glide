@@ -385,19 +385,20 @@ test('T5b a first-time phone is not told its connection was lost', () => {
   // answers pinRequired — so a first visit goes straight to the password box
   // instead of showing a card that can only ever be replaced by one.
   const freshTunnel = renderMobileReconnectPage('zh', 'tunnel', { fresh: true })
-  assert.match(freshTunnel, /<h1 id="heading">输入连接密码<\/h1>/, 'a never-paired tunnel phone lands on the password box itself')
+  assert.match(freshTunnel, /<h1 class="pk-title" id="heading">输入连接密码<\/h1>/, 'a never-paired tunnel phone lands on the password box itself')
   assert.doesNotMatch(freshTunnel, /连接已断开/, 'no false alarm on the very first visit')
   assert.match(freshTunnel, /id="pinBox">/, 'the box is visible on the first frame, not hidden behind a retry round trip')
   assert.match(freshTunnel, /const PIN_FIRST=true/, 'and the page knows not to run the empty retry')
-  assert.doesNotMatch(freshTunnel, /else if\(MODE==='auto'\)startRetry\(\);\s*$/, 'the no-op round trip is not started')
+  assert.match(freshTunnel, /if\(PIN_FIRST\)\{.*?\}else if\(MODE==='auto'\)startRetry\(\);/, 'the no-op round trip is only an else branch behind PIN_FIRST')
+  assert.doesNotMatch(freshTunnel, /^if\(MODE==='auto'\)startRetry\(\);/m, 'the no-op round trip is not started on a fresh visit')
   // LAN is different: there /pair/retry can really resume a session, so the first
   // visit keeps the connecting card and its automatic retry.
   const freshLan = renderMobileReconnectPage('zh', 'lan', { fresh: true })
-  assert.match(freshLan, /<h1 id="heading">连接 Pocket<\/h1>/, 'a first-time LAN phone keeps the connecting wording')
+  assert.match(freshLan, /<h1 class="pk-title" id="heading">连接 Pocket<\/h1>/, 'a first-time LAN phone keeps the connecting wording')
   assert.match(freshLan, /id="pinBox" hidden/, 'and its password box stays behind the retry')
-  assert.match(freshLan, /if\(MODE==='auto'\)startRetry\(\)/, 'LAN still runs the automatic retry')
+  assert.match(freshLan, /else if\(MODE==='auto'\)startRetry\(\)/, 'LAN still runs the automatic retry')
   const returning = renderMobileReconnectPage('zh', 'tunnel', {})
-  assert.match(returning, /<h1 id="heading">连接已断开<\/h1>/, 'a phone that did lose its session still gets the loss wording')
+  assert.match(returning, /<h1 class="pk-title" id="heading">连接已断开<\/h1>/, 'a phone that did lose its session still gets the loss wording')
 })
 
 test('T5 fail() paints the /disconnected exit only in tunnel mode and only when the caller allows a rescan', () => {
@@ -705,14 +706,20 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
   //    .primary / #pinSubmit 用 --ink/--bg 覆盖了它，页面实际一直是反色。2026-10-28 一并删掉，
   //    免得它看起来像「深色主按钮是蓝底白字」的契约。
   const reconnectZh = renderMobileReconnectPage('zh', 'lan')
+  // 2026-12-26 四页统一：主按钮换用 .pk-btn（--ink 底 / --on 字），--ink 与 --on 在深浅两套 token 里互为反色。
   assert.ok(
-    !reconnectZh.includes('.primary,#pinSubmit{background:var(--brand)'),
-    'the reconnect page no longer ships a dead brand-fill override for its primary buttons',
+    !reconnectZh.includes('background:var(--brand)'),
+    'the reconnect page never fills its primary buttons with the brand colour',
   )
-  assert.match(reconnectZh, /\.primary\{[^}]*background:var\(--ink\);color:var\(--bg\)/,
-    'the reconnect page primary is the inverted pair')
-  assert.match(reconnectZh, /#pinSubmit\{[^}]*background:var\(--ink\);color:var\(--bg\)/,
-    'and so is the pin submit button')
+  assert.match(reconnectZh, /\.pk-btn\{[^}]*background:var\(--ink\);color:var\(--on\)/,
+    'the reconnect primary button is the inverted ink/on pair')
+  assert.match(reconnectZh, /\.pk-btn\{[^}]*height:52px;border:0;border-radius:16px/, 'PIN primary is the 52px Pocket button')
+  assert.match(reconnectZh, /--ink:#18191c;[^}]*--on:#fff;/, 'light mode: dark ink background with white text')
+  assert.match(reconnectZh, /@media\(prefers-color-scheme:dark\)\{\.pk\{[^}]*--ink:#f4f5f8;/, 'dark mode: ink flips to near-white')
+  assert.match(reconnectZh, /--on:#14151a;/, 'dark mode: on flips to the dark paper, so the primary stays inverted')
+  assert.match(reconnectZh, /<button class="pk-btn pk-btn--block" id="pinSubmit" type="submit">/, 'PIN submit wears the same primary')
+  assert.match(reconnectZh, /<button id="retryBtn" class="pk-btn pk-btn--block pk-retry"/, 'reconnect retry wears the same primary')
+  assert.doesNotMatch(reconnectZh, /\.primary\{/, 'the old .primary stylesheet is gone with the old page')
 })
 
 test('DM-2 the queue save button falls back to the inverted base, not a brand fill', () => {

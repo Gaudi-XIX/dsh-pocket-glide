@@ -1,6 +1,6 @@
 // 收卡门验收（2026-12-24 ui-sync-flow-ready；2026-12-26 夜修口径）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
-// 放行只认 visibleRowsReady（gR）：fill 任务长期不返回（tS.fill 仍有在飞、tJobs 挂起）时，
-// 只要可见行全部就绪就必须立刻收卡；放行帧四行统一 n/m 满格，不等阶梯走完、不等 fill 收完。
+// 放行只认 visibleRowsReady（gR）：tJobs 里仍有永不返回的 fill 时，
+// 只要可见行全部就绪就必须立刻收卡；放行帧两行都写满「n / m」，不等阶梯（已撤）、不等 fill 收完。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { renderMobilePage, bootPocketRows } from '../lib/pages.js'
@@ -112,9 +112,8 @@ function makePage(options = {}) {
   const visibleRows = rows
   const summary = options.stageSummary || { ready: true, syncReady: true, workspaces: 3, sessions: rows.length, messages: 10, bots: 2, botSessions: 4, rooms: 1 }
   const boot = options.bootPayload === undefined ? { ws: { items: [] }, sess: { items: rows, partial: false, pendingIds: [] }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: summary } : options.bootPayload
-  // 真机形状：fill 任务长期不返回——tS.fill 里仍有在飞条目、tJobs 挂着永不 resolve 的 promise；
-  // 同时已完成 7/10（tS.fillDoneN=7、fillTotal=10），可见行就绪与否由真 tStat 算。
-  const hung = options.hungFill ? `tS.fillTotal=${options.hungFill.total};tS.fillDoneN=${options.hungFill.done};tS.fillStarted=true;tS.fillActive=true;for(let hi=0;hi<${options.hungFill.pending};hi+=1)tS.fill.set('hang'+hi,0);tJobs.add(new Promise(()=>{}));` : ''
+  // 真机形状：fill 任务长期不返回——tJobs 挂着永不 resolve 的 promise；可见行就绪与否由真 tStat 算。
+  const hung = options.hungJobs ? 'tJobs.add(new Promise(()=>{}));' : ''
   const fnBody = [
     "var ovPendIds=[];",
     `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
@@ -128,12 +127,11 @@ function makePage(options = {}) {
     extractFunction(SHIPPED, 'extractTail'), extractFunction(SHIPPED, 'tailPack'), extractFunction(SHIPPED, 'tailHave'),
     extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
     tailHelpers(SHIPPED),
-    extractFunction(SHIPPED, 'ladderRun'),
     hung,
     `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;tS.list=1;`,
     cardSource(),
-    `function lateFill(){const id=tS.fill.keys().next().value;if(id===undefined)return;tS.fillDoneN+=1;tS.fill.delete(id);tSay()}`,
-    `return {ovFail,tS,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat,lateFill};`,
+    `function lateSay(){tSay(tStat())}`,
+    `return {ovFail,tS,tJobs,ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat,lateSay};`,
   ].join('\n')
   const make = new Function(
     'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
@@ -156,18 +154,19 @@ const start = async (h) => {
   void h.ovSettle()
   await micro()
 }
-const FULL = ['84/84', '84/84', '0/0', '1/1']
-const isFullRow = (text) => { const m = /^(\d+)\/(\d+)$/.exec(text); return !!m && m[1] === m[2] }
+const FULL = ['84 / 84', '84 / 84']
+const isFullRow = (text) => { const m = /^(\d+) \/ (\d+)$/.exec(text); return !!m && m[1] === m[2] }
 
-test('冷开 84 行：四行固定首帧都在；10 预载不够，补 60+14 全新鲜后 gR 成立即收卡、放行帧四行满格', async () => {
+test('冷开 84 行：两行固定首帧都在；10 预载不够，补 60+14 全新鲜后 gR 成立即收卡、放行帧两行满格', async () => {
   const h = makePage()
   try {
     assert.equal(h.overlay.hidden, false, '卡出生可见')
-    assert.equal(h.steps.length, 4, '主位固定四行')
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['84/84', '10/84', '—/—', '0/1'], '首帧：清单满格 / 最新 10/84 / 对话内容占位 / 进入主页 0/1')
+    assert.equal(h.steps.length, 2, '主位固定两行')
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['84 / 84', '10 / 84'], '首帧：名单 84 / 84，最新消息 10 / 84')
+    assert.deepEqual(h.steps.map((s) => s.spec.label), ['同步对话列表', '同步最新消息'])
     for (const step of h.steps) {
-      assert.notEqual(step.spec.hidden, true, '补齐行不再 hidden')
-      assert.equal(step.spec.prog, true, '四行统一由 tSay 写 n/m')
+      assert.notEqual(step.spec.hidden, true, '两行都可见')
+      assert.equal(step.spec.prog, true, '两行统一由 tSay 写 n / m')
     }
     await start(h)
     await micro(80)
@@ -178,10 +177,12 @@ test('冷开 84 行：四行固定首帧都在；10 预载不够，补 60+14 全
     assert.equal(new Set(asked).size, 74, '74 个缺行都请求过且无重复')
     assert.equal(asked.some((id) => ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'].includes(id)), false, '10 个已预载行不重拉')
     assert.equal(h.tailCache.size, 84, '缓存容下全部 84 个新鲜包')
-    assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, bot: { v: 0, f: 0, e: 0, m: 0 }, ws: { v: 84, f: 84, e: 0, m: 0 } }, '只有全部新鲜才 m=0')
-    assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，不等阶梯走完')
+    const st = h.tStat()
+    assert.deepEqual({ v: st.v, f: st.f, e: st.e, m: st.m, x: st.x, tunnel: st.tunnel, ws: st.ws }, { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, ws: { v: 84, f: 84, e: 0, m: 0 } }, '只有全部新鲜才 m=0')
+    assert.equal(st.r.length, 84, 'r 列出 84 个就绪 id 供显示')
+    assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，不等任何阶梯')
     assert.equal(h.releaseFrames.length, 1, '只放行一次')
-    assert.deepEqual(h.releaseFrames[0], { rows: FULL, active: 0 }, '放行帧四行同格式满格、无 active')
+    assert.deepEqual(h.releaseFrames[0], { rows: FULL, active: 0 }, '放行帧两行同格式满格、无 active')
     for (const cell of h.releaseFrames[0].rows) assert.equal(isFullRow(cell), true, '放行帧每格已处理===需处理：' + cell)
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.ok(rel, '收卡必须上报 bootRelease')
@@ -206,6 +207,7 @@ test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样补到 
   const h = makePage({ rows, windowBoot: null, cachedBoot: cached })
   try {
     assert.equal(h.overlay.hidden, false, '暖开不直接藏卡')
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['84 / 84', '10 / 84'], '暖开首帧同样 84 / 84 与 10 / 84')
     await micro(80)
     assert.equal(new Set(h.calls.flat()).size, 74, '暖开同样由门补齐 74 个缺行')
     assert.equal(h.tStat().m, 0)
@@ -251,7 +253,7 @@ test('逐行非终态失败累计 3 次：卡内出现唯一 .loading-failed+重
     assert.equal(h.tailSettled.s7, undefined)
     assert.equal(h.tStat().m, 0, '重试成功后才凑齐')
     assert.equal(h.overlay.hidden, true, '84 行就绪即收卡')
-    assert.deepEqual(h.releaseFrames[0].rows, FULL, '重试放行帧四行满格')
+    assert.deepEqual(h.releaseFrames[0].rows, FULL, '重试放行帧两行满格')
     assert.equal(h.failureDiv, null, '离开失败态后失败块被移除，按钮不可再命中')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true)
@@ -280,7 +282,8 @@ test('A 类纯慢：12 秒只换中性文案，卡不收、无失败块，失败
     assert.ok(h.calls.length > 0, '已发出尾巴请求')
     assert.equal(h.overlay.hidden, false)
     h.tick(12000)
-    assert.equal(h.bootNote.textContent, L.enterPocket, '12 秒到点也只留中性一句')
+    assert.equal(h.bootNote.textContent, '', '12 秒到点不写慢文案/第二个分母')
+    assert.equal(h.bootNote.hidden, true, '副标题保持隐藏')
     assert.equal(h.overlay.hidden, false, '慢不是失败，继续留卡')
     assert.equal(h.failureDiv, null, 'A 类没有重试按钮')
     assert.equal(Object.keys(h.tailSettled).length, 0, '不写任何假终态')
@@ -293,7 +296,8 @@ test('C 类顶层数据失败：ovFail 走既有 fail-closed 收起且不写已�
   try {
     h.ovFail()
     assert.equal(h.overlay.hidden, true)
-    assert.equal(h.tS.ready, 0, '不得宣称已就绪')
+    assert.equal(h.tS.on, 0, '收起后不再写屏')
+    assert.notEqual(h.steps[1].cell.textContent, '84 / 84', '不得宣称已同步完')
     assert.equal(h.failureDiv, null, '不新增 B 类重试块')
     assert.equal(h.beacons.find((b) => b.tag === 'bootRelease').detail.trigger, 'fail')
   } finally { h.stop() }
@@ -308,46 +312,46 @@ test('小数据集真同步完：首帧即收卡（不等阶梯拍子），不�
     await micro(20)
     assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，无固定等待')
     assert.equal(h.calls.length, 0, '全部预载就绪时门不补拉')
-    assert.deepEqual(h.releaseFrames[0], { rows: ['3/3', '3/3', '0/0', '1/1'], active: 0 }, '放行帧四行同格式满格')
+    assert.deepEqual(h.releaseFrames[0], { rows: ['3 / 3', '3 / 3'], active: 0 }, '放行帧两行同格式满格')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true, '无后续重开')
   } finally { h.stop() }
 })
 
-test('夹具（真机形状）：fill 任务长期不返回 + visibleRowsReady 成立 → 立即放行收卡、放行帧补齐行收满；late fill 不回写', async () => {
+test('夹具（真机形状）：fill 任务长期不返回 + visibleRowsReady 成立 → 立即放行收卡、放行帧写满两行；late fill 不回写', async () => {
   const rows = makeRows()
-  const h = makePage({ rows, preloadIds: rows.map((r) => r.sessionId), hungFill: { total: 10, done: 7, pending: 3 } })
+  const h = makePage({ rows, preloadIds: rows.map((r) => r.sessionId), hungJobs: true })
   try {
     assert.equal(h.visibleRowsReady(), true, '可见行真就绪（tStat.m===0）')
     assert.equal(h.tStat().m, 0)
     await start(h)
     await micro(20)
-    assert.equal(h.overlay.hidden, true, 'fill 三条永不返回，gR 成立仍立即收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: ['84/84', '84/84', '10/10', '1/1'], active: 0 }, '放行帧把 7/10 的在飞补齐行收满，四行同格式')
+    assert.equal(h.overlay.hidden, true, 'fill 永不返回，gR 成立仍立即收卡')
+    assert.deepEqual(h.releaseFrames[0], { rows: FULL, active: 0 }, '放行帧两行写满，同一 n / m 格式')
     for (const cell of h.releaseFrames[0].rows) assert.equal(isFullRow(cell), true, '放行帧每格满格：' + cell)
-    assert.equal(h.tS.fill.size, 3, '真机形状仍在：tS.fill 里 3 条在飞未返回')
-    assert.equal(h.tS.fillDone, true, '放行收束补齐阶段')
+    assert.equal(h.tJobs.size, 1, '真机形状仍在：tJobs 里挂着永不返回的 fill')
+    assert.equal(h.tS.force, true, '放行帧用 force 写满两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'ladder')
-    h.lateFill()
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['84/84', '84/84', '10/10', '1/1'], '放行后 late fill 完成不改写卡面')
+    h.lateSay()
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), FULL, '放行后 late fill 的 tSay 不再改写卡面')
     h.tick(5000)
     assert.equal(h.overlay.hidden, true, '收卡后不重开')
   } finally { h.stop() }
 })
 
-test('夹具（门循环路径）：10 预载 + fill 7/10 在飞且 3 条永不返回 → 补完 74 行即收卡，不被 tIdle/fill 拖死', async () => {
-  const h = makePage({ hungFill: { total: 10, done: 7, pending: 3 } })
+test('夹具（门循环路径）：10 预载 + fill 永不返回 → 补完 74 行即收卡，不被 tIdle/fill 拖死', async () => {
+  const h = makePage({ hungJobs: true })
   try {
     assert.equal(h.overlay.hidden, false, '数据未齐先留卡')
     const initial = h.steps.map((s) => s.cell.textContent)
+    assert.deepEqual(initial, ['84 / 84', '10 / 84'], '首帧：名单已满，最新消息 10 / 84')
     await start(h)
     await micro(80)
     assert.equal(h.overlay.hidden, true, 'tJobs 挂着永不返回的 fill、tIdle 不返，gR 成立仍收卡')
     assert.equal(h.calls.length, 8, '门照常补完 6+2 批')
-    assert.deepEqual(initial, ['84/84', '10/84', '7/10', '0/1'], '首帧：最新 10/84、补齐 7/10 在飞、进入主页 0/1')
-    assert.deepEqual(h.releaseFrames[0], { rows: ['84/84', '84/84', '10/10', '1/1'], active: 0 }, '放行帧四行满格')
-    assert.equal(h.tS.fill.size, 3, '3 条 fill 仍挂起未返回')
+    assert.deepEqual(h.releaseFrames[0], { rows: FULL, active: 0 }, '放行帧两行满格')
+    assert.equal(h.tJobs.size, 1, 'fill 仍挂起未返回')
     assert.equal(h.tStat().m, 0)
     h.tick(5000)
     assert.equal(h.overlay.hidden, true)

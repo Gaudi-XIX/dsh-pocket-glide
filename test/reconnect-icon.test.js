@@ -87,7 +87,8 @@ test('K-1: with no icon in hand the page degrades to the text row, never to a ga
       const body = await res.text()
       assert.equal(res.status, 200, exit.name)
       assert.doesNotMatch(body, /src="\/brand-logo\//, `${exit.name} falls back to text, not to a gated image`)
-      assert.match(body, /<span>Pocket<\/span><em style="flex-basis:100%;text-align:center">Curiouser and curiouser!<\/em>/, `${exit.name} still wears the wordmark row without an image`)
+      assert.match(body, /<header class="pk-brand"><span class="pk-wordmark">Pocket<\/span><\/header>/, `${exit.name} still wears the wordmark row without an image`)
+      assert.match(body, /<p class="pk-quote" lang="en"><span>Curiouser and curiouser!<\/span><\/p>/, `${exit.name} still shows the tagline when no icon is in hand`)
     }
   } finally {
     await t.stop()

@@ -280,7 +280,7 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
   // 2026-12-10 缺项消费项：出货卡片读模块级 ovPendIds；旧替身只钉原有语义，补空账本默认值。
   const tSLine = SHIPPED.match(/const tS=(\{[^;]*\});/)[1]
   const tSaySrc = extractFunction(SHIPPED, 'tSay')
-  const body = `var ovPendIds=[],tHold=false,tSeq=0;function tStat(){return {v:0,f:0,e:0,m:0,x:0,tunnel:false}}function tMode(){}function tReset(){}function tHoldOn(){}const tJobs=new Set(),tTerm=e=>e==='no-cursor'||e==='subagent'||e==='unknown';function tFail(){}function tIdle(){return Promise.resolve()}const tS=${tSLine};tS.list=1;\n${tSaySrc}\n${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovFail,tS,ovLadder,bootMark,tSay}`
+  const body = `var ovPendIds=[],tHold=false,tSeq=0,lr=4;function tStat(){return {v:4,f:0,e:0,m:4,x:0,tunnel:false,r:[]}}function tMode(){}function tReset(){}function tHoldOn(){}const tJobs=new Set(),tTerm=e=>e==='no-cursor'||e==='subagent'||e==='unknown';function tFail(){}function tIdle(){return Promise.resolve()}const tS=${tSLine};tS.list=1;\n${tSaySrc}\n${cardSource({ keepFallback })}\nreturn {ovFail,tS,bootMark,tSay,gKick,gD,ovSettle}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
     'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll',
@@ -301,7 +301,7 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     // 需要收卡时 setRowsReady(true) + ovReady()（与真 gP 同口径：先满格再 halt/gD）。
     pageLabels(), () => rowsReady
   )
-  api.ovReady = () => { api.tS.ready = 1; api.tSay(); if (api.ovLadder) api.ovLadder.settleLast('1/1') }
+  api.ovReady = () => { api.gKick('settle') }
   api.setRowsReady = (v) => { rowsReady = !!v }
   return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError, bootNote }
 }
@@ -317,10 +317,13 @@ test('T6.2b messages=null 留卡等待：六格里缺真数就不露卡、第四
   })
   try {
     assert.equal(h.overlay.hidden, false, 'messages 为 null ⇒ 卡留场等待，不藏卡')
-    assert.equal(h.ovLadder, null, '门不过不起阶梯')
-    assert.equal(h.bootNote.textContent, pageLabels().enterPocket, '副标题只留中性一句')
-    assert.equal(h.rows.length, 4, '主位仍是四行真实阶段')
-    assert.equal(h.rows[3].cell.textContent, '0/1', '第四行统一进入主页 0/1，不是状态词')
+    assert.equal(h.bootNote.textContent, '', '副标题不写旧等待文案/第二个分母')
+    assert.equal(h.rows.length, 2, '主位固定两行真实阶段')
+    assert.deepEqual(h.rows.map((r) => r.spec.label), ['同步对话列表', '同步最新消息'])
+    assert.match(h.rows[1].cell.textContent, /^\d+ \/ \d+$/, '第二行同一种 n / m 格式，不写状态词')
+    advance(h)
+    assert.equal(h.overlay.hidden, false, '数据没到不收卡')
+    assert.equal(h.tS.force, false, '没有放行帧')
   } finally {
     h.stop()
   }
@@ -332,14 +335,13 @@ test('T6.2b non-shell 文档 messages 为 number 时出卡：第四行按同一�
   })
   try {
     assert.equal(h.overlay.hidden, false, '六格齐 ⇒ 露卡')
-    assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
     advance(h)
-    assert.equal(h.rows[0].cell.textContent, '4/4', '清单到手即满')
-    assert.equal(h.rows[3].cell.textContent, '0/1', '放行前第四行 0/1')
+    assert.equal(h.rows[0].cell.textContent, '4 / 4', '清单到手即满')
+    assert.equal(h.rows[1].cell.textContent, '0 / 4', '放行前第二行 0 / 4')
     h.setRowsReady(true)
     h.ovReady()
     h.tick(STEP_MS)
-    assert.equal(h.rows[3].cell.textContent, '1/1', '放行帧第四行 1/1')
+    assert.equal(h.rows[1].cell.textContent, '4 / 4', '放行帧第二行写满')
     assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，不等末行停留')
   } finally {
     h.stop()
@@ -353,7 +355,8 @@ test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
   try {
     assert.equal(h.overlay.hidden, false, 'typeof 0 === "number" ⇒ 门放行')
     advance(h)
-    assert.equal(h.rows[0].cell.textContent, '4/4', '清单行写真实行数（n/m 同格式）')
+    assert.equal(h.rows[0].cell.textContent, '4 / 4', '清单行写真实行数（n / m 同格式）')
+    assert.equal(h.rows[1].cell.textContent, '0 / 4', '第二行同格式占位分子 0')
   } finally {
     h.stop()
   }
@@ -370,10 +373,12 @@ test('T6.2b __fB 后路不是本趟产物：剥 BOT、不出卡、不写旧数',
   try {
     const h = harness({ bootPayload: null, keepFallback: true })
     try {
-      assert.equal(h.ovLadder, null, '__fB 的摘要不许起阶梯')
       advance(h)
-      assert.equal(h.rows.length, 4, '主位只有四行真实阶段')
-      assert.equal(h.rows[3].cell.textContent, '0/1', '第四行统一 0/1 占位，不是状态词')
+      assert.equal(h.rows.length, 2, '主位只有两行真实阶段')
+      assert.deepEqual(h.rows.map((r) => r.spec.label), ['同步对话列表', '同步最新消息'])
+      assert.equal(h.rows[1].cell.textContent, '0 / 4', '第二行同格式未满，不是状态词')
+      assert.equal(h.tS.force, false, '__fB 的摘要不许触发放行写满')
+      assert.equal(h.overlay.hidden, false, '__fB 不出卡也不装收卡')
     } finally {
       h.stop()
     }

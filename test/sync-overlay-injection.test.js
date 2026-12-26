@@ -73,58 +73,70 @@ function overlayElement() {
 }
 
 function overlayHarness(initialHtml) {
-  let current = initialHtml
-  const box = { hidden: true, writes: [], querySelector: () => null }
-  // 真实 DOM 的 innerHTML 初值就是出货 markup 里读出来的那一串；setter 顺带记写入次数。
-  Object.defineProperty(box, 'innerHTML', {
-    get: () => current,
-    set: (value) => { current = String(value); box.writes.push(current) },
-  })
+  const panelStates = [...initialHtml.matchAll(/data-chat-panel="([^"]+)"/g)].map((m) => m[1])
+  const panels = panelStates.map((state) => ({ hidden: state !== 'loading', getAttribute: () => state }))
+  const title = { textContent: '同步最新消息' }
+  const rail = { classes: new Set(), classList: { toggle: (name, on) => { if (on) rail.classes.add(name); else rail.classes.delete(name) } } }
+  const box = { hidden: true, writes: [], querySelector: (sel) => (sel === '#chatSyncTitle' ? title : sel === '#chatSyncRail' ? rail : null), querySelectorAll: (sel) => (sel === '[data-chat-panel]' ? panels : []), get innerHTML() { return initialHtml }, set innerHTML(v) { box.writes.push(String(v)) } }
   const labels = SCRIPT.match(/^const L=(\{.*\});/m)
   assert.ok(labels, 'the shipped script must carry the `const L={...}` label table')
   const L = JSON.parse(labels[1])
   const body = [
-    extractFunction(SCRIPT, 'esc'),
-    extractFunction(SCRIPT, 'syncOverlayHtml'),
-    'const transcriptHasContent=()=>false;',
-    extractFunction(SCRIPT, 'contentUp'),
+    extractFunction(SCRIPT, 'setChatSyncState'),
     extractFunction(SCRIPT, 'showSyncOverlay'),
     extractFunction(SCRIPT, 'hideSyncOverlay'),
     "const $=(id)=>(id==='syncOverlay'?box:null);",
-    'return {showSyncOverlay,hideSyncOverlay};',
+    'const contentUp=()=>false;',
+    'return {setChatSyncState,showSyncOverlay,hideSyncOverlay};',
   ].join('\n')
-  return { box, L, api: new Function('box', 'L', body)(box, L) }
+  return { box, L, title, rail, panels, api: new Function('box', 'L', body)(box, L) }
 }
 
-test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与转圈写进去', () => {
+test('出货 #syncOverlay 是静态四态 DOM；show/setChatSyncState 只切 hidden、标题与 is-error，不写 innerHTML', () => {
   const { openTag, inner } = overlayElement()
-  assert.match(openTag, /class="switch-overlay"/, 'the overlay keeps the full-screen switch-overlay styling')
+  assert.match(openTag, /class="switch-overlay pk pk--chat"/, 'the overlay keeps the full-screen Pocket styling')
   assert.match(openTag, /\shidden[\s>]/, 'the overlay ships hidden')
-  assert.equal(
-    inner,
-    '',
-    'shipped #syncOverlay must start empty: showSyncOverlay only fills it when innerHTML is falsy',
-  )
+  assert.notEqual(inner, '', 'shipped #syncOverlay must carry the four static states')
+  assert.deepEqual([...inner.matchAll(/data-chat-panel="([^"]+)"/g)].map((m) => m[1]), ['loading', 'slow', 'error', 'stale'], 'four states ship in order')
+  assert.match(inner, /id="chatSyncTitle">同步最新消息</, 'neutral syncing title ships in the markup')
+  assert.match(inner, /id="chatSyncRail"/, 'rail ships in the markup')
+  assert.equal((inner.match(/data-reload="1"/g) || []).length, 2, 'error and stale each carry a retry button')
 
-  const { box, L, api } = overlayHarness(inner)
-  assert.equal(L.syncingMessages, '正在同步最新的消息')
+  const { box, L, title, rail, api } = overlayHarness(inner)
+  assert.equal(L.syncingMessages, '同步最新消息')
+  assert.equal(L.chatFailTitle, '没能同步最新消息')
+  const visible = () => panelStates(box)
+  function panelStates(b) { return ['loading', 'slow', 'error', 'stale'].filter((s) => !b.querySelectorAll('[data-chat-panel]').find((p) => p.getAttribute() === s).hidden) }
 
   api.showSyncOverlay()
   assert.equal(box.hidden, false, 'showSyncOverlay must reveal the overlay')
-  assert.ok(
-    box.innerHTML.includes(L.syncingMessages),
-    `the revealed overlay must carry the syncing copy (${L.syncingMessages})`,
-  )
-  assert.match(box.innerHTML, /class="boot-step is-active"/, 'the spinner step must be active')
-  assert.match(box.innerHTML, /class="card"/, 'the copy must sit in the full-screen card')
-  assert.equal(box.writes.length, 1, 'injection happens once')
+  assert.equal(title.textContent, L.syncingMessages, 'revealed overlay carries the neutral syncing title')
+  assert.deepEqual(visible(), ['loading'], 'only the loading panel is visible')
+  assert.equal(rail.classes.has('is-error'), false, 'normal rail')
+  assert.equal(box.writes.length, 0, 'showing never injects innerHTML')
 
   api.showSyncOverlay()
-  assert.equal(box.writes.length, 1, 'a second show must not rewrite the card')
+  assert.equal(box.writes.length, 0, 'a second show never rewrites the card')
+
+  api.setChatSyncState('slow')
+  assert.equal(title.textContent, L.syncingMessages, 'slow keeps the neutral title')
+  assert.deepEqual(visible(), ['slow'], 'slow swaps the label in place')
+  assert.equal(rail.classes.has('is-error'), false)
+
+  api.setChatSyncState('error')
+  assert.equal(title.textContent, L.chatFailTitle, 'failure title')
+  assert.deepEqual(visible(), ['error'], 'error panel carries the alert icon + copy + retry')
+  assert.equal(rail.classes.has('is-error'), true, 'rail turns into the danger surface')
+
+  api.setChatSyncState('stale')
+  assert.equal(title.textContent, L.chatFailTitle)
+  assert.deepEqual(visible(), ['stale'], 'stale panel is the tunnel-specific copy')
+  assert.equal(rail.classes.has('is-error'), true)
+  assert.equal(box.writes.length, 0, 'state switches never inject or rewrite DOM')
 
   api.hideSyncOverlay()
   assert.equal(box.hidden, true, 'hideSyncOverlay must hide it again')
-  assert.ok(box.innerHTML.includes(L.syncingMessages), 'hiding keeps the injected card for the next open')
+  assert.equal(box.writes.length, 0, 'hiding keeps the static DOM untouched for the next open')
 })
 
 // openSession 的 finally 块原文（从 `}finally{` 起按大括号配平）。

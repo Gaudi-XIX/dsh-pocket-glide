@@ -420,7 +420,9 @@ test('W the removed refresh button has zero occurrences in lib/pages.js, file sc
 // and hideSyncOverlay run inside one new Function slice; only their page-side
 // neighbours are stubbed, so the ownership check under test is the shipped one.
 const syncOverlayWorld = (opts = {}) => {
-  const overlay = { hidden: true }
+  const chatTitle = { textContent: '' }
+  const chatPanels = ['loading', 'slow', 'error', 'stale'].map((state) => ({ hidden: state !== 'loading', getAttribute: () => state }))
+  const overlay = { hidden: true, title: chatTitle, panels: chatPanels, querySelector: (sel) => (sel === '#chatSyncTitle' ? chatTitle : sel === '#chatSyncRail' ? { classList: { toggle() {} } } : null), querySelectorAll: (sel) => (sel === '[data-chat-panel]' ? chatPanels : []) }
   const messages = opts.messages === undefined
     ? { innerHTML: 'stale-transcript', querySelector: () => null }
     : opts.messages
@@ -441,7 +443,7 @@ const syncOverlayWorld = (opts = {}) => {
     'subagentView', 'subagentCatalog', 'subagentExpanded', 'stopSubagentTicker',
     'resetOptimisticMessages', 'renderSubagentBar', 'syncPendingQuestion', 'streamDownNoticeShown',
     'noteStreamRecovery', 'titleRowsOnScreen', 'titleMissing', 'titlesWithin', 'renderWorkspaces', 'rt',
-    'resumeOnReturn', 'startListPoll', 'syncOverlayHtml', 'transcriptHasContent',
+    'resumeOnReturn', 'startListPoll', 'L', 'transcriptHasContent',
   ]
   const args = [
     0, document, $, noop, null, null, noop,
@@ -449,10 +451,10 @@ const syncOverlayWorld = (opts = {}) => {
     null, null, false, noop,
     noop, noop, noop, false,
     noop, () => [], () => [], () => Promise.resolve(), noop, noop,
-    noop, noop, () => '<div class="boot-steps"><div class="boot-step is-active"></div></div>', () => false,
+    noop, noop, { syncingMessages: '同步最新消息', chatFailTitle: '没能同步最新消息' }, () => false,
   ]
   const body = [
-    sliceTo('function showSyncOverlay(){', 'function showTranscriptRetry('),
+    sliceTo('function setChatSyncState(', 'function showTranscriptRetry('),
     sliceTo('async function showSessionList(){', 'function paintInstantHistory'),
     'return { showSessionList, showSyncOverlayFor, clearTranscript, showSyncOverlay, hideSyncOverlay, getOwner: () => transcriptOwner, setOwner: (v) => { transcriptOwner = v }, getActive: () => activeSession, setActive: (v) => { activeSession = v } }',
   ].join('\n')
@@ -466,7 +468,8 @@ test('W2 a session switch that has not painted shows the overlay at once', () =>
   api.setOwner('s1')
   api.showSyncOverlayFor('s2')
   assert.equal(overlay.hidden, false, 'the transcript belongs to the previous session, so the overlay lights up with no clock')
-  assert.match(overlay.innerHTML, /boot-steps/, 'the shipped-empty box is filled with the sync copy, never left blank')
+  assert.equal(overlay.title.textContent, '同步最新消息', 'the static overlay gets the neutral syncing title from the real showSyncOverlay')
+  assert.deepEqual(overlay.panels.filter((p) => !p.hidden).map((p) => p.getAttribute()), ['loading'], 'the static loading panel (spinner + syncing copy) is shown, never left blank')
 })
 
 test('W2 a same-session re-entry never covers a painted transcript', () => {

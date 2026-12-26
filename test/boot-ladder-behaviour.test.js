@@ -19,7 +19,7 @@ const cleanScript = (s) => s.replace(/\/\/[^\n]*/g, '')
 test('neither guide page paints a ladder: no rows, no cells, no row table', () => {
   for (const [name, html] of PAGES) {
     const script = pageScripts(html)
-    assert.equal(html.includes('boot-step'), false, `${name}: no ladder CSS or row markup`)
+    assert.equal(html.includes('class="boot-step'), false, `${name}: no ladder row markup（统一设计的样式只在主页卡）`)
     assert.equal(html.includes('class="bsc"'), false, `${name}: no numbered cell`)
     assert.equal(script.includes('STAGE_ROWS'), false, `${name}: no row table`)
     assert.equal(script.includes('stepsHost.innerHTML='), false, `${name}: no row painter`)

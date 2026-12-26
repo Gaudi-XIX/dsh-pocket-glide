@@ -169,7 +169,9 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
   const extractTailSource = lineAt(html, 'function extractTail(events)')
   const tailPackSource = lineAt(html, 'function tailPack(events)')
   const applyBootTailsSource = lineAt(html, 'function applyBootTails(tails)')
-  const absorbTailSource = lineAt(html, 'function absorbTail(id,hit)')
+  // absorbTail 在源码里跨多行；按花括号配对取完整函数，不能只切到行尾。
+  const fnAt = (source, marker) => { const s = source.indexOf(marker); assert.ok(s >= 0, 'missing ' + marker); let d = 0; for (let i = source.indexOf('{', s); i < source.length; i += 1) { if (source[i] === '{') d += 1; else if (source[i] === '}') { d -= 1; if (d === 0) return source.slice(s, i + 1) } } throw new Error('unbalanced ' + marker) }
+  const absorbTailSource = fnAt(html, 'function absorbTail(id,hit)')
   const paintStart = html.indexOf('function paintInstantSession(){')
   assert.ok(paintStart >= 0, 'generated page script missing paintInstantSession')
   const paintEnd = html.indexOf('return false}', paintStart)
