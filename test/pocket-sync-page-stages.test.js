@@ -1,6 +1,6 @@
 // 冷启动卡真实阶段（2026-12-26 用户最终澄清）：外观仍是旧 .boot-step 阶梯，行内换成
 // 真实网络四阶段——取会话清单 / 取各对话最新内容 / 补齐整屏 / 已就绪；行内数字是
-// 「已处理 / 需处理」：tails 分子=f+e、分母=v（只增），清单行到手即满，补齐行页码/待补条数。
+// 「已处理 / 需处理」：tails 分子=f+e、分母=v（只增），清单行到手即满，补齐行已补/待补条数。
 // 被驳回的 .syn / .sy / .bd / bootDetail 一律不得回归；旧五分类不得出现在主页卡上。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -94,7 +94,8 @@ test('进度口径钉死：分子=f+e、分母=v，清单 n/n，补齐页码/待
   assert.ok(js.includes('if(blk.v>tS.tailsD)tS.tailsD=blk.v'), 'tails 分母读 v')
   assert.ok(js.includes('if(n>tS.tailsN)tS.tailsN=n'), 'tails 分子只增')
   assert.ok(js.includes('tS.list=1;tSay(tStat())'), '清单到手即登记')
-  assert.ok(js.includes('tS.fill.set(id,0)'), '补齐阶段按会话记页')
+  assert.ok(js.includes('tS.fillTotal+=1;tS.fill.set(id,0)'), '补齐阶段每起一条就加待补总数')
+  assert.ok(js.includes('tS.fillDoneN+=1;tS.fill.delete(id)'), '补齐完成时已补数加一')
   assert.equal(js.includes('ovState'), false, '静态 ovState 计数槽已撤')
   assert.equal(js.includes('ovPaint'), false, '静态计数格绘制已撤')
   assert.equal(js.includes('ovData'), false, 'stageSummary 计数读入已撤')
@@ -125,15 +126,19 @@ test('tSay 行为：8/76 → 3/81 → 40/4 → 60/24 只上屏 8/84 → 8/84 →
     assert.ok(nums[i][0] >= nums[i - 1][0], '分子只增')
     assert.ok(nums[i][1] >= nums[i - 1][1], '分母只增')
   }
+  s.tS.fillTotal = 1
   s.tS.fill.set('a', 0)
   s.tSay({ f: 0, e: 0, m: 0, v: 0 })
   assert.equal(s.rows.fill.hidden, false, '补齐阶段开始即出现')
-  assert.equal(s.cells.fill.textContent, '0/1')
-  s.tS.fill.set('a', 3)
-  s.tSay({ f: 0, e: 0, m: 0, v: 0 })
-  assert.equal(s.cells.fill.textContent, '3/1', '补齐行写真实页数/待补条数')
+  assert.equal(s.cells.fill.textContent, '已补 0 条 / 待补 1 条')
+  let pair = (s.cells.fill.textContent.match(/已补 (\d+) 条 \/ 待补 (\d+) 条/) || []).slice(1).map(Number)
+  assert.ok(pair.length === 2 && pair[0] <= pair[1], '补齐行分子不得大于分母')
+  s.tS.fillDoneN = 1
   s.tS.fill.delete('a')
   s.tSay({ f: 0, e: 0, m: 0, v: 0 })
+  assert.equal(s.cells.fill.textContent, '已补 1 条 / 待补 1 条', '补齐行写已补/待补条数')
+  pair = (s.cells.fill.textContent.match(/已补 (\d+) 条 \/ 待补 (\d+) 条/) || []).slice(1).map(Number)
+  assert.ok(pair.length === 2 && pair[0] <= pair[1], '补齐收束时分子也不超过分母')
   assert.equal(s.tS.fillDone, true, '补齐收束后行定稿')
 })
 

@@ -464,7 +464,7 @@ PASS 分子不超分母
 - `lib/pages.js:529-536`：`ladderRun` 新增 `allow/skip` 两个门，补齐行只在该阶段出现；`skip` 先于 `allow` 检查。
 - `lib/pages.js:683-847`：`transitionCopy` 重建 `syncList/syncTails/syncFill`，新增 `bootPocketRows(zh)`（`lib/pages.js:828`）四行真实阶段行表；旧五阶梯仍留给其它过渡卡。
 - `lib/pages.js:1525`：冷启动卡主位改为 `stageRowsMarkup(bootPocketRows(Boolean(zh)), Boolean(zh))`，`.syn/.sy/.bd/bootDetail` 不回归。
-- `lib/pages.js:2891-2920`：新增顶层 `tS/tSay`，把真实读数写进四格：清单 `n/n`、最新内容 `f+e/v`、补齐 `页数/待补条数`；三个数只增不减。
+- `lib/pages.js:2891-2920`：新增顶层 `tS/tSay`，把真实读数写进四格：清单 `n/n`、最新内容 `f+e/v`、补齐 `已补/待补条数`；三个数只增不减。
 - `lib/pages.js:2947-2990`：`requestVisibleTails`/`fillTail` 只在 `tS.on` 时记页码与批次数；`renderWorkspaces` 末尾 `tS.list=1;tSay(tStat())`。
 - `lib/pages.js:4203-4212, 4218-4244`：撤 `ovState/ovData/ovPaint` 的阶梯定稿；新增 `bootLock/bootAllow/bootSkip/bootFull`，`gP` 只在 `bootFull()` 为真时 settle/hide；`gD/gF/ovFail/retry` 复位 `tS.on`，重试后恢复。
 - `lib/pages.js:4212, 4268`：`bootNote` 只写 `L.enterPocket` 中性文案，不再写 `oProg`/第二个分母。
@@ -477,7 +477,7 @@ PASS 分子不超分母
 - 后台无头 Edge（`msedge.exe`，端口 9441，隔离 profile `pocket-cdp-stages-20261226`，不推前台、不弹窗、不 PIN 配对）。
 - 390×844、微讯 UA：`MicroMessenger/8.0.50.2700 ... WeChat/arm64 ... NetType/WIFI ... zh_CN`。
 - `renderMobilePage({ locale: 'zh', boot: null })` 出货壳，剥业务脚本后注入**真** `tS`/真 `tSay`/真 `bootLock/bootAllow/bootSkip/bootFull`/真 `ladderRun`（不是手写阶梯）。
-- 喂抖动样本：`8/76 → 3/81 → 40/4 → 60/24 → 84/0`（分母 84 首帧定死、只增不减），再在 500/700/900 ms 注入一段补齐阶段：`0/1 → 3/1 → done`。
+- 喂抖动样本：`8/76 → 3/81 → 40/4 → 60/24 → 84/0`（分母 84 首帧定死、只增不减），再在 500/700/900 ms 注入一段补齐阶段：`已补 0 条/待补 1 条 → 已补 1 条/待补 1 条 → done`。
 - 逐帧采样 120 ms；原始 JSON 落 `tmp/cdp-measure-stages-20261226.json`；截图 `tmp/sync-card-stages-20261226.png`（一次性，不进仓）。
 - 没有走本地桥与真隧道，避免顶掉当前手机登录；真机节奏用 200 ms 阶梯拍子＋预设抖动样本代替。
 
@@ -489,14 +489,14 @@ PASS 分子不超分母
 | 365 | 0 | 84/84 | 8/84 | — | 已就绪 | true | false |
 | 484 | 0 | 84/84 | 40/84 | — | 已就绪 | true | false |
 | 596 | 1 | 84/84 | 60/84 | — | 已就绪 | true | false |
-| 717 | 1 | 84/84 | 84/84 | 0/1 | 已就绪 | false | true |
-| 836 | 1 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
-| 963 | 2 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
-| 1085 | 2 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
-| 1201 | -1 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
-| 1315–3121 | -1 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
+| 716 | 1 | 84/84 | 84/84 | 已补 0 条 / 待补 1 条 | 已就绪 | false | true |
+| 829 | 1 | 84/84 | 84/84 | 已补 0 条 / 待补 1 条 | 已就绪 | false | true |
+| 949 | 2 | 84/84 | 84/84 | 已补 0 条 / 待补 1 条 | 已就绪 | false | true |
+| 1074 | 2 | 84/84 | 84/84 | 已补 1 条 / 待补 1 条 | 已就绪 | false | true |
+| 1197 | -1 | 84/84 | 84/84 | 已补 1 条 / 待补 1 条 | 已就绪 | false | true |
+| 1197–3121 | -1 | 84/84 | 84/84 | 已补 1 条 / 待补 1 条 | 已就绪 | false | true |
 
-放行帧（`window.__releaseFrame`，1201 ms）：`rows=["84/84","84/84","3/1","已就绪"]`、`full=true`、`tails="84/84"`、`note="正在进入 Pocket"`。
+放行帧（`window.__releaseFrame`，1197 ms）：`rows=["84/84","84/84","已补 1 条 / 待补 1 条","已就绪"]`、`full=true`、`tails="84/84"`、`note="正在进入 Pocket"`。
 最新内容行完整单调序列：`8/84 → 8/84 → 40/84 → 60/84 → 84/84`，用户给的 3/81 与 40/4 两种抖动都没有上屏；全程没有 `0/84`、`0/7`、`0/0` 在 `full=true` 时出现。
 
 ### 12.4 几何与字号（390×844）
@@ -505,27 +505,57 @@ PASS 分子不超分母
 |---:|---|---|---|---|:---:|
 | 0 | 正在取会话清单 | 84/84 | 13px / 6px 0 6px 22px | 31.5 / 366.75–398.25 | 1 |
 | 1 | 正在取各对话最新内容 | 84/84 | 13px / 6px 0 6px 22px | 31.5 / 398.25–429.75 | 1 |
-| 2 | 正在补齐整屏内容 | 3/1 | 13px / 6px 0 6px 22px | 31.5 / 429.75–461.25 | 1 |
+| 2 | 正在补齐整屏内容 | 已补 1 条 / 待补 1 条 | 13px / 6px 0 6px 22px | 31.5 / 429.75–461.25 | 1 |
 | 3 | 已就绪 | 已就绪 | 13px / 6px 0 6px 22px | 31.5 / 461.25–492.75 | 1 |
 
 卡 340×276.5（283.75–560.25），四行全部在 844 视口内；补齐行在 0–600 ms 区间 `hidden=true`，500 ms 注入补齐后才出现，与「仅在该阶段进行中出现」一致。
 
-### 12.5 驱动断言（脚本内 15 条，全部 PASS）
+### 12.5 驱动断言（脚本内 18 条，全部 PASS）
 
-PASS 四行真实阶段 / PASS 四行文案是真实阶段 / PASS 可见行高字号仍是旧壳 13px/31.5px / PASS 可见行都在视口内且标签单行 / PASS 补齐行先隐藏、阶段内出现 / PASS bootNote 只留中性一句 / PASS 进度分子只增不减 / PASS 进度分母只增不减 / PASS 末帧进度满格 84/84 / PASS 放行帧 tails 行已满 / PASS 放行帧 full 为真 / PASS 同一时刻最多一行 is-active / PASS 点灯只往前不回跳 / PASS 前三行逐一点亮，末行写已就绪 / PASS 全程无 0/X 卡住放行。
+PASS 四行真实阶段 / PASS 四行文案是真实阶段 / PASS 可见行高字号仍是旧壳 13px/31.5px / PASS 可见行都在视口内且标签单行 / PASS 补齐行先隐藏、阶段内出现 / PASS bootNote 只留中性一句 / PASS 进度分子只增不减 / PASS 进度分母只增不减 / PASS 末帧进度满格 84/84 / PASS 放行帧 tails 行已满 / PASS 放行帧 full 为真 / PASS 补齐行分子不超分母 / PASS 补齐行只增不减 / PASS 末帧补齐行已补满 / PASS 同一时刻最多一行 is-active / PASS 点灯只往前不回跳 / PASS 前三行逐一点亮，末行写已就绪 / PASS 全程无 0/X 卡住放行。
 
 ### 12.6 测试与壳字节
 
-- 目标档（`test/pocket-sync-page-stages.test.js` + `test/boot-overlay-counts.test.js` + `test/sync-flow-ready.test.js` + `test/preload-count-unify.test.js`）：tests 34 / pass 34 / fail 0。
-- 全量 `cmd /c "npm test"`：tests 2696 / pass 2691 / fail 3 / skipped 2；3 条红为既有基线（两条真 asar 漂移 + `boot-preload-bot-hidden` 判据 8 夹具），无新增红。
-- 壳字节（`node tools/shell-bytes.mjs`）：zh css 49361 + js 281717 = **331078 B**（headroom 9922 B）/ en css 49361 + js 281635 = **330996 B**（headroom 10004 B）；预算 341000 / 硬底 8000 未破。
+- 目标档（`test/boot-overlay-counts.test.js` + `test/pocket-sync-page-stages.test.js` + `test/sync-flow-ready.test.js`）：tests 22 / pass 22 / fail 0。
+- 全量 `cmd /c "npm test"`：tests 2700 / pass 2695 / fail 3 / skipped 2；3 条红为既有基线（两条真 asar 漂移 + `boot-preload-bot-hidden` 判据 8 夹具），无新增红。
+- 壳字节（`node tools/shell-bytes.mjs`）：zh css 49361 + js 281692 = **331053 B**（headroom 9947 B）/ en css 49361 + js 281610 = **330971 B**（headroom 10029 B）；预算 341000 / 硬底 8000 未破。
 
 ### 12.7 未覆盖项
 
-- CDP 注入的是真 `tSay`/真 `ladderRun`/真 `bootLock`/真 `bootFull`，但没有走本地桥与真 `fetch`；`fill` 的「页数/待补条数」用预设 `0/1 → 3/1` 代替，真实满屏 `session.history` 节奏未在本节复现。
+- CDP 注入的是真 `tSay`/真 `ladderRun`/真 `bootLock`/真 `bootFull`，但没有走本地桥与真 `fetch`；`fill` 的「已补/待补条数」用预设 `已补 0 条/待补 1 条 → 已补 1 条/待补 1 条` 代替，真实满屏 `session.history` 节奏未在本节复现。
 - 放行帧的 `full` 口径只要求清单与最新内容两行满（`bootFull`），补齐行收束前如果仍在飞也会放行；这是有意保留的——`visibleRowsReady` 从未把 `fillTail` 算进数据门，本卡不放宽也不收紧这条门。
 - 截图 `tmp/sync-card-stages-20261226.png` 留作人走查，未人工判像素；视觉判据以 12.3/12.4 原始读数与 12.5 断言为准。
 - `PRODUCT.md`、`AGENTS.md`、`visibleRowsReady`/`tStat` 判定语义未动；未 push / 未 tag / 不热刷宿主。
+
+## 十三、补齐行量纲与 4 条跨版本门回归（2026-12-26 12:4x）
+
+### 13.1 补齐行改为同量纲
+
+- `lib/pages.js` 的 `tS` 由 `fillP/fillD`（页数/在飞会话数）改为 `fillTotal/fillDoneN`：每起一条 `fillTail` 任务 `fillTotal+=1`，每收一条 `fillDoneN+=1`。
+- `tSay` 写 `已补 X 条 / 待补 Y 条`，X=`fillDoneN`、Y=`fillTotal`；两者都只增，且由计数方式保证 X≤Y。
+- `bootLock(2)` 定稿值改为 `fillDoneN`；补齐行仍在补齐阶段才出现，收束后写 `已补 1 条 / 待补 1 条` 而不是 `3/1`。
+- 断言：两份目标测试都解析「已补 N 条 / 待补 M 条」并断言 N≤M；CDP 18 条断言新增「补齐行分子不超分母 / 只增不减 / 末帧已补满」。
+
+### 13.2 4 条跨版本门（`test/boot-overlay-counts.test.js`）
+
+| 判据 | 实测 |
+|---|---|
+| M7 无人为等待上限 | 假时钟 tick 15000 ms，`overlay.hidden=false`，`ovLadder.halt` 调用 0 次；出货页无 `BOOT_OVERLAY_MAX_MS`、无 `ovWatchdog`。 |
+| M6 遮罩不吃点击 | `SHIPPED` 含 `#bootOverlay{pointer-events:none}` 与 `.switch-overlay[hidden]{display:none}`。 |
+| 两个 PIN 页不画阶梯、不预载数据 | reconnect/pairing 均无 `boot-step`、无计数格、无「准备中」；脚本无 `STAGE_ROWS`、`markBooted();` 各 1 次、都有 `location.replace('/')`；无四腿预载、无 boot 载荷写盘。 |
+| 阶梯不跳行 | 8 拍 × 200 ms，`is-active` 始终 ≤1；点灯集合 `[0,1]`，末拍仍停在第 1 行；第 0 行 `_final=true`，第 1–3 行 `_final=false`；`halt()` 后定时器 0 个。 |
+
+### 13.3 本轮测试与壳字节
+
+- 目标三档 `node --test test/boot-overlay-counts.test.js test/pocket-sync-page-stages.test.js test/sync-flow-ready.test.js`：tests 22 / pass 22 / fail 0。
+- 全量 `cmd /c "npm test"`：tests 2700 / pass 2695 / fail 3 / skipped 2；3 条红仍是既有基线（两条真 asar 漂移 + `boot-preload-bot-hidden` 判据 8 夹具）。
+- 壳字节：zh css 49361 + js 281692 = **331053 B**（headroom 9947 B）/ en css 49361 + js 281610 = **330971 B**（headroom 10029 B）；预算 341000 / 硬底 8000 未破。
+- CDP 重跑：`tmp/cdp-measure-stages-20261226.mjs --shot` 18 条断言全 PASS；放行帧 1197 ms，补齐行 `已补 1 条 / 待补 1 条`；截图 `tmp/sync-card-stages-20261226.png` 覆盖旧图。
+
+### 13.4 未覆盖
+
+- 补齐行计数按 `fillTail` 任务计，不按唯一会话去重；同一会话多次重试会各计一条，分子仍不会大于分母，但「条」是任务数不是会话数。
+- CDP 仍用预设补齐阶段，不走真桥；真实 `session.history` 分页时长未录。
 
 
 
