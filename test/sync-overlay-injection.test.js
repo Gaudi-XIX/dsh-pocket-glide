@@ -75,7 +75,7 @@ function overlayElement() {
 function overlayHarness(initialHtml) {
   const panelStates = [...initialHtml.matchAll(/data-chat-panel="([^"]+)"/g)].map((m) => m[1])
   const panels = panelStates.map((state) => ({ hidden: state !== 'loading', getAttribute: () => state }))
-  const title = { textContent: '同步最新消息' }
+  const title = { textContent: '正在同步最新消息' }
   const rail = { classes: new Set(), classList: { toggle: (name, on) => { if (on) rail.classes.add(name); else rail.classes.delete(name) } } }
   const box = { hidden: true, writes: [], querySelector: (sel) => (sel === '#chatSyncTitle' ? title : sel === '#chatSyncRail' ? rail : null), querySelectorAll: (sel) => (sel === '[data-chat-panel]' ? panels : []), get innerHTML() { return initialHtml }, set innerHTML(v) { box.writes.push(String(v)) } }
   const labels = SCRIPT.match(/^const L=(\{.*\});/m)
@@ -98,12 +98,12 @@ test('出货 #syncOverlay 是静态四态 DOM；show/setChatSyncState 只切 hid
   assert.match(openTag, /\shidden[\s>]/, 'the overlay ships hidden')
   assert.notEqual(inner, '', 'shipped #syncOverlay must carry the four static states')
   assert.deepEqual([...inner.matchAll(/data-chat-panel="([^"]+)"/g)].map((m) => m[1]), ['loading', 'slow', 'error', 'stale'], 'four states ship in order')
-  assert.match(inner, /id="chatSyncTitle">同步最新消息</, 'neutral syncing title ships in the markup')
+  assert.match(inner, /id="chatSyncTitle">正在同步最新消息</, 'neutral syncing title ships in the markup')
   assert.match(inner, /id="chatSyncRail"/, 'rail ships in the markup')
   assert.equal((inner.match(/data-reload="1"/g) || []).length, 2, 'error and stale each carry a retry button')
 
   const { box, L, title, rail, api } = overlayHarness(inner)
-  assert.equal(L.syncingMessages, '同步最新消息')
+  assert.equal(L.syncingMessages, '正在同步最新消息')
   assert.equal(L.chatFailTitle, '没能同步最新消息')
   const visible = () => panelStates(box)
   function panelStates(b) { return ['loading', 'slow', 'error', 'stale'].filter((s) => !b.querySelectorAll('[data-chat-panel]').find((p) => p.getAttribute() === s).hidden) }

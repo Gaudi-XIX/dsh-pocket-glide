@@ -532,7 +532,7 @@ test('W taskState never reports running for a blank session', () => {
 test('W the sync wait is a centred full-screen overlay shipped as static four-state DOM, not a wait row in the transcript', () => {
   const html = renderMobilePage({ locale: 'zh', boot: null })
   assert.match(html, /<div id="syncOverlay" class="switch-overlay pk pk--chat"[^>]*hidden>/, 'full-screen Pocket overlay ships hidden')
-  assert.match(html, /<div data-chat-panel="loading"><div class="boot-steps"><div class="boot-step is-active" style="justify-content:center;white-space:nowrap"><span class="boot-step-label" style="flex:none">同步最新消息<\/span>/, 'the pending sync renders as a centred active step with the neutral syncing copy')
+  assert.match(html, /<div data-chat-panel="loading"><div class="boot-steps"><div class="boot-step is-active" style="justify-content:center;white-space:nowrap"><span class="boot-step-label" style="flex:none">正在同步最新消息<\/span>/, 'the pending sync renders as a centred active step with the neutral syncing copy')
   assert.match(html, /<div class="pk-rail" id="chatSyncRail">/, 'inside the shared rail/card, not an inline wait row in #messages')
   assert.equal(js.includes('syncOverlayHtml'), false, 'the old JS-injected overlay builder is gone')
   assert.ok(js.includes('function setChatSyncState(state)'), 'state switching is the only runtime overlay writer')
