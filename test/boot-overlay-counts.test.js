@@ -880,23 +880,23 @@ const ROW_LABELS = [
   '准备页面',
 ]
 
-test('单测 4：主页启动卡 5 行，标签逐字且按表序', () => {
+test('单测 4：行表本身仍是五行，过渡卡不再绘制它（2026-12-26 撤「详情」层）', () => {
   const rows = botToPocketRows(true)
-  assert.deepEqual(rows.map((row) => row.label), ROW_LABELS, '主页是五行：BOT 与群在最前，准备页面在最后')
+  assert.deepEqual(rows.map((row) => row.label), ROW_LABELS, '表本身仍是五行：BOT 与群在最前，准备页面在最后')
   assert.equal(rows.length, 5, '行数由表长决定，不是写死的 4')
+  assert.deepEqual(rows.map((row) => row.unit), [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条消息', ''],
+    '量词随行表走（末行无）；DOM 不再绘制，契约仍在表上')
   const html = renderMobilePage({ locale: 'zh', boot: null })
-  // 2026-11-20 session-sync-placeholder：运行时的同步等待行（waitRowHtml，.js 内）
-  // 不是静态画出的 boot-step——先剥掉 <script> 段再数，别把脚本文本里的模板碎片当行。
+  // 撤「详情」层后，过渡卡主位是 .syn 四行真实阶段；旧五阶梯零绘制。
+  // 先剥掉 <script> 段再数，别把脚本文本里的模板碎片（syncOverlayHtml 的等待行）当行。
   const dom = html.replace(/<script[\s\S]*?<\/script>/g, '')
   const painted = [...dom.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
-    .map((m) => m[1])
-  assert.deepEqual(painted, ROW_LABELS, '出货文档里真的画了这五行，顺序一致')
-  const units = [...html.matchAll(/class="bsc" data-unit="([^"]*)"/g)].map((m) => m[1])
-  assert.deepEqual(units, [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条消息', ''],
-    '每一格带着自己那行的量词；末行没有量词（它是「准备页面」，不数东西）')
+  assert.equal(painted.length, 0, '过渡卡不再绘制五阶梯行')
+  for (const k of ['list', 'tails', 'fill', 'ready']) assert.ok(html.includes(`data-k="${k}"`), `主位 ${k} 行仍在`)
+  assert.ok(!html.includes('<details class="bd">'), '「详情」折叠层已撤除')
 })
 
-test('单测 4：两个引导页不再画阶梯，主页仍按表画五行', () => {
+test('单测 4：三页都不再绘制阶梯行；主页主位是 .syn 四行真实阶段', () => {
   for (const [name, html] of [
     ['reconnect', renderMobileReconnectPage('zh')],
     ['pairing', renderPairingPinPage('zh')],
@@ -906,12 +906,32 @@ test('单测 4：两个引导页不再画阶梯，主页仍按表画五行', () 
     assert.equal(html.includes('boot-step'), false, `${name}: 没有阶梯行标签`)
     assert.equal(html.includes('准备中'), false, `${name}: 没有准备中标签`)
   }
+  // 主页的 boot-step 只剩脚本文本里的同步等待行模板（运行时注入 #syncOverlay），
+  // 出货 DOM 里零绘制——同样剥掉 <script> 段再数。
   const home = renderMobilePage({ locale: 'zh', boot: null })
-  // 同上：剥掉 <script> 段再数，别把脚本文本里的同步等待行模板碎片当行。
   const dom = home.replace(/<script[\s\S]*?<\/script>/g, '')
-  const painted = [...dom.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
-    .map((m) => m[1])
-  assert.deepEqual(painted, ROW_LABELS, '主页唯一保留五行阶梯，顺序仍由表决定')
+  // markup 级查绘制行：<style> 里的 .boot-step 选择器服务于消息区转圈步（保留），不算绘制。
+  assert.ok(!/<div class="boot-step/.test(dom), 'home: 出货 DOM 没有阶梯行')
+  assert.ok(!dom.includes('class="bsc"'), 'home: 出货 DOM 没有计数格')
+  for (const k of ['list', 'tails', 'fill', 'ready']) assert.ok(home.includes(`data-k="${k}"`), `home: 主位 ${k} 行仍在`)
+})
+
+test('空行表（2026-12-26 撤「详情」层）：冷启动卡无阶梯行时，settleLast 直接交棒、不留 dwell', () => {
+  // 撤详情后出货 DOM 里 bootOverlay 零阶梯行，卡侧 ladderRun 拿到空表：
+  // settleLast 必须直接 finish→onDone（收卡交棒 gD 的触发源），否则 warm/非 warm
+  // 两条收卡路径都会在 gP 处停手，遮罩永挂——这条钉住交棒不延迟、不留 500ms dwell。
+  const src = ladderSource()
+  let done = 0
+  const timers = []
+  const onDone = () => { done += 1 }
+  const fn = new Function(
+    'setTimeout', 'clearTimeout', 'onDone',
+    src + '\nreturn ladderRun({rows:[],readyText:"已就绪",stepMs:200,lock:()=>null,onDone})'
+  )
+  const ladder = fn((f) => { timers.push(f); return timers.length - 1 }, () => {}, onDone)
+  assert.equal(done, 0, 'settleLast 之前不交棒')
+  ladder.settleLast('已就绪')
+  assert.equal(done, 1, '空行表直接 finish→onDone，交棒不延迟')
 })
 
 test('单测 4：两个 PIN 页都不再预载数据，只交接（R1/D4）', () => {

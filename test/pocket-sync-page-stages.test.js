@@ -1,5 +1,5 @@
 // 同步页真实阶段（2026-12-26）：四行按真实网络路径走；分母只数真正要取的行，多批并发 2，
-// 每步给本轮实测 RTT 中位数（取不到不显示）。静态四总数折叠进「详情」，不再占主位。
+// 每步给本轮实测 RTT 中位数（取不到不显示）。静态四总数与「详情」层已撤出过渡卡（2026-12-26），.syn 四行是唯一进度。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets, renderMobilePage, transitionCopy } from '../lib/pages.js'
@@ -43,12 +43,27 @@ function stageSandbox(options = {}) {
   return fn(options.rpc || (() => Promise.resolve({ tails: {} })), rows, $, L, tailCache, tailArmedAt, tailReadyAt, tailPending, tailFailed, tailSettled, cells)
 }
 
-test('主页卡主位是四行真实阶段：清单/最新内容/补整屏/已就绪，静态四总数折叠进「详情」', () => {
+test('主页卡主位是四行真实阶段；「详情」折叠层与旧五阶梯已撤除（PRODUCT 第 5 条）', () => {
   assert.ok(SHIPPED.includes('<div class="syn">'), '真实阶段行在主位')
   for (const k of ['list', 'tails', 'fill', 'ready']) assert.ok(SHIPPED.includes(`data-k="${k}"`), `缺阶段行 ${k}`)
-  assert.ok(SHIPPED.includes('<details class="bd">'), '静态总数折叠进详情')
-  const detail = SHIPPED.indexOf('<details class="bd">')
-  assert.ok(SHIPPED.indexOf('个 BOT 与群') > detail, '四个静态总数在详情区之内，不再占主位')
+  // 2026-12-26 撤「详情」层：折叠层不再存在，旧五阶梯零绘制；.syn 四行是过渡页唯一进度。
+  // 先剥掉 <script> 段再数，脚本里的同步等待行模板碎片（syncOverlayHtml）不算绘制行。
+  assert.ok(!SHIPPED.includes('<details class="bd">'), '「详情」折叠层已撤除')
+  assert.ok(!('bootDetail' in TX), 'bootDetail 文案键已撤除')
+  // markup 级查绘制行（<style> 里的 .boot-step 选择器服务于消息区转圈步，保留不算绘制）。
+  const dom = SHIPPED.replace(/<script[\s\S]*?<\/script>/g, '')
+  assert.ok(!/<div class="boot-step/.test(dom), '旧五阶梯不再绘于过渡卡')
+  assert.ok(!dom.includes('class="bsc"'), '阶梯计数格不再绘制')
+  // 「一眼看清」判据（CSS 断言）：.sy 字号 15px、min-height 46px 舒展、进行中行左侧色条。
+  const sy = css.match(/\.sy\{[^}]*\}/)
+  assert.ok(sy, '.sy 有样式')
+  assert.match(sy[0], /font-size:15px/, '.sy 字号 15px')
+  assert.match(sy[0], /min-height:46px/, '.sy 行带 min-height 舒展')
+  assert.match(sy[0], /padding:11px 0 11px 16px/, '行内距与色条左留位')
+  assert.match(sy[0], /line-height:1\.5/, '行高 1.5')
+  assert.ok(css.includes('.sy.on::before{opacity:1}'), '进行中行（.sy.on）左侧色条亮起')
+  assert.match(css.match(/\.sy\.on\{[^}]*\}/)[0], /font-weight:600/, '进行中行加粗高亮仍在')
+  assert.ok(!css.includes('.bd{'), '.bd 样式已撤除')
   assert.equal(TX.syncList, L.sL, '首行文案与页面表同源')
   assert.equal(TX.syncTails, L.sT, '第二行文案与页面表同源')
   assert.match(css, /\.syn\{/, '真实阶段行有样式')

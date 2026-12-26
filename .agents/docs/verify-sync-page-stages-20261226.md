@@ -182,4 +182,94 @@ node tools/shell-bytes.mjs --json        # 壳字节
 ### 8.5 未覆盖项
 - 真机截图走判：本会话无桌面会话控制，.syn 四行与 f/v 清除仍以 DOM/字节断言为准。
 - 本次未动 lib/bridge.js、PRODUCT.md、AGENTS.md，按约束不动。
+## 九、本轮（撤「详情」折叠层 + 过渡卡拉高）实测记录（2026-12-26）
+
+### 9.1 改动范围（lib/pages.js）
+
+1. **撤详情层**：bootOverlay 卡（旧 L1504）整块删去
+   `<details class="bd"><summary>${tx.bootDetail}</summary><div class="boot-steps show">${stageRowsMarkup(botToPocketRows(Boolean(zh)), Boolean(zh))}</div></details>`；
+   删后 `.syn` 四行（list/tails/fill/ready）为过渡页唯一进度，卡上不再有任何折叠层。
+2. **连带清理**：`transitionCopy.bootDetail` 文案键（旧 L685）删；`.bd{margin-top:12px;font-size:12px;color:var(--mu)}`
+   CSS 删；旧 L679「折叠进详情」注释同步改口径。
+3. **保留项（查清后未删）**：
+   - `.boot-steps`/`.boot-step`/`.boot-step-label` CSS **保留**：消息区转圈步 `syncOverlayHtml()`
+     （`#syncOverlay`，旧 L3406）与 `.sy` 之外的等待行共用同一套类名，确认不是详情专属；
+   - `stageRowsMarkup`（L478，导出）：主树内唯一调用点就是被删的详情块，调用点删、函数体保留
+     （导出契约，_wt 各 worktree 旧版仍在用；本仓测试不 import 它）；
+   - `botToPocketRows`/`stageRowsOf`/transitionCopy `.stageRows`：五行表仍被
+     test/boot-ladder-row-timing、boot-overlay-counts、preload-count-unify、sync-flow-ready 四个测试消费，保留；
+   - `ladderScript`/`ladderRun`：head 注入定义（L1497）与冷启动卡调用（L4225 `ovLadder=ladderRun({rows:wk,...})`）
+     均在用，保留。删详情后 `wk = bootOv.querySelectorAll('.boot-step')` 出货页恒为空表。
+4. **空行表交棒兜底（新增，2 处）**：ladderRun 内 `finish` 的 dwell 取 `R.length?offMs:0`、
+   `settleLast` 的 finish 条件补 `||!R.length`——冷启动卡无阶梯行时，gP 路径的
+   `settleLast → finish → onDone → gD` 收卡交棒不空转、不留 500ms dwell（否则 warm/非 warm
+   两条收卡路径在 gP 停手，遮罩永挂）。判据 2 的 `visibleRowsReady`/`tStat` 放行门未动。
+
+### 9.2 CSS 改动（任务二：拉高，一眼看清）
+
+改动全部落在 `.syn`/`.sy` 与 `.bd`（旧 L1342 一行内），不动消息区、不动 `.boot-step` 段：
+
+| 项 | 旧 | 新 |
+|---|---|---|
+| `.syn` 上缘 | margin:18px auto 0 | margin:26px auto 0 |
+| `.sy` 字号 | 13px | 15px，line-height:1.5 |
+| `.sy` 行内距 | padding:6px 0（相邻 12px） | padding:11px 0 11px 16px（相邻 22px，左 16px 留给色条） |
+| `.sy` 行高 | 无 | min-height:46px，display:flex 居中 |
+| 进行中行 | `.sy.on` 仅加粗（font-weight:600，保留） | `.sy.on::before` 左侧 3px 品牌色色条（opacity:0→1，transition .2s）；`.sy::before` 常驻占位不位移 |
+| `.bd` | margin-top:12px;font-size:12px | 删 |
+
+PRODUCT §3 自测（无 layout shift）：`.switch-overlay` 为 `position:fixed;inset:0` 静态居中布局，
+卡加高不进入文档流、主区域零跳动。390×844 静态几何量算：卡内容 ≈310px
+（h1 29+8／p 21／.syn 26+4×46＝210／品牌行 ≈58），可用高 796px，无溢出。
+
+### 9.3 读数
+
+- **五档目标回归**（`node --test --test-concurrency=1 test/pocket-sync-page-stages.test.js
+  test/boot-overlay-counts.test.js test/sync-overlay-bounded.test.js test/pocket-open-full-screen.test.js
+  test/mobile-assets.test.js`）：**tests 69 / pass 69 / fail 0**（含本轮新增的 boot-overlay-counts
+  「空行表交棒」回归 1 条）。
+- 词法隔离沙箱无 ReferenceError：`sync-overlay-bounded`/`boot-overlay-counts` 全绿；
+  `cold-open`（cold-open-prewarm-gate）与阶梯邻档（boot-ladder-row-timing、boot-ladder-behaviour、
+  preload-count-unify、script-embedding、boot-entry-speed）单跑 **67/67 全绿**。
+- **全量** `cmd /c "npm test"`：**tests 2714 / pass 2709 / fail 3 / skipped 2**；3 条红均为既有，
+  与第八节基线同签名、无新增红：
+  - test/boot-preload-bot-hidden.test.js 判据 8 夹具（预载尾巴进 tailCache 同 key 与形状）；
+  - test/dsh-client-connection-fallback.test.js 真 asar 版本漂移（0.3.0-rc.5 vs 现网 0.3.0-rc.2）；
+  - test/dsh-client-connection-fallback.test.js 真 asar 34 文件 sha256 漂移。
+- **壳字节**（`node tools/shell-bytes.mjs`，工作树）：
+
+  shell bytes (working tree), budget 341000 B:
+    zh: css 49810 + js 282324 = 332134 B, headroom 8866 B
+    en: css 49810 + js 282213 = 332023 B, headroom 8977 B
+
+  对照第八节改前（zh 331885 / en 331774）：删详情块属于**文档 markup，不计壳字节**，js 两侧零变化；
+  css +249 B 为 `.sy` 放大与 `.sy.on::before` 色条增量（`.bd` 删除省回 −46 B）。硬底 8000 未破、预算未破。
+- **截图（一次性产物，不进仓）**：tmp/sync-card-{static,mid,fill}-20261226.png（390×844，
+  Edge headless `--virtual-time-budget=5000`，生成器 tmp/gen-sync-card-shots.mjs）。
+  mid 态可见：清单行 ✓（静置灰）、尾巴行「已 5 / 共 8 条 · 约 3 秒」带左侧品牌色条加粗（进行中态）。
+
+### 9.4 驱动命令
+
+```bash
+node tmp/gen-sync-card-shots.mjs
+"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --hide-scrollbars \
+  --window-size=390,844 --user-data-dir=tmp/edge-profile-mid --virtual-time-budget=5000 \
+  --screenshot=tmp/sync-card-mid-20261226.png "file:///D:/defws/dsh-pocket-glide/tmp/sync-card-mid-20261226.html"
+node --test --test-concurrency=1 test/pocket-sync-page-stages.test.js test/boot-overlay-counts.test.js \
+  test/sync-overlay-bounded.test.js test/pocket-open-full-screen.test.js test/mobile-assets.test.js
+node --test --test-concurrency=1 test/cold-open-prewarm-gate.test.js test/boot-ladder-row-timing.test.js \
+  test/boot-ladder-behaviour.test.js test/preload-count-unify.test.js test/script-embedding.test.js test/boot-entry-speed.test.js
+cmd /c "npm test"
+node tools/shell-bytes.mjs
+```
+
+### 9.5 未覆盖项
+
+- 截图未人工判像素（本会话无桌面会话控制）；「一眼看清」以 CSS 断言（字号 15 / min-height 46 /
+  色条 opacity:1 / 加粗）钉在 pocket-sync-page-stages，截图留作人走查用。
+- 空行表交棒路径（gP → settleLast → finish → onDone → gD）以「空行表交棒」行为回归钉住
+  ladderRun 侧；卡片 gP/gD 全链未跑真浏览器端到端（依赖隧道与宿主）。
+- 派单假设「删详情会减壳字节」与事实不符：详情块在文档 markup 层，壳字节只计 css+js 两个资产；
+  本轮壳字节净变化 = css +249 B（拉高增量），js 0 B。
+
 
