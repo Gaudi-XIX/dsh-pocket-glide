@@ -110,6 +110,9 @@ function renderSandbox() {
     'const titleRowsOnScreen=(bot)=>bot?[]:ROWS;',
     'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailSettled={};',
     'let latestKeys=new Map();let lr=1;',
+    'const turnRetryMax=new Map();const jr=new Set();',
+    extractFunction(JS, 'turnKeyOf'), extractFunction(JS, 'stepKey'), extractFunction(JS, 'contentBlocks'), extractFunction(JS, 'eventSeq'),
+    extractFunction(JS, 'visibleMessages'), extractFunction(JS, 'orderUserBubblesByTime'), extractFunction(JS, 'isMessageRow'), extractFunction(JS, 'messageKeys'),
     extractFunction(JS, 'rowStampOf'),
     extractFunction(JS, 'tFresh'),
     'const tS=' + tSdecl + ';',
@@ -117,6 +120,7 @@ function renderSandbox() {
     extractFunction(JS, 'bootLatestReady'),
     extractFunction(JS, 'bootLatestN'),
     extractFunction(JS, 'bootReceived'),
+    extractFunction(JS, 'seedLatestKeys'),
     extractFunction(JS, 'tSay'),
     'return { tS, tSay, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys };',
   ].join('\n')
@@ -179,7 +183,7 @@ function absorbSandbox() {
     'const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=40;',
     'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailFailed={},tailSettled={};let latestKeys=new Map();',
     'const sessionSummaries=ROWS;const trimTo=p=>p;const saveTailBase=()=>{};const tailBaseHas=()=>false;const noteSessionMessageAt=()=>{};const syncRowClock=()=>{};const refreshUnreadBadges=()=>{};',
-    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'absorbTail'),
+    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'seedLatestKeys'), extractFunction(JS, 'absorbTail'),
     'return { absorbTail, tailCache, tailArmedAt, tailReadyAt, latestKeys };',
   ].join('\n')
   return new Function('ROWS', body)(rows)
@@ -258,4 +262,74 @@ test('重试：清空 latestKeys/行状态，两行回到 —、行1重新点亮
   s.api.tSay()
   assert.equal(s.r2.done, true)
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '1'), '重试后 N 从 0 重新累计')
+})
+
+// ── 用户复核 #2：缓存水合/已有新鲜尾巴也按 messageKeys 并入 latestKeys（只增） ──
+function hydrationSandbox(cached) {
+  const rows = [
+    { sessionId: 'a', updatedAt: 1000, projections: { asOfSeq: 10 } },
+    { sessionId: 'b', updatedAt: 1000, projections: { asOfSeq: 20 } },
+  ]
+  const ls = { getItem: (k) => (k === 'dsh_pocket_tail_base' ? JSON.stringify(cached) : null), setItem() {} }
+  const tSdecl = JS.match(/const tS=(\{[^;]*\});/)[1]
+  const body = [
+    'const L={};const turnRetryMax=new Map();const jr=new Set();',
+    extractFunction(JS, 'turnKeyOf'), extractFunction(JS, 'stepKey'), extractFunction(JS, 'contentBlocks'), extractFunction(JS, 'eventSeq'),
+    extractFunction(JS, 'visibleMessages'), extractFunction(JS, 'orderUserBubblesByTime'), extractFunction(JS, 'isMessageRow'), extractFunction(JS, 'messageKeys'),
+    'const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=40,TAIL_BASE_KEY="dsh_pocket_tail_base";',
+    'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailSettled={};let latestKeys=new Map();let lr=1;',
+    'const sessionSummaries=ROWS;const noSyncIds=new Set();const titleRowsOnScreen=(bot)=>bot?[]:ROWS;const localStorage=LS;',
+    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'tFresh'), extractFunction(JS, 'bootVisibleIds'), extractFunction(JS, 'bootLatestReady'), extractFunction(JS, 'bootLatestN'), extractFunction(JS, 'bootReceived'), extractFunction(JS, 'seedLatestKeys'),
+    'const tS=' + tSdecl + ';',
+    extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'loadTailBase'), extractFunction(JS, 'tSay'),
+    'return { loadTailBase, tSay, bootLatestN, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys, tS };',
+  ].join('\n')
+  const mkRow = () => {
+    const tail = { textContent: '—' }
+    const row = { active: false, done: false, _tail: tail,
+      classList: { toggle(n, on) { if (n === 'is-active') row.active = !!on; else if (n === 'is-done') row.done = !!on } },
+      querySelector(sel) { return sel === '.boot-tail' ? tail : null } }
+    return row
+  }
+  const r1 = mkRow(), r2 = mkRow()
+  const ov = { querySelectorAll: (sel) => (sel === '.boot-step' ? [r1, r2] : []) }
+  const $ = (id) => (id === 'bootOverlay' ? ov : null)
+  const api = new Function('$', 'ROWS', 'LS', body)($, rows, ls)
+  return { api, r1, r2, rows }
+}
+
+test('全缓存水合、零网络回包：N 等于缓存包里的消息行数（不是 0），两行直接完成', () => {
+  // 缓存条目形状与 saveTailBase 落盘一致：{text,time,pack,filled,u}；u 盖在行戳上。
+  const cached = {
+    a: { text: 'hi yo', time: 2000, u: 10, filled: true, pack: [user(1, 'hi'), tstart('t1', 1), amsg('t1', 1, [{ type: 'text', text: 'yo' }])] },
+    b: { text: 'x', time: 2000, u: 20, filled: true, pack: [user(5, 'x')] },
+  }
+  const s = hydrationSandbox(cached)
+  s.api.loadTailBase()
+  assert.equal(s.api.tailCache.get('a').filled, true, 'a 已由缓存水合')
+  assert.equal(s.api.tailCache.get('b').filled, true, 'b 已由缓存水合')
+  assert.equal(s.api.latestKeys.get('a').size, 2, '水合时 a 并入 2 条消息键（用户+assistant）')
+  assert.equal(s.api.latestKeys.get('b').size, 1, '水合时 b 并入 1 条消息键')
+  s.api.tS.on = 1
+  s.api.tSay()
+  assert.equal(s.r1.done, true)
+  assert.equal(s.r2.done, true, '全缓存水合即两行完成（不需要网络的 full 证明）')
+  const n = s.api.bootLatestN(['a', 'b'])
+  assert.equal(n, 3, 'N = 2 + 1 = 3')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '显示「已取回 3 条消息」，不是 0')
+  // 再取一次仍幂等，只增
+  s.api.loadTailBase(); s.api.tSay()
+  assert.equal(s.api.bootLatestN(['a', 'b']), 3, '重复水合不重复计数')
+})
+
+test('已有新鲜尾巴（非水合路径）也在 tSay 时并入 latestKeys', () => {
+  const s = renderSandbox()
+  s.api.tS.on = 1
+  s.api.latestKeys.clear()
+  s.api.tailCache.set('a', { filled: true, pack: [user(1, 'a'), tstart('t1', 1), amsg('t1', 1, [{ type: 'text', text: 'b' }])] })
+  s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
+  s.api.tSay()
+  assert.equal(s.api.latestKeys.get('a').size, 2, '新鲜尾巴里的两条消息行进 latestKeys')
+  assert.equal(s.r2.done, true)
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '2'), '行2 写已取回 2 条消息')
 })

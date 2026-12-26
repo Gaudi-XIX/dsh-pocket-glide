@@ -3,8 +3,8 @@
 // 只替 rpc / DOM / localStorage 等外部依赖。三件事：
 //   A. 行水印（projections.asOfSeq）被 Bot 回复推进、updatedAt 不动 ⇒ 仍要补拉
 //      （与「水印未变即不补拉」成对照）；
-//   B. 本地有旧包 + 水印已前进 ⇒ 先全屏过渡不画旧内容，fillTail 补齐盖新水印后才上屏；
-//      新鲜包（tailReadyAt 盖在行戳上）才点开即画；
+//   B. 本地有旧包 + 水印已前进 ⇒ 陈旧包不算 fresh（tFresh 要 armed/ready 同盖行戳）；
+//      新尾巴吸收后盖新行戳即 fresh，session.history 零请求；
 //   C. 红点：updatedAt 旧、lastMessageAt 新 ⇒ 判未读；两者都旧 ⇒ 判已读。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -44,7 +44,7 @@ const tailHelpers = (js) => {
   return js.slice(a, b)
 }
 
-// 尾巴腿沙箱：requestVisibleTails / absorbTail / fillTail 真身 + 计数替身。
+// 尾巴腿沙箱：requestVisibleTails / absorbTail / tFresh 真身 + 计数替身。
 const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
   const js = assets.zh.js
   const body = [
@@ -58,7 +58,6 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     extractFunction(js, 'absorbTail'),
     extractFunction(js, 'applyBootTails'),
     extractFunction(js, 'requestVisibleTails'),
-    extractFunction(js, 'fillTail'),
     'async ' + extractFunction(js, 'fillScreen'),
     tailHelpers(js),
   ].join('\n')
@@ -75,7 +74,6 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     'let activeSession=' + JSON.stringify(state.activeSession ?? null),
     'let tailRound=Promise.resolve()',
     'const sessionSummaries=' + JSON.stringify(state.rows ?? []),
-    'const jn=new Map()',
     'const visibleMessages=(events)=>events',
     'const qj=()=>false',
     'const trimTo=(pack)=>pack',
@@ -85,7 +83,7 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     'let repaints=0',
     'function paintInstantSession(){repaints+=1;return true}',
     body,
-    'return { requestVisibleTails: () => requestVisibleTails(fakeHost()), applyBootTails, fillTail, tailCache, tailArmedAt, tailReadyAt, repaintRef: () => repaints, paint: () => paintInstantSession() }'
+    'return { requestVisibleTails: () => requestVisibleTails(fakeHost()), applyBootTails, tFresh, tailCache, tailArmedAt, tailReadyAt, repaintRef: () => repaints, paint: () => paintInstantSession() }'
   ].join('\n'))
   return fn(rpcImpl, historyImpl || rpcImpl, () => {}, () => {}, () => ({
     querySelectorAll: (sel) => sel === '.task-row[data-id]' ? (state.visible || []).map((id) => ({ getAttribute: () => id })) : []
@@ -103,11 +101,14 @@ test('watermark advanced while the prompt clock stood still', async () => {
     }
   })
   box.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
+  assert.equal(box.tFresh('a', 11), null, '旧包只盖旧行戳 10：对当前行戳 11 不算 fresh')
   await box.requestVisibleTails()
   assert.equal(asked.filter((m) => m === 'session.tails').length, 1, 'Bot 回复推进了 asOfSeq 而 updatedAt 不动 ⇒ 必须补拉')
   assert.equal(asked.filter((m) => m === 'session.history').length, 0, '新契约：requestVisibleTails 回包后不再自动 fillTail 补到满屏或最早一页')
   assert.equal(box.tailCache.get('a').text, '新消息', '补到的是新包')
   assert.equal(box.tailArmedAt.a, 11, '盖的是水印戳')
+  assert.equal(box.tailReadyAt.a, 11, 'ready 同盖新行戳')
+  assert.ok(box.tFresh('a', 11), '新尾巴吸收后 armed/ready 同盖新行戳 11 ⇒ fresh')
 
   const quietAsked = []
   const quiet = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 10 } }], visible: ['a'] }
@@ -118,33 +119,33 @@ test('watermark advanced while the prompt clock stood still', async () => {
   assert.equal(quietBox.repaintRef(), 0, '水印未变也不重画')
 })
 
-test('陈旧包 + 新行戳 ⇒ 先全屏过渡不画旧内容，补齐盖水印后才上屏', async () => {
-  const state = { activeSession: 'a', rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 11 } }], visible: ['a'] }
+test('陈旧包 + 新行戳 ⇒ tFresh 不认旧戳；新尾巴吸收后盖新行戳即 fresh，session.history 零请求', async () => {
+  const state = { rows: [{ sessionId: 'a', updatedAt: 10, projections: { asOfSeq: 11 } }], visible: ['a'] }
+  const asked = []
   const box = tailSandbox({
     state,
-    rpcImpl: async () => ({ tails: {} }),
-    historyImpl: async () => ({ events: [userMsg('后台补齐', 300, 11)], hasMore: false })
+    rpcImpl: async (method) => {
+      asked.push(method)
+      return { tails: { a: { updatedAt: 10, seq: 11, events: [userMsg('新消息', 300, 11)] } } }
+    }
   })
   box.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
-  // 复刻 openSession 入口的新字面序列：poolHit → poolFresh（tailReadyAt 盖在行戳上才直进）
-  // → 陈旧包不先画旧内容，先显示全屏过渡页 → await fillTail 补齐 → 盖水印后上屏。
-  const summary = state.rows[0]
-  const tv = box.tailCache.get('a')
-  const poolHit = !!(tv && tv.filled && Array.isArray(tv.pack) && tv.pack.length)
-  const stampOf = (row) => {
-    const n = Number(row && row.projections && row.projections.asOfSeq)
-    if (Number.isSafeInteger(n) && n > 0) return n
-    const u = Number(row && row.updatedAt)
-    return Number.isSafeInteger(u) && u > 0 ? u : 0
-  }
-  const poolFresh = poolHit && stampOf(summary) > 0 && Number(box.tailReadyAt.a || 0) === stampOf(summary)
-  let painted = poolFresh && box.paint() && true
-  const overlayShown = !painted
-  await box.fillTail('a', poolHit)
-  assert.equal(poolFresh, false, '旧水印 + 新行戳不算直进，不许拿 tailArmedAt 冒充新鲜')
-  assert.equal(overlayShown, true, '陈旧包先显示全屏过渡页，绝不先画旧内容闪一下')
-  assert.equal(box.tailReadyAt.a, 11, '补齐后水印盖在新行戳上')
-  assert.ok(box.repaintRef() >= 1, '补齐后重画把新包上屏')
+  // 旧包只在旧行戳 10 上集齐 armed/ready → 当前行戳 11 不算 fresh，不许拿 tailArmedAt 冒充新鲜。
+  assert.ok(box.tFresh('a', 10), '旧戳上旧包仍算 fresh')
+  assert.equal(box.tFresh('a', 11), null, '陈旧包 + 新行戳不算 fresh')
+  // tFresh 要 armed 与 ready 同盖行戳：只盖一枚也不算。
+  box.tailArmedAt.a = 11
+  assert.equal(box.tFresh('a', 11), null, '只有 armed 盖到新戳、ready 还是旧戳 → 不算 fresh')
+  box.tailArmedAt.a = 10
+
+  await box.requestVisibleTails()
+
+  assert.equal(asked.filter((m) => m === 'session.tails').length, 1, '水印前进 ⇒ 补拉最新批')
+  assert.equal(asked.filter((m) => m === 'session.history').length, 0, '不再自动 fillTail 补到满屏：session.history 零请求')
+  assert.ok(box.tFresh('a', 11), '新尾巴吸收后 armed/ready 同盖新行戳 11 ⇒ fresh')
+  assert.equal(box.tailArmedAt.a, 11, 'armed 盖在新行戳上')
+  assert.equal(box.tailReadyAt.a, 11, 'ready 同盖新行戳')
+  assert.equal(box.tailCache.get('a').text, '新消息', '补到的是新包')
 })
 
 test('红点：updatedAt 旧、lastMessageAt 新 ⇒ 判未读；两者都旧 ⇒ 判已读', () => {

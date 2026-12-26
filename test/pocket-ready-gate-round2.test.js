@@ -1,6 +1,6 @@
 // 2026-12-25 真机回归 2（da536614）源头修复验收：未画出行不放行 / 凑屏收敛。
 // 走真 applyBootData / botStage / titleRowsOnScreen / renderWorkspaces / tStat /
-// visibleRowsReady / absorbTail / requestVisibleTails / fillTail / fillScreen /
+// visibleRowsReady / absorbTail / requestVisibleTails / fillScreen /
 // measureRows / qj；只替身 IO、DOM 几何与时钟。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -200,7 +200,6 @@ function makeHarness(options = {}) {
     tailPending: new Set(),
     tailFailed: {},
     tailSettled: {},
-    jn: new Map(),
     tJobs: new Set(),
     tSeq: 0,
     tHold: false,
@@ -208,7 +207,6 @@ function makeHarness(options = {}) {
     tNet: false,
     lr: -1,
     bwp: false,
-    ft: {},
     connectionMode: 'lan',
     lastMessageAt: {},
     jr: new Set(),
@@ -275,13 +273,13 @@ function makeHarness(options = {}) {
     'contentBlocks', 'eventSeq', 'rowStampOf', 'lastMessageAtOf', 'lastMessageTimeOf',
     'sortAtOf', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime', 'extractTail', 'visibleMessages', 'mergeEntries', 'tailPack', 'qk',
     'tailHave', 'measureRows', 'trimTo', 'fillScreen', 'qj', 'renderWorkspaces',
-    'absorbTail', 'applyBootTails', 'requestVisibleTails', 'fillTail',
+    'absorbTail', 'applyBootTails', 'requestVisibleTails',
   ]
   const body = [
     ...names.map((name) => (name === 'fillScreen' ? 'async ' : '') + extractFunction(js, name)),
     tailHelpers(),
     extractConstArrow(js, 'gK'),
-    `return { applyBootData, botStage, titleRowsOnScreen, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, fillTail, measureRows, qj, trimTo, absorbTail, tailCache, tailArmedAt, tailReadyAt, tailFailed, expandedWsIds, noSyncIds, gK, setPainted:(n)=>{lr=n}, getState:()=>state }`,
+    `return { applyBootData, botStage, titleRowsOnScreen, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, measureRows, qj, trimTo, absorbTail, tailCache, tailArmedAt, tailReadyAt, tailFailed, expandedWsIds, noSyncIds, gK, setPainted:(n)=>{lr=n}, getState:()=>state }`,
   ].join('\n')
   const proxy = new Proxy(state, {
     has: () => true,
@@ -351,7 +349,7 @@ test('场景 A 补条：BOT 行画出但未补齐时仍不放行，补齐后 vis
   assert.equal(api.tStat().v, workspacesHost.rowCount, 'visible 等于屏上可点行数')
 })
 
-test('场景 B：请求尾巴即到即就绪，不再自动 fillTail 凑屏；session.history 零请求、不再空转', async () => {
+test('场景 B：请求尾巴即到即就绪，不再自动凑屏；session.history 零请求、不再空转', async () => {
   const h = makeHarness({ botCount: 8, normalCount: 0, historyHasMore: true, historyPageSize: 12 })
   const { api, fastBoot, workspacesHost, historyCalls } = h
   // 冷开晚到 boot：payload 带行，但 tails 为空（entry tl c=0/8）。
@@ -370,8 +368,8 @@ test('场景 B：请求尾巴即到即就绪，不再自动 fillTail 凑屏；se
     assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: armed 盖上行戳`)
     assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: ready 盖上行戳`)
   }
-  assert.equal(historyCalls.length, 0, 'requestVisibleTails 不再自动 fillTail 凑屏：零 session.history')
-  // 再扫多轮：不再起 fillTail，也不会有 session.history。
+  assert.equal(historyCalls.length, 0, 'requestVisibleTails 不再自动凑屏：零 session.history')
+  // 再扫多轮：不再起补取，也不会有 session.history。
   for (let i = 0; i < 5; i++) {
     await api.requestVisibleTails(workspacesHost)
     await settle()
@@ -403,41 +401,25 @@ test('真机布局量高失败（measureRows 抛错）不静默：返回 -1，qj
   }
 })
 
-test('fillTail 重试有界：qj 恒假时同一行同一戳最多 TAIL_RETRY_MAX 轮，不出现无休止 session.history', async () => {
-  const h = makeHarness({ botCount: 1, historyHasMore: true, historyPageSize: 12 })
-  const { api, fastBoot, workspacesHost, historyCalls } = h
-  api.applyBootData({ ...fastBoot, tails: {} })
-  api.renderWorkspaces()
-  // 模拟旧「measureRows=messages.length ⇒ qj 恒假」的极端情形。
-  stateMeasureNeverFull(api)
-  for (let i = 0; i < 10; i++) await api.fillTail('b0')
-  const cap = num(/const TAIL_RETRY_MAX=(\d+);/, 'TAIL_RETRY_MAX')
-  assert.ok(historyCalls.length <= 8 * cap, `session.history 封顶 8×${cap}（实测 ${historyCalls.length}）`)
-  const after = historyCalls.length
-  await api.fillTail('b0')
-  assert.equal(historyCalls.length, after, '到上限后同一行同一戳不再起补取')
-})
-
-test('session.tails 吸收后不无条件起 fillTail：已带 full 或空页答案不触发 session.history', async () => {
+test('session.tails 吸收后不再起 session.history：空页答案直接就绪；已新鲜行不重拉', async () => {
   const h = makeHarness({ botCount: 1 })
   const { api, fastBoot, historyCalls } = h
   api.applyBootData({ ...fastBoot, tails: {} })
   const st = h.stampOf('b0')
-  // 空页答案：absorbTail 直接盖 full；session.tails 吸收后不应再起 fillTail。
+  // 空页答案：absorbTail 直接盖 full；requestVisibleTails 吸收后不应起 session.history。
   h.setTailsFor(() => ({ updatedAt: NOW, seq: st, events: [], lastMessageAt: 0 }))
   api.renderWorkspaces()
   await api.requestVisibleTails(h.workspacesHost)
   await settle()
-  assert.equal(historyCalls.length, 0, '空页已到顶，不无条件起 fillTail')
+  assert.equal(historyCalls.length, 0, '空页已到顶，不无条件起 session.history')
   assert.equal(api.tailCache.get('b0').full, st)
   assert.equal(api.visibleRowsReady(), true)
 
-  // 带 full 的再吸收：沿用已证明的满屏裁定，仍不触发 session.history。
+  // 已 full 的行再扫描：沿用已证明的满屏裁定，不重拉 session.history。
   const h2 = makeHarness({ botCount: 1 })
   h2.api.applyBootData(h2.fastBoot)
   const st2 = h2.stampOf('b0')
-  await h2.api.fillTail('b0')
-  assert.equal(h2.api.tailCache.get('b0').full, st2, 'fillTail 先实证满屏')
+  h2.api.tailCache.get('b0').full = st2
   const before = h2.historyCalls.length
   h2.setTailsFor(() => ({ updatedAt: NOW, seq: st2, events: h2.api.tailCache.get('b0').pack, lastMessageAt: NOW }))
   h2.api.renderWorkspaces()
@@ -461,9 +443,3 @@ test('BOT 行没有 asOfSeq 时，session.tails 的 seq 不得盖成行戳', asy
     assert.equal(h.api.tailReadyAt[row.sessionId], row.updatedAt, `${row.sessionId} ready 必须等于行 updatedAt`)
   }
 })
-
-function stateMeasureNeverFull(api) {
-  // 只让沙箱里的 measureRows 返回 messages.length（模拟量高失败被吞成「恰好不满屏」）；
-  // 判定函数 fillTail / qj / fillScreen 仍是出货真身。
-  api.state.measureRows = (_render, messages) => messages.length
-}

@@ -635,7 +635,7 @@ test('botTurnReachedUser：session/page 请求必须带 request 包裹、首请�
     const req = first.request
     assert.deepEqual(req.address, { kind: 'session', sessionId: 's1' })
     assert.equal(req.throughSeq, 50)
-    assert.equal(req.maxMessages, 24, '首请求 maxMessages 用 TAIL_PAGE_MESSAGES(24)')
+    assert.equal(req.maxMessages, 24, '首请求 maxMessages 用 OLDER_PAGE_MESSAGES(24)')
     assert.deepEqual(req.turnWindow, { minMessages: 1, minTurns: 1 }, '首请求是整轮窗形状')
   } finally {
     await t.stop()

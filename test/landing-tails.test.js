@@ -18,7 +18,7 @@
 //      (the rows would rebuild under the reader's thumb) and the row markup must
 //      stay free of the tail line.
 //   7. 2026-10-15 (m01005①②): the batch is a PACK, not a one-liner. The bridge
-//      already returns up to TAIL_PAGE_MESSAGES full records per session; the old
+//      already returns up to TAIL_MAX_RECORDS full records per session (the one newest-batch ceiling; an older page asks for OLDER_PAGE_MESSAGES=24); the old
 //      code threw them away at tailCache.set and kept {text,time}, so opening a
 //      session still paid a full round trip (「为什么点进会话不是秒开」). Now the
 //      records are kept, bounded to TAIL_PACK_MAX newest-by-seq, the pack cache is

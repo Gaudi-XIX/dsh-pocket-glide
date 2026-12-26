@@ -1,6 +1,6 @@
 // 2026-12-25 收卡门按板块验收：BOT 卡与普通工作区各自量自己的可见行。
 // 这里走真实 titleRowsOnScreen / applyBootData / noSyncIds / expandedWsIds /
-// tStat / requestVisibleTails / fillTail / openSession；只替身 IO、DOM 布局与时钟。
+// tStat / requestVisibleTails / openSession；只替身 IO、DOM 布局与时钟。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
@@ -163,7 +163,6 @@ function makeHarness() {
     tHold: false,
     tSeq: 0,
     tJobs: new Set(),
-    jn: new Map(),
     tailCache: new Map(),
     tailArmedAt: {},
     tailReadyAt: {},
@@ -313,7 +312,7 @@ function makeHarness() {
     'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning',
     'contentBlocks', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime', 'rowStampOf', 'lastMessageAtOf', 'sortAtOf', 'pinRank', 'cardTasks', 'ungroupedCards', 'titleRowsOnScreen',
     'bootRangeCap', 'botStage', 'applyBootData', 'extractTail', 'tailPack', 'mergeEntries', 'tailHave', 'absorbTail', 'applyBootTails',
-    'requestVisibleTails', 'fillTail', 'jt', 'visibleRowsReady', 'olderButtonHtml', 'transcriptFilled', 'tailTopProven', 'ensureTranscriptFilled', 'openSession',
+    'requestVisibleTails', 'visibleRowsReady', 'olderButtonHtml', 'transcriptFilled', 'tailTopProven', 'ensureTranscriptFilled', 'openSession',
     'eT', 'titleMissing',
   ]
   const body = [
@@ -334,7 +333,7 @@ function makeHarness() {
       const box=$('messages'),ln=box?box.querySelector('.turn-status'):null;
       if(ln)ln.textContent=agentRunning?statusLabel():'';
     }`,
-    `return { applyBootData, jt, requestVisibleTails, tIdle, tStat, visibleRowsReady, openSession, olderButtonHtml, gK, qj, visibleMessages, tailCache, tailArmedAt, tailReadyAt, expandedWsIds, noSyncIds, noSyncWsIds, titleRowsOnScreen, eT, setPainted:(n)=>{lr=n}, getState:()=>state }`,
+    `return { applyBootData, requestVisibleTails, tIdle, tStat, visibleRowsReady, openSession, olderButtonHtml, gK, qj, visibleMessages, tailCache, tailArmedAt, tailReadyAt, expandedWsIds, noSyncIds, noSyncWsIds, titleRowsOnScreen, eT, setPainted:(n)=>{lr=n}, getState:()=>state }`,
   ].join('\n')
   const api = new Function('scope', `with(scope){${body}}`)(proxy)
   const boot = {
@@ -374,12 +373,6 @@ test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放
   assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 }, '普通工作区 noSync 行 n3 不计入；n1/n2 预载即 fresh')
   assert.equal(api.visibleRowsReady(), false, 'BOT 未就绪时整门不放行')
 
-  // jt() 不再全量 fillTail（交底 2026-12-26 §四）：空转，水位/状态不变。
-  await api.jt()
-  st = api.tStat()
-  assert.deepEqual(st.bot, { v: 8, f: 2, e: 0, m: 6 }, 'jt 空转：BOT 仍缺 6 行')
-  assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 }, '普通工作区两行已就绪，不被 BOT 拖累')
-  assert.equal(api.visibleRowsReady(), false, '任一板块未就绪都不放行')
   for (const id of ['b0', 'b1', 'n1', 'n2']) {
     assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: armed 盖上行戳`)
     assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: ready 盖上行戳`)
@@ -565,15 +558,10 @@ test('boot 尾包吸收后 tailCache 非空，entry tl c 口径 = 已 filled 且
   assert.equal(entryLines().length, 1, 'entry tl 信标发出')
   assert.match(entryLines()[0], /c=4\/11$/, 'entry tl c：4 行已 filled 且水位对上行戳 / 11 行可见 = 预载数')
 
-  await api.jt() // jt 不再全量 fillTail（交底 2026-12-26 §四）：空转，水位不被打乱
   for (const id of preloaded) {
-    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: jt 后 armed 仍是行戳`)
-    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: jt 后 ready 仍是行戳`)
-    assert.ok(api.tailCache.get(id).pack.length > 0, `${id}: jt 后包仍在`)
+    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: armed 仍是行戳`)
+    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: ready 仍是行戳`)
+    assert.ok(api.tailCache.get(id).pack.length > 0, `${id}: 包仍在`)
   }
-  assert.equal(api.tailCache.size, 4, 'jt 空转：tailCache 仍 4 条，不补取')
-  api.eT.d = false
-  api.eT(api.titleRowsOnScreen())
-  assert.equal(entryLines().length, 2, '第二次入口信标发出')
-  assert.match(entryLines()[1], /c=4\/11$/, 'jt 空转后 entry tl c 仍是 4/11（口径正确，不被吸收打成 0）')
+  assert.equal(api.tailCache.size, 4, 'tailCache 仍 4 条，不补取')
 })

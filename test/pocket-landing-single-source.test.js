@@ -24,7 +24,7 @@
 // tasks.length, which equals leftover.length by construction) — and every
 // reading is taken from the run, not from design.md.
 // tails are omitted (production tailsKeysLen 4): this pins only the
-// ungroupedIdsInTails=0 reading; a non-empty tailCache would add jt() timer
+// ungroupedIdsInTails=0 reading; a non-empty tailCache would add tail timer
 // legs that are not under test here.
 import test from 'node:test'
 import assert from 'node:assert/strict'

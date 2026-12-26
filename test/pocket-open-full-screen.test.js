@@ -1,6 +1,7 @@
-// Pocket 点入满屏 + 冷开铺内容两条老问题（2026-12-25）。
-// 走真 applyBootData / titleRowsOnScreen / tStat / absorbTail / fillScreen / fillTail /
+// Pocket 点入不等满屏 + 冷开铺内容两条老问题（2026-12-25）。
+// 走真 applyBootData / titleRowsOnScreen / tStat / absorbTail / fillScreen /
 // measureRows / qj / visibleMessages / openSession / ensureLandingRows；只替身 IO、DOM 几何与时钟。
+// fillTail 已退役（2026-12-27）：不再测「进入前凑满屏」。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
@@ -62,8 +63,7 @@ function makeHarness(options = {}) {
   }
   const beacons = []
   const historyCalls = []
-  let realFillTail = null
-  const calls = { fillTail: [], openRealtime: [], hideOverlay: 0, showOverlay: 0 }
+  const calls = { openRealtime: [], hideOverlay: 0, showOverlay: 0 }
   let historyPages = options.historyPages || []
   let historyIndex = 0
   const probeDiv = (body) => ({
@@ -111,7 +111,7 @@ function makeHarness(options = {}) {
     subagentRowsByParent: new Map(), bootListPartial: false, teamState: null, bootSettings: null,
     openedAtLedgerReady: true, pinBusy: new Set(), activeSession: null,
     tailCache: new Map(), tailArmedAt: {}, tailReadyAt: {}, tailPending: new Set(), tailFailed: {}, tailSettled: {},
-    jn: new Map(), tJobs: new Set(), tSeq: 0, tHold: false, tGate: false, tNet: false, lr: -1, bwp: false, ft: {},
+    tJobs: new Set(), tSeq: 0, tHold: false, tGate: false, tNet: false, lr: -1, bwp: false,
     connectionMode: 'lan', lastMessageAt: {}, jr: new Set(), sessionTitleCache: new Map(), landingHealDone: false,
     applyPendingCreatedSessions: (_w, p) => p, splitSubagentRows: () => new Map(), projectSessionRows: (items) => items,
     renderSubagentBar() {}, syncPendingQuestion() {}, saveTailBase() {}, tailBaseHas: () => false,
@@ -152,7 +152,6 @@ function makeHarness(options = {}) {
     hideSyncOverlay() { calls.hideOverlay += 1 }, showSyncOverlayFor(id) { calls.showOverlay += 1 },
     syncPromptUi() {}, resetOptimisticMessages() {}, agentPresetOf: () => null,
     sessionOwnership: () => ({ kind: 'ok' }),
-    fillTail(id, force) { calls.fillTail.push({ id, force }); return realFillTail(id, force) },
     streamSnapshotReady: Promise.resolve(true), openPrefetch: null, streamConnected: false, streamRevision: 0, streamProjections: {},
     SESSION_CACHE_FRESH_MS: 1500, sessionBlank: false, followStream: true, currentPreset: null, lastHistoryKey: '',
     composerDrafts: [], subagentCatalog: null, subagentExpanded: false, partShown: { add() {} }, kr: 0, openSeq: 0, od: null,
@@ -163,7 +162,7 @@ function makeHarness(options = {}) {
     'titleRowsOnScreen', 'ungroupedCards', 'botStage', 'applyBootData', 'contentBlocks', 'eventSeq', 'rowStampOf',
     'lastMessageAtOf', 'lastMessageTimeOf', 'sortAtOf', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime',
     'extractTail', 'visibleMessages', 'mergeEntries', 'tailPack', 'qk', 'tailHave', 'measureRows', 'trimTo',
-    'fillScreen', 'qj', 'renderWorkspaces', 'absorbTail', 'applyBootTails', 'requestVisibleTails', 'fillTail',
+    'fillScreen', 'qj', 'renderWorkspaces', 'absorbTail', 'applyBootTails', 'requestVisibleTails',
     'transcriptFilled', 'tailTopProven', 'screenFull', 'ensureTranscriptFilled', 'olderButtonHtml', 'openSession',
   ]
   const helpers = js.slice(js.indexOf('let tGate='), js.indexOf('const TAIL_BASE_KEY='))
@@ -171,41 +170,20 @@ function makeHarness(options = {}) {
     const fn = extractFunction(js, name)
     return (name === 'openSession' || name === 'ensureTranscriptFilled' || name === 'fillScreen' ? 'async ' : '') + fn
   }).join('\n')
-  const fullBody = [source, helpers, 'return { applyBootData, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, fillTail, measureRows, qj, screenFull, absorbTail, openSession, titleRowsOnScreen, transcriptFilled, tailTopProven, visibleMessages, tailCache, tailArmedAt, tailReadyAt, state }'].join('\n')
+  const fullBody = [source, helpers, 'return { applyBootData, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, measureRows, qj, screenFull, absorbTail, openSession, titleRowsOnScreen, transcriptFilled, tailTopProven, visibleMessages, tailCache, tailArmedAt, tailReadyAt, state }'].join('\n')
   const proxy = new Proxy(state, { has: () => true, get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true } })
   const api = new Function('scope', `with(scope){${fullBody}}`)(proxy)
-  realFillTail = api.fillTail
   return { api, state, row, boot, messagesBox, workspacesHost, beacons, historyCalls, calls, stampOf,
     setHistoryPages(pages) { historyPages = pages; historyIndex = 0 },
     getHistoryIndex: () => historyIndex,
   }
 }
 
-test('冷开补屏：一页没新增可见行不算「到顶」，继续拉到满屏才盖 full（问题二源头）', async () => {
-  const h = makeHarness({ bootTails: { s1: { updatedAt: NOW, seq: 5, lastMessageAt: NOW, events: [userMsg('一圈工具调用', 5)] } } })
-  // 第一页只有工具记录（visibleMessages 不增），第二页才有正文——旧判据在第一页就判 done 盖 full。
-  // 第一页只有工具记录（visibleMessages 不增），第二页才把一屏正文补出来。
-  h.setHistoryPages([
-    [toolMsg(4), toolMsg(3)],
-    [userMsg('更早的问题', 2), asstMsg('答 1', 1), asstMsg('答 2', 0), asstMsg('答 3', -1), asstMsg('答 4', -2), asstMsg('答 5', -3), asstMsg('答 6', -4), asstMsg('答 7', -5), asstMsg('答 8', -6)],
-  ])
-  h.api.applyBootData(h.boot)
-  h.api.renderWorkspaces()
-  await h.api.fillTail('s1')
-  const c = h.api.tailCache.get('s1')
-  assert.equal(c.full, 5, '满屏裁定盖上行戳')
-  assert.equal(c.pack.length > 1, true, '包里带上了后续页的记录')
-  const visible = h.api.visibleMessages(c.pack)
-  assert.equal(visible.some((m) => JSON.stringify(m).includes('答 8')), true, '第二页正文进了包（旧判据在第一页无新增时就停下）')
-  assert.equal(h.historyCalls.length, 2, '两页才凑满：第一页无新增不判到顶')
-  assert.ok(visible.length > 1, '补齐后的包不止一条可见消息（旧判据只留第一页）')
-})
-
-test('点入不等满屏：fresh 包只画得出 1 条也直接画最新批并收 #syncOverlay，不再 fillTail 凑屏', async () => {
+test('点入不等满屏：fresh 包只画得出 1 条也直接画最新批并收 #syncOverlay，不再凑屏', async () => {
   const h = makeHarness()
   h.api.applyBootData(h.boot)
   h.state.sessionSummaries = h.boot.sess.items
-  // 一份「水印新鲜但包只够一条」的池：旧实现要 fillTail 补到一屏才 painted。
+  // 一份「水印新鲜但包只够一条」的池：旧实现要补齐到一屏才 painted。
   h.api.tailCache.set('s1', { filled: true, full: 5, pack: [userMsg('一圈工具调用', 5)] })
   h.api.tailArmedAt.s1 = 5
   h.api.tailReadyAt.s1 = 5
@@ -219,18 +197,14 @@ test('点入不等满屏：fresh 包只画得出 1 条也直接画最新批并�
   assert.equal(od.poolFresh, true, '水印落在行戳上')
   assert.equal(h.messagesBox._painted, true, '最新批已达上屏（不要求满屏）')
   assert.ok(h.calls.hideOverlay >= 1, 'paintInstantSession 画出消息即 hideSyncOverlay')
-  assert.equal(h.calls.fillTail.length, 0, '打开对话不再 fillTail 凑满屏')
   assert.equal(h.historyCalls.length, 0, '不再为凑满屏拉更早 session.history')
 })
 
-test('覆盖式重吸收：丢弃已证明 seqs 的替换包撤掉 full；覆盖式再吸收沿用 full 不重拉', async () => {
+test('覆盖式重吸收：丢弃已证明 seqs 的替换包撤掉 full；覆盖式再吸收沿用 full', async () => {
   const h = makeHarness({ bootTails: { s1: { updatedAt: NOW, seq: 5, lastMessageAt: NOW, events: [userMsg('尾巴', 4)] } } })
   h.api.applyBootData(h.boot)
-  h.setHistoryPages([[userMsg('更早的问题', 2), asstMsg('更早的回答', 1)]])
-  await h.api.fillTail('s1')
   const c = h.api.tailCache.get('s1')
-  assert.equal(c.full, 5)
-  const historyBefore = h.historyCalls.length
+  c.full = 5 // 前置：这一行已实证满屏（full 盖在行戳 5 上）
   // 覆盖式：把同一行已证明的那段包重发（不丢已证明的旧 seq）→ full 沿用。
   h.api.absorbTail('s1', { updatedAt: NOW, seq: 5, events: h.api.tailCache.get('s1').pack })
   assert.equal(h.api.tailCache.get('s1').full, 5, '覆盖式再吸收沿用已证明的满屏裁定')
@@ -272,22 +246,4 @@ test('冷开过渡页：补齐期间卡上持续写铺行数进度，未画出�
   assert.ok(!js.includes('String(blk.f)'), '补齐期间不再把 f/v 拼进 bootNote')
   assert.ok(!js.includes('String(blk.v)'), 'bootNote 不再写 f/v 分口径')
   assert.match(js, /tag:'bootRows',detail:'rows='\+rows\+' heal=1'/, '自愈留读数')
-})
-
-test('session-847a7937 形状：host 反复返回同一页且内容不足一屏时，fillTail 有限次停手并放行', async () => {
-  const h = makeHarness({ bootTails: { s1: { updatedAt: NOW, seq: 5, lastMessageAt: NOW, events: [toolMsg(5), toolMsg(4)] } } })
-  // 该会话的记录几乎全是 job/系统投喂，可见行始终不足一屏（qj 恒假）；host 的 session/page
-  // 又总把手里已有的那一页原样返回且 hasMore 恒真——旧循环两条出口（满屏/到顶）都不成立，
-  // 每轮固定 8 次 session.history（实测 9 分钟 96 次）。
-  h.setHistoryPages(Array.from({ length: 8 }, () => [toolMsg(5), toolMsg(4)]))
-  h.api.applyBootData(h.boot)
-  h.api.renderWorkspaces()
-  await h.api.fillTail('s1')
-  assert.equal(h.historyCalls.length <= 1, true, `同一戳只发 1 次 history，实际 ${h.historyCalls.length}`)
-  const c = h.api.tailCache.get('s1')
-  assert.ok(c && (c.top === 5 || h.state.tailSettled.s1 === 5), '停手时记到顶或 tailSettled')
-  assert.equal(h.api.visibleRowsReady(), true, '终态就绪后收卡门不再停在这一步')
-  const asked = h.historyCalls.length
-  await h.api.fillTail('s1')
-  assert.equal(h.historyCalls.length, asked, '同一 stamp 不会再来一轮')
 })

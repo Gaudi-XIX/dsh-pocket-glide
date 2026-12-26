@@ -323,7 +323,6 @@ const SANDBOX_SRC = `
   function absorbTail(){return 0}
   function tailHave(){return []}
   function rpc(method,payload){return bridge.rpc(method,payload)}
-  function fillTail(id){const p=rpc('session.history',{sessionId:id,maxMessages:30});return p.then((v)=>{if(v&&Array.isArray(v.events))tailCache.set(id,{filled:true,pack:v.events});return id})}
   function applyHistory(value,pending,initial){if(pending!==undefined)syncPendingQuestion(pending);const events=Array.isArray(value&&value.events)?value.events:[];if(events.length)streamEvents=mergeEntries(streamEvents.concat(events));if(activeSession)paintInstantHistory(windowEvents(),streamProjections)}
   ${REAL_FUNCTIONS}
   function clickReload(e){${RELOAD_BRANCH}}
@@ -441,7 +440,7 @@ test('验收2 无命中：不拉 history 不补齐；遮罩显示过并收起，
 
 test('验收2 stamp 失配：池里最新批直接上屏并收遮罩，不再等补齐；reason=stale_stamp', async () => {
   const sb = await runOpenCase({ poolHit: true, pack: [msg('旧包内容', 5)], tailReadyAt: { s1: 10 } })
-  assert.match(sb.els.messages.innerHTML, /旧包内容/, '池里最新批直接画上屏，不等 fillTail 满屏')
+  assert.match(sb.els.messages.innerHTML, /旧包内容/, '池里最新批直接画上屏，不等凑满屏')
   assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay is hidden as soon as content lands')
   assert.equal(sb.bridge.callsOf('session.history').length, 0, '不再为凑屏拉 session.history')
   const records = sb.openDecisions()
@@ -623,10 +622,8 @@ test('验收5 隧道地址失效：20s 失败态用 L.tunnelGone + L.retry', asy
 })
 
 
-test('判据4 常量与单飞落点写死：RPC 超时常量不变，jn/hJob 单飞未被绕过', () => {
+test('判据4 常量与单飞落点写死：RPC 超时常量不变，hJob 单飞未被绕过', () => {
   assert.ok(js.includes('const RPC_TIMEOUT_MS=12000,RPC_SLOW_TIMEOUT_MS=180000,'), 'RPC timeout constants unchanged')
-  assert.ok(js.includes('const jn=new Map();'), 'fillTail still uses the jn single-flight map')
-  assert.ok(js.includes('const running=jn.get(id);if(running)return running;'), 'fillTail reuses the running promise')
   assert.ok(js.includes('if(hJob&&hKey===key)return hJob;'), 'loadHistory reuses the running job')
   const watchdog = js.slice(js.indexOf('function armSkeletonWatchdog('), js.indexOf('function schedulePoll()'))
   assert.ok(watchdog.includes('if(attempt>3)return;'), 'watchdog caps itself at four beats')

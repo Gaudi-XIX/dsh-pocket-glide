@@ -65,10 +65,11 @@ test('A2b 页侧唯一判据：1.15 只活在 measureRows 里', () => {
   }
 })
 
-test('A3 唯一补屏执行体：定义一处、调用两处，谓词不拉页', () => {
-  assert.equal(countOf(PAGES, 'fillScreen('), 3, '定义 1 处 + 调用 2 处；多出调用点请同批更新 design')
+test('A3 唯一补屏执行体：定义一处、调用一处，谓词不拉页', () => {
+  assert.equal(countOf(PAGES, 'fillScreen('), 2, '定义 1 处 + ensureTranscriptFilled 1 处；fillTail 已退役删除')
   assert.ok(extractFunction(PAGES, 'ensureTranscriptFilled').includes('fillScreen('), '实时会话补屏走它')
-  assert.ok(extractFunction(PAGES, 'fillTail').includes('fillScreen('), 'boot 逐会话补屏也走它')
+  assert.equal(countOf(PAGES, 'function fillTail'), 0, 'fillTail 死代码已删，不得复活')
+  assert.equal(countOf(PAGES, 'function jt'), 0, 'jt 死代码已删，不得复活')
   const predicate = extractFunction(PAGES, 'qj')
   assert.equal(countOf(predicate, 'await '), 0, '谓词不拉页')
   assert.equal(countOf(predicate, 'load('), 0, '谓词不拿 load 回调')

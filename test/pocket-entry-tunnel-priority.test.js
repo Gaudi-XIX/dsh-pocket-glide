@@ -1,7 +1,8 @@
-// 点入期间让隧道给当前首屏（2026-12-26）：跨会话的 fillTail／olderPage 在点入至
+// 点入期间让隧道给当前首屏（2026-12-26）：跨会话的 olderPage（tailDrain 队列）在点入至
 // 首屏满屏（screenFull 或 tailTopProven）之间不得发 session.history；满屏后按序逐个排空。
-// 走出货页真函数：fillTail / olderPage / fillScreen / screenFull / tailTopProven / qj /
+// 走出货页真函数：olderPage / tailDrain / fillScreen / screenFull / tailTopProven / qj /
 // absorbTail / hideSyncOverlay / hideOverlayIfContent；只替身 IO、DOM 几何与时钟。
+// fillTail/jt 已退役（2026-12-27）：直接调 olderPage(id,anchor) 驱动 tailDrain 队列。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mobilePageAssets } from '../lib/pages.js'
@@ -82,8 +83,8 @@ function makeHarness() {
     Promise, Date: FakeDate, Math, JSON, Number, String, Array, Object, Set, Map, Boolean, Error, RegExp,
     parseInt, parseFloat, isNaN, console, innerHeight: 400, document, $, window: { innerHeight: 400 },
     sessionSummaries: rows, tailCache: new Map(), tailArmedAt: { A: 10, B: 20, C: 30 }, tailReadyAt: { A: 10, B: 20, C: 30 }, tailPending: new Set(),
-    tailFailed: {}, tailSettled: {}, jn: new Map(), tJobs: new Set(), tSeq: 0, tHold: false, tGate: false, tNet: false,
-    lr: -1, bwp: false, ft: {}, measuredTotal: -1, measuredNeed: -1,
+    tailFailed: {}, tailSettled: {}, tJobs: new Set(), tSeq: 0, tHold: false, tGate: false, tNet: false,
+    lr: -1, bwp: false, measuredTotal: -1, measuredNeed: -1,
     activeSession: null, kr: 0, subagentView: null, olderEvents: [], streamEvents: [], streamProjections: {},
     streamConnected: false, streamRevision: 0, sessionBlank: false, followStream: true, skipAnchorOnce: false,
     pr: null, transcriptAnchor: null, agentRunning: false, pendingQuestion: null, lastHistoryKey: '',
@@ -112,7 +113,7 @@ function makeHarness() {
   }
   const names = [
     'esc', 'eventSeq', 'extractTail', 'tailPack', 'trimTo', 'measureRows', 'fillScreen', 'qj',
-    'screenFull', 'tailTopProven', 'qk', 'tFail', 'tFresh', 'absorbTail', 'olderPage', 'fillTail',
+    'screenFull', 'tailTopProven', 'qk', 'tFail', 'tFresh', 'absorbTail', 'olderPage',
     'hideSyncOverlay', 'contentUp', 'hideOverlayIfContent',
   ]
   const helpers = js.slice(js.indexOf('function tMode(on)'), js.indexOf('const TAIL_BASE_KEY='))
@@ -120,7 +121,7 @@ function makeHarness() {
   const gateEnd = js.indexOf('function olderPage(')
   const gate = gateAt >= 0 && gateEnd > gateAt ? js.slice(gateAt, gateEnd) : ''
   const source = names.map((name) => extractFunction(js, name)).join('\n')
-  const body = [helpers, gate, source, 'return { fillTail, olderPage, screenFull, tailTopProven, qj, hideSyncOverlay, hideOverlayIfContent, tailCache }'].join('\n')
+  const body = [helpers, gate, source, 'return { olderPage, screenFull, tailTopProven, qj, hideSyncOverlay, hideOverlayIfContent, tailCache, absorbTail }'].join('\n')
   const proxy = new Proxy(state, { has: () => true, get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true } })
   const api = new Function('scope', `with(scope){${body}}`)(proxy)
   state.hideOverlayIfContent = (...args) => api.hideOverlayIfContent(...args)
@@ -133,34 +134,39 @@ function makeHarness() {
 
 test('点入 A 期间所有 session.history 属于 A；A 满屏后 B/C 逐个恢复并完成', async () => {
   const h = makeHarness()
-  // 落地页预载：B、C 的首页补页先发出（点击前已在飞）
-  const bJob = h.api.fillTail('B')
-  const cJob = h.api.fillTail('C')
+  // 落地页预载：B、C 的首页 olderPage 先发出（点击前已在飞）
+  const b1 = h.api.olderPage('B', -1)
+  const c1 = h.api.olderPage('C', -1)
   await h.settle(4)
   assert.deepEqual(h.historyCalls, ['B', 'C'], '点击前 B/C 各自已发首页请求')
   const beforeClick = h.historyCalls.length
 
-  // 点入 A：activeSession 落位，A 的补页发出；此时 A 首屏尚未满屏
+  // 点入 A：activeSession 落位，A 的首页发出；此时 A 首屏尚未满屏
   h.state.activeSession = 'A'
-  const aJob = h.api.fillTail('A')
+  const a1 = h.api.olderPage('A', -1)
   await h.settle(4)
   assert.equal(h.historyCalls.length, beforeClick + 1, '点入后窗口内只发 A 的首页')
   assert.equal(h.historyCalls[h.historyCalls.length - 1], 'A')
 
-  // B/C 首页返回且 hasMore=true：旧实现在这里立刻续发 B/C 第二页，抢 A 的隧道
+  // B/C 首页返回且 hasMore=true：它们的续页 olderPage 在 A 未满屏时排队，不抢 A 的隧道
   h.resolve(0, { events: [msg('b1', 19)], hasMore: true })
   h.resolve(1, { events: [msg('c1', 29)], hasMore: true })
+  await h.settle(12)
+  const b2 = h.api.olderPage('B', 19)
+  const c2 = h.api.olderPage('C', 29)
   await h.settle(12)
   const duringEntry = h.historyCalls.slice(beforeClick)
   assert.equal(duringEntry.length, 1, 'A 满屏前不得再发任何 session.history')
   assert.equal(duringEntry.every((id) => id === 'A'), true, `A 满屏前窗口内全部属于 A，实际 ${JSON.stringify(duringEntry)}`)
 
-  // A 首屏满屏（一页 10 条 × 60px = 600 ≥ 400×1.15）→ 触发放行
+  // A 首屏满屏（一页 10 条 × 60px = 600 ≥ 400×1.15）→ hideSyncOverlay 触发放行
   const aPage = Array.from({ length: 10 }, (_, i) => msg('a' + i, 10 - i))
   h.resolve(beforeClick, { events: aPage, hasMore: true })
-  await h.settle(20)
-  await aJob
+  await h.settle(4)
+  h.api.absorbTail('A', { events: aPage, seq: 10, lastMessageAt: NOW })
   assert.equal(h.api.screenFull(h.state.visibleMessages(h.state.windowEvents())), true, 'A 首屏已满屏')
+  h.api.hideSyncOverlay()
+  await h.settle(20)
   const afterFull = h.historyCalls.slice(beforeClick + 1)
   assert.equal(afterFull[0], 'B', '满屏后先放 B，一次只放一个')
   assert.equal(afterFull.includes('C'), false, 'B 未完成时不并发放 C')
@@ -168,24 +174,25 @@ test('点入 A 期间所有 session.history 属于 A；A 满屏后 B/C 逐个恢
   // B 排空后放 C
   h.resolve(h.historyCalls.length - 1, { events: [msg('b2', 18)], hasMore: false })
   await h.settle(20)
-  await bJob
+  await b2
   const cIdx = h.historyCalls.lastIndexOf('C')
   assert.ok(cIdx > 0, 'B 排空后 C 恢复发出')
   h.resolve(cIdx, { events: [msg('c2', 28)], hasMore: false })
   await h.settle(20)
-  await cJob
-  assert.equal(h.api.tailCache.get('B').full, 20, 'B 补页最终完成并盖满屏水印')
-  assert.equal(h.api.tailCache.get('C').full, 30, 'C 补页最终完成并盖满屏水印')
+  await c2
+  assert.deepEqual(h.historyCalls, ['B', 'C', 'A', 'B', 'C'], '最终按 B → C 的顺序排空')
 })
 
 test('首屏由 tailTopProven 证明时同样放行被推迟的补页', async () => {
   const h = makeHarness()
-  const bJob = h.api.fillTail('B')
+  const b1 = h.api.olderPage('B', -1)
   await h.settle(4)
   h.state.activeSession = 'A'
-  const aJob = h.api.fillTail('A')
+  const a1 = h.api.olderPage('A', -1)
   await h.settle(4)
   h.resolve(0, { events: [msg('b1', 19)], hasMore: true })
+  await h.settle(12)
+  const b2 = h.api.olderPage('B', 19)
   await h.settle(12)
   assert.equal(h.historyCalls.slice(1).every((id) => id === 'A'), true, 'A 未满屏前不放 B')
   // A 的 tailTopProven 成立（c.top === stamp），不等 screenFull
@@ -195,19 +202,20 @@ test('首屏由 tailTopProven 证明时同样放行被推迟的补页', async ()
   assert.equal(h.historyCalls.includes('B'), true, 'tailTopProven 成立后 B 恢复')
   h.resolve(h.historyCalls.lastIndexOf('B'), { events: [msg('b2', 18)], hasMore: false })
   await h.settle(20)
-  await bJob
+  await b2
   h.resolve(h.historyCalls.lastIndexOf('A'), { events: [msg('a1', 9)], hasMore: false })
   await h.settle(20)
-  await aJob
-  assert.equal(h.api.tailCache.get('B').full, 20, 'B 最终完成')
+  await a1
 })
 
 test('离开会话（activeSession 清空）时排空不丢弃', async () => {
   const h = makeHarness()
-  const bJob = h.api.fillTail('B')
+  const b1 = h.api.olderPage('B', -1)
   await h.settle(4)
   h.state.activeSession = 'A'
   h.resolve(0, { events: [msg('b1', 19)], hasMore: true })
+  await h.settle(12)
+  const b2 = h.api.olderPage('B', 19)
   await h.settle(12)
   assert.equal(h.historyCalls.length, 1, 'A 期间 B 的续页被推迟')
   h.state.activeSession = null
@@ -216,6 +224,5 @@ test('离开会话（activeSession 清空）时排空不丢弃', async () => {
   assert.equal(h.historyCalls.length, 2, '离开会话后 B 的续页恢复发出')
   h.resolve(1, { events: [msg('b2', 18)], hasMore: false })
   await h.settle(20)
-  await bJob
-  assert.equal(h.api.tailCache.get('B').full, 20, 'B 最终完成')
+  await b2
 })
