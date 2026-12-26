@@ -201,7 +201,7 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 
 ### 冷启动等待链（首读、等待窗与自愈）
 
-2026-12-04 fix-pocket-entry-speed 后：文档不再为会话目录等满 20s。`POCKET_DOC_WAIT_MS` 已退役，换成 `POCKET_BOOT_TAIL_STALL_MS=4_500`（尾巴腿「多久没有新尾巴落地」的 stall 窗口）。`renderMobilePage()` 走 `buildMobileBoot({ docFast: true })`：清单已在手就带完整 boot 载荷出门；冷宿主则最多等一次有界首读（250ms），仍未落地即落 `boot=syncing` 立刻返回，并把真读交给 `prewarmMobileBoot('doc')`。页侧以 200ms 的快轮拉 `/api/boot?fast=1`（缓存只读、后台单飞预热），总数上限 600×200=120,000ms，与 `POCKET_COLD_PREWARM_BUDGET_MS` 同步结束。进主页仍要求六格真值与 `syncReady===true`，没有「到点强行放人」。尾巴缓存以 `(sessionId, updatedAt)` 记账，宿主重启后没有 `projections.asOfSeq` 的行也照记，故跨趟可复用；预算耗尽返回已到手部分和明确未齐。本节是这条语义边界的正本；`lib/constants.js` 注释给出读数出处。
+2026-12-04 fix-pocket-entry-speed 后：文档不再为会话目录等满 20s。`POCKET_DOC_WAIT_MS` 已退役，换成 `POCKET_BOOT_TAIL_STALL_MS=4_500`（尾巴腿「多久没有新尾巴落地」的 stall 窗口）。`renderMobilePage()` 走 `buildMobileBoot({ docFast: true })`：清单已在手就带完整 boot 载荷出门；冷宿主则最多等一次有界首读（250ms），仍未落地即落 `boot=syncing` 立刻返回，并把真读交给 `prewarmMobileBoot('doc')`。页侧以 200ms 的快轮拉 `/api/boot?fast=1`（缓存只读、后台单飞预热），总数上限 600×200=120,000ms，与 `POCKET_COLD_PREWARM_BUDGET_MS` 同步结束。现役进主页（收卡）的放行门是 `visibleRowsReady()`：有行戳的可见真实行尾巴都就绪（本次新鲜 `tFresh`，或已到顶／有界停手记 `tailSettled`）即放，占位行不参与计数（`tCan`）；六格真值 + `syncReady===true` 的完整摘要（`ovFull`）不再单独决定放行，快轮拿到完整摘要时仍可直接进门。仍然没有「到点强行放人」。冷启动卡两行读数与放行判据见 `lib/pages.js` 的 `visibleRowsReady` / `tStat` / `tCan` / `ovFull` 与 `test/sync-card-two-row.test.js`。尾巴缓存以 `(sessionId, updatedAt)` 记账，宿主重启后没有 `projections.asOfSeq` 的行也照记，故跨趟可复用；预算耗尽返回已到手部分和明确未齐。本节是这条语义边界的正本；`lib/constants.js` 注释给出读数出处。
 
 ## 环境变量
 
@@ -374,7 +374,7 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   `LICENSE`、`CHANGELOG.md`。本机装机是 `link:` **junction**，白名单只对发布态（`npm pack`/publish）生效，不影响装机态；
   列全 `test`/`tools` 的意义是：发布件里 `npm test` 与 README 承诺的工具面真能跑。
 - 许可 MIT，正文见 `LICENSE`。
-- 版本策略：现值 `0.4.51`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
+- 版本策略：现值 `0.4.61`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
   更细的逐笔施工账在 `git log` 与 flow change 卡里。从 `0.2.0` 起本仓维护这份 CHANGELOG，
   README 承诺的是「它存在且跟着版本走」，不承诺它随每一笔提交更新。
 
