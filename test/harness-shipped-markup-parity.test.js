@@ -45,7 +45,7 @@ test('同步遮罩静态四态随文档出货：状态函数只切 hidden/标题
   assert.match(openTagOf('syncOverlay', HTML), /id="syncOverlay"[^>]*hidden/, '遮罩出生隐藏')
   const panels = [...inner.matchAll(/data-chat-panel="([^"]+)"/g)].map((m) => m[1])
   assert.deepEqual(panels, ['loading', 'slow', 'error', 'stale'], '四态面板按序随文档出货')
-  assert.match(inner, /id="chatSyncTitle">正在同步最新消息</, '标题初始为中性同步文案')
+  assert.match(inner, /id="chatSyncTitle">同步最新消息</, '标题初始为中性同步文案')
   assert.match(inner, /id="chatSyncRail"/, '信息栏随文档出货')
   assert.match(inner, /网络较慢，仍在同步最新消息…/, 'slow 文案在文档里，不再由 JS 拼')
   assert.match(inner, /最新消息没能同步出来/, 'error 文案在文档里')
@@ -61,7 +61,7 @@ test('同步遮罩静态四态随文档出货：状态函数只切 hidden/标题
   const mk = (state) => ({ hidden: state !== 'loading', text: '', attrs: { 'data-chat-panel': state }, getAttribute() { return this.attrs['data-chat-panel'] } })
   const panelsEls = ['loading', 'slow', 'error', 'stale'].map(mk)
   const rail = { classes: new Set(), classList: { toggle: (n, on) => { if (on) rail.classes.add(n); else rail.classes.delete(n) } } }
-  const title = { textContent: '正在同步最新消息' }
+  const title = { textContent: '同步最新消息' }
   const box = { hidden: true, querySelector: (sel) => (sel === '#chatSyncTitle' ? title : sel === '#chatSyncRail' ? rail : null), querySelectorAll: (sel) => (sel === '[data-chat-panel]' ? panelsEls : []) }
   const L = JSON.parse(script.match(/^const L=(\{.*\});/m)[1])
   const api = new Function('box', 'L', 'contentUp', 'tailDrain', 'odSet', 'transcriptHasContent', 'activeSession', 'transcriptOwner', 'clearTransientError', 'importantErrorActive', 'lastTranscriptErr', 'connectionMode', 'armSkeletonWatchdog', 'loadHistory', 'showSyncOverlayFor', 'hideSyncOverlay', 'showSyncOverlay', [

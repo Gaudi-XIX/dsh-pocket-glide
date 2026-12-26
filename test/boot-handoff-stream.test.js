@@ -82,7 +82,7 @@ test('R3 the retired message-count row label is nowhere on the two guide pages',
   assert.equal(SOURCE.split('同步会话内容').length - 1, 0, 'the retired label is gone from lib/')
   assert.equal(SOURCE.split('Syncing conversation').length - 1, 0, 'the retired English label is gone from lib/')
   assert.equal(SOURCE.split("'同步最新消息'").length - 1, 1, 'the new zh label lives on the one shared table')
-  assert.equal(SOURCE.split('Syncing latest messages').length - 1, 2, 'the English copy is shared by the row label and the in-chat syncing title')
+  assert.equal(SOURCE.split('Syncing latest messages').length - 1, 1, 'the new en label lives on the one shared table')
   assert.equal(SOURCE.includes("' 条消息'"), false, 'the old message-count unit is retired with the ladder')
   assert.equal(SOURCE.includes("' messages'"), false, 'the old English message-count unit is retired with the ladder')
   for (const [name, page] of [

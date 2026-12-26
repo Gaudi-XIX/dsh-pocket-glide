@@ -182,7 +182,7 @@ function buildSlotSandbox(opts = {}) {
 }
 
 test('T4.0 the copy table ships the agreed zh/en strings verbatim', () => {
-  assert.equal(L.syncingMessages, '正在同步最新消息')
+  assert.equal(L.syncingMessages, '同步最新消息')
   assert.equal(LEn.syncingMessages, 'Syncing latest messages')
   assert.equal(L.slowSyncing, '网络较慢，仍在同步最新消息…')
   assert.equal(LEn.slowSyncing, 'Network is slow — still syncing…')
@@ -211,7 +211,7 @@ test('T4.0 the copy table ships the agreed zh/en strings verbatim', () => {
 
 test('T4.1 stage 0 holds until 15s, then swaps to the slow label in place (same title node, no re-render)', () => {
   const { sandbox, timers, title, visible, rail } = buildSlotSandbox()
-  assert.equal(sandbox.L.syncingMessages, '正在同步最新消息')
+  assert.equal(sandbox.L.syncingMessages, '同步最新消息')
   const titleNode = title
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(14999)
