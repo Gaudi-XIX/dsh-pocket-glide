@@ -1,6 +1,7 @@
-// 冷启动卡计数口径（2026-12-26 最终口径）：主位不再是四个静态总数，而是真实网络四阶段。
-// 本档保留原「计数」测试的文件名，内容改为钉：四行真实阶段、分子=f+e/分母=v 只增、
-// 清单 n/n、补齐已补/待补条数、bootNote 只留中性一句、放行前行内进度必须已满。
+// 冷启动卡计数口径（2026-12-26 夜修）：主位固定四行真实阶段，每行都是「阶段名 + 已处理/需处理」n/m 同一种格式；
+// 首帧四行都在（补齐行不再 hidden），没数据统一写占位「—/—」，第四行 0/1→1/1；
+// 放行只认 visibleRowsReady（gR），不再有 bootFull 记账门；补齐在飞不阻塞阶梯也不阻塞放行；
+// 文案去术语：第三行白话「准备对话内容」，卡面不出现「整屏/整个/补齐/待补/已就绪」。
 // 旧五分类（BOT 与群/工作区/会话/消息/准备页面）与 .syn/.sy/.bd/bootDetail 不得回归。
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,8 +29,8 @@ function progressSandbox() {
   const cells = {}
   const rows = {}
   for (const key of ['list', 'tails', 'fill', 'ready']) {
-    cells[key] = { textContent: key === 'ready' ? '已就绪' : '' }
-    rows[key] = { hidden: key === 'fill', querySelector: (sel) => (sel === '.bsc' ? cells[key] : null) }
+    cells[key] = { textContent: key === 'ready' ? '0/1' : '—/—' }
+    rows[key] = { hidden: false, querySelector: (sel) => (sel === '.bsc' ? cells[key] : null) }
     cells[key].parentNode = rows[key]
   }
   const ov = { querySelector: (sel) => { const hit = /\.bsc\[data-k="([^"]+)"\]/.exec(sel); return hit ? cells[hit[1]] || null : null } }
@@ -50,12 +51,22 @@ function progressSandbox() {
   return { ...api, cells, rows }
 }
 
-test('主页卡是四行真实阶段：旧五分类零残留，没有 .syn/.sy/.bd/bootDetail', () => {
+test('主页卡固定四行真实阶段：n/m 同格式、首帧四行都在、占位统一、无术语、旧五分类与 .syn/.sy/.bd/bootDetail 零残留', () => {
   const dom = domOf()
-  const painted = [...dom.matchAll(/<div class="boot-step([^"]*)"[^>]*><span class="boot-step-label">([^<]*)<\/span>/g)]
+  const card = dom.match(/<div id="bootOverlay"[\s\S]*?<div id="workspaces"/)[0]
+  const painted = [...card.matchAll(/<div class="boot-step([^"]*)"([^>]*)><span class="boot-step-label">([^<]*)<\/span><span class="bsc" data-unit="([^"]*)"([^>]*)>([^<]*)<\/span>/g)]
   assert.equal(painted.length, 4, '四行真实阶段')
-  assert.deepEqual(painted.map((m) => m[2]), ROWS.map((row) => row.label))
-  for (const old of OLD_LABELS) assert.equal(dom.includes(old), false, '旧五分类不得回归：' + old)
+  assert.deepEqual(painted.map((m) => m[3]), ['读取会话清单', '读取对话最新内容', '准备对话内容', '进入主页'], '统一阶段名')
+  assert.deepEqual(painted.map((m) => m[6]), ['—/—', '—/—', '—/—', '0/1'], '未取数统一占位；第四行 0/1')
+  for (const m of painted) {
+    assert.equal(/\bhidden\b/.test(m[2]) || /\bhidden\b/.test(m[5]), false, '四行从首帧起都在，无 hidden')
+    assert.match(m[5], /data-prog="1"/, '四行都由 tSay 写同格式读数')
+  }
+  assert.equal(card.indexOf(' hidden'), -1, '卡内无隐藏行')
+  for (const old of OLD_LABELS) assert.equal(card.indexOf(old), -1, '旧五分类不得回归：' + old)
+  for (const term of ['整屏', '整个', '正在补齐', '已补 ', '待补 ', '已就绪', '正在取会话清单', '正在取各对话最新内容']) {
+    assert.equal(card.indexOf(term), -1, '卡面不得出现旧口径/术语：' + term)
+  }
   assert.equal(dom.includes('class="bsc"'), true, '每行仍用既有 .bsc 计数格')
   assert.equal(SHIPPED.includes('<div class="syn">'), false)
   assert.equal(SHIPPED.includes('class="sy"'), false)
@@ -69,13 +80,16 @@ test('主页卡是四行真实阶段：旧五分类零残留，没有 .syn/.sy/.
   assert.match(css.match(/\.boot-step:not\(\.is-active\){[^}]*}/)[0], /padding-left:22px/, '未活跃行缩进未动')
 })
 
-test('分子=f+e、分母=v，只增不减：回退样本不上屏', () => {
+test('分子=f+e、分母=v，只增不减；四行同格式（占位→n/m），放行帧满格', () => {
   const s = progressSandbox()
+  assert.deepEqual(['list', 'tails', 'fill', 'ready'].map((k) => s.cells[k].textContent), ['—/—', '—/—', '—/—', '0/1'], '出生占位')
   s.tS.on = 1
   s.tS.list = 1
   s.tSay({ f: 8, e: 0, m: 76, v: 84 })
   assert.equal(s.cells.list.textContent, '84/84', '清单到手即满')
   assert.equal(s.cells.tails.textContent, '8/84')
+  assert.equal(s.cells.fill.textContent, '—/—', '补齐未开始保持占位')
+  assert.equal(s.cells.ready.textContent, '0/1')
   s.tSay({ f: 3, e: 0, m: 81, v: 84 })
   assert.equal(s.cells.tails.textContent, '8/84', '分子回退不上屏')
   s.tSay({ f: 40, e: 0, m: 4, v: 44 })
@@ -85,30 +99,51 @@ test('分子=f+e、分母=v，只增不减：回退样本不上屏', () => {
   s.tSay({ f: 0, e: 84, m: 0, v: 84 })
   assert.equal(s.cells.tails.textContent, '84/84', 'e 也计入已处理，m=0 时满格')
   assert.equal(s.tS.tailsDone, true)
-  s.tS.fillTotal = 1
-  s.tS.fill.set('a', 0)
-  s.tSay({ f: 0, e: 0, m: 0, v: 0 })
-  let pair = (s.cells.fill.textContent.match(/已补 (\d+) 条 \/ 待补 (\d+) 条/) || []).slice(1).map(Number)
-  assert.ok(pair.length === 2 && pair[0] <= pair[1], '补齐行分子不得大于分母')
-  s.tS.fillDoneN = 1
-  s.tS.fill.delete('a')
-  s.tSay({ f: 0, e: 0, m: 0, v: 0 })
-  pair = (s.cells.fill.textContent.match(/已补 (\d+) 条 \/ 待补 (\d+) 条/) || []).slice(1).map(Number)
-  assert.ok(pair.length === 2 && pair[0] <= pair[1], '补齐收束时分子也不超过分母')
+  const seq = ['8/84', '8/84', '40/84', '60/84', '84/84'].map((t) => t.split('/').map(Number))
+  for (let i = 1; i < seq.length; i++) {
+    assert.ok(seq[i][0] >= seq[i - 1][0] && seq[i][1] >= seq[i - 1][1], '分子分母只增')
+  }
+  s.tS.fillTotal = 10
+  s.tS.fillDoneN = 7
+  s.tS.fillStarted = true
+  for (let i = 0; i < 3; i++) s.tS.fill.set('hang' + i, 0)
+  s.tSay({ f: 84, e: 0, m: 0, v: 84 })
+  assert.equal(s.cells.fill.textContent, '7/10', '补齐在飞 7/10 同格式')
+  // gP 放行帧：先置 ready=1、fillDoneN=fillTotal，再 tSay；仍在飞的条目不再改卡。
+  s.tS.ready = 1
+  s.tS.fillDone = true
+  s.tS.fillActive = false
+  s.tS.fillDoneN = s.tS.fillTotal
+  s.tSay({ f: 84, e: 0, m: 0, v: 84 })
+  assert.deepEqual(['list', 'tails', 'fill', 'ready'].map((k) => s.cells[k].textContent), ['84/84', '84/84', '10/10', '1/1'], '放行帧四行满格')
   assert.ok(js.includes('const n=blk.f+blk.e'), '分子=f+e')
   assert.ok(js.includes('if(blk.v>tS.tailsD)tS.tailsD=blk.v'), '分母=v')
+  assert.ok(js.includes("put('fill',tS.fillTotal>0||tS.fillDone?String(tS.fillDoneN)+'/'+String(tS.fillTotal):'—/—')"), '第三行同 n/m 格式')
   assert.equal(js.includes('ovState'), false, '不再读 stageSummary 的静态计数槽')
+  assert.equal(js.includes('已补 '), false, '旧「已补 N 条 / 待补 M 条」已撤')
 })
 
-test('放行口径：bootFull 为真才收卡，且要求 tails 分子===分母', () => {
-  assert.ok(js.includes('const bootFull=()=>tS.listDone&&tS.tailsDone&&tS.tailsN>=tS.tailsD'))
-  assert.ok(js.includes('if(!bootFull()){void gL();return}'), '进度未满先不收卡')
-  assert.ok(js.includes('function visibleRowsReady(){if(lr<0||bwp)return false;const s=tStat();return s.m===0&&(lr>0||s.v===0)}'), 'm===0 判定未放宽')
-  const tS = { listDone: true, tailsDone: true, tailsN: 84, tailsD: 84, fillStarted: false, fillDone: false }
-  const bootFull = (s) => s.listDone && s.tailsDone && s.tailsN >= s.tailsD
-  assert.equal(bootFull(tS), true, 'm=0 且 f+e===v 时放行')
-  assert.equal(bootFull({ ...tS, tailsN: 60 }), false, '60/84 不放行')
-  assert.equal(bootFull({ ...tS, fillStarted: true, fillDone: false }), true, '放行口径只管清单与最新内容两行，补齐仍可在飞')
+test('放行只认 visibleRowsReady（gR）：不认 tS 记账、不等阶梯 settleLast、不等 fill 收完；bootFull 已撤', () => {
+  assert.equal(js.includes('bootFull'), false, 'bootFull 记账门已撤')
+  assert.ok(js.includes('const gR=()=>!tHold&&visibleRowsReady();'), 'gR 就是唯一放行门')
+  const gP = js.match(/const gP=[^\n]+/)[0]
+  assert.match(gP, /\|\|!gR\(\)\)return;/, 'gP 只认 gR')
+  assert.equal(gP.includes('bootFull'), false, 'gP 不再要求行内记账满')
+  assert.ok(gP.includes('tS.ready=1'), '放行帧先写第四行 1/1')
+  assert.ok(gP.includes('tS.fillDoneN=tS.fillTotal'), '放行帧补齐行收满')
+  assert.ok(gP.includes('ovLadder.halt()') && gP.includes("gD(ovTG||'settle')"), '直接 halt 阶梯后 gD')
+  assert.equal(gP.includes('settleLast'), false, '不再等阶梯末行')
+  for (const fn of ['gL', 'gKick']) {
+    assert.ok(js.includes('if(gR()){gP();return}'), fn + ' 见 gR 即 gP')
+  }
+  assert.ok(js.includes('while(tJobs.size&&!gR()&&bootOv&&!bootOv.hidden&&!tHold)await Promise.race([tIdle(),new Promise(r=>setTimeout(r,120))]);'), 'fill 在飞只在 gR 未成立时短拍等')
+  assert.equal(js.includes('await tIdle();'), false, '不再无条件等 fill 全结束')
+  assert.ok(js.includes('onDone:()=>{oP();gP()}'), '阶梯收尾也回 gP 统一放行')
+  assert.ok(js.includes('function visibleRowsReady(){if(lr<0||bwp)return false;const s=tStat();return s.m===0&&(lr>0||s.v===0)}'), 'visibleRowsReady 判定未放宽')
+  assert.ok(js.includes("if(typeof tS!=='undefined')tS.on=0;bootOv.hidden=true;"), 'gD 收卡清 tS.on')
+  assert.ok(js.includes('const bootLock=i=>{if(i===0)return tS.listDone?tS.listN:null;if(i===1)return tS.tailsDone?tS.tailsN:null;if(i===2)return tS.fillDoneN;return null};'), 'bootLock(2) 恒给数字（fillDoneN），不再 null')
+  assert.ok(js.includes('const bootAllow=i=>i!==2||tS.fillDone||tS.fillActive||!tS.fillStarted;'), 'fill 在飞 allow')
+  assert.ok(js.includes('const bootSkip=()=>false;'), '不跳过补齐行')
 })
 
 test('bootNote 只留中性一句，不再写第二个分母', () => {
@@ -127,7 +162,7 @@ function pageLabels() {
 
 function cardSource() {
   const blocks = [...SHIPPED.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map((m) => m[1])
-  const block = blocks.find((s) => s.indexOf("const bootOv=$('bootOverlay')") >= 0)
+  const block = blocks.find((s) => s.includes("const bootOv=$('bootOverlay')"))
   assert.ok(block, 'the boot card slice must exist')
   const a = block.indexOf("const bootOv=$('bootOverlay')")
   const b = block.indexOf('if(handoff){applyBootData(boot)', a)
@@ -137,7 +172,7 @@ function cardSource() {
 
 function fakeRows() {
   return ROWS.map((spec) => {
-    const cell = { textContent: spec.blank ? '' : (spec.start || ''), dataset: { unit: spec.unit || '', ...(spec.prog ? { prog: '1' } : {}) }, _final: false, _scan: null }
+    const cell = { textContent: spec.start || '', dataset: { unit: spec.unit || '', ...(spec.prog ? { prog: '1' } : {}), ...(spec.blank ? { blank: '1' } : {}) }, _final: false, _scan: null }
     const row = {
       _final: false, _active: false, _done: false,
       querySelector: (sel) => (sel === '.bsc' ? cell : null),
@@ -208,7 +243,7 @@ function bootHarness() {
     'return {ovFail,ovLadder,ovSettle,gKick,gD,tS,tSay}',
   ].join('\n')
   const make = new Function('$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries', 'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll', 'L', 'visibleRowsReady', 'bootListPartial', 'handoffBoot', 'fillListFromServer', body)
-  const api = make($, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub, new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), { __POCKET_BOOT__: { stageSummary: SUMMARY }, addEventListener() {} }, () => null, null, () => new Promise(() => {}), (id, err) => { const el = documentStub.getElementById(id); if (el) el.textContent = String((err && err.message) || '') }, Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000, () => {}, pageLabels(), () => true, false, null, () => Promise.resolve())
+  const api = make($, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub, new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), { __POCKET_BOOT__: { stageSummary: SUMMARY }, addEventListener() {} }, () => null, null, () => new Promise(() => {}), (id, err) => { const el = documentStub.getElementById(id); if (el) el.textContent = String((err && err.message) || '') }, Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000, () => {}, pageLabels(), () => false, false, null, () => Promise.resolve())
   return { ...api, tick, stop: () => timers.clear(), overlay, bootNote, listError, rows: slots }
 }
 
@@ -269,7 +304,7 @@ test('阶梯不跳行：真值没到就停住，后面的行不提前点亮，�
     }
     now = end
   }
-  const fn = new Function('setTimeout', 'clearTimeout', 'rows', 'lock', 'onDone', extractFunction(ladderScript(), 'ladderRun') + '\nreturn ladderRun({rows,readyText:"已就绪",stepMs:200,lock,onDone})')
+  const fn = new Function('setTimeout', 'clearTimeout', 'rows', 'lock', 'onDone', extractFunction(ladderScript(), 'ladderRun') + '\nreturn ladderRun({rows,readyText:"1/1",stepMs:200,lock,onDone})')
   const ladder = fn(setTimeoutStub, clearTimeoutStub, slots.map((slot) => slot.row), (i) => (i === 0 ? 3 : null), () => {})
   const lit = []
   for (let k = 0; k < 8; k += 1) {

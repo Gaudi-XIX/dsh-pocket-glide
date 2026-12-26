@@ -204,8 +204,8 @@ function cardSource({ keepFallback = false } = {}) {
 function fakeRows() {
   return ROWS.map((spec) => {
     const cell = {
-      textContent: spec.blank ? '' : (spec.start ? spec.start : '0' + spec.unit),
-      dataset: spec.blank ? { unit: spec.unit, blank: '1', ...(spec.prog ? { prog: '1' } : {}) } : { unit: spec.unit },
+      textContent: spec.start || (spec.blank ? '' : '0' + spec.unit),
+      dataset: { unit: spec.unit, ...(spec.prog ? { prog: '1' } : {}), ...(spec.blank ? { blank: '1' } : {}) },
       _final: false,
       _scan: null
     }
@@ -276,10 +276,11 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     querySelectorAll: (sel) => new Array(sel === '.ws-card' ? 4 : sel === '.task-row' ? 4 : 0)
   }
   const $ = (id) => documentStub.getElementById(id)
+  let rowsReady = false
   // 2026-12-10 缺项消费项：出货卡片读模块级 ovPendIds；旧替身只钉原有语义，补空账本默认值。
   const tSLine = SHIPPED.match(/const tS=(\{[^;]*\});/)[1]
   const tSaySrc = extractFunction(SHIPPED, 'tSay')
-  const body = `var ovPendIds=[],tHold=false,tSeq=0;function tStat(){return {v:0,f:0,e:0,m:0,x:0,tunnel:false}}function tMode(){}function tReset(){}function tHoldOn(){}const tJobs=new Set(),tTerm=e=>e==='no-cursor'||e==='subagent'||e==='unknown';function tFail(){}function tIdle(){return Promise.resolve()}const tS=${tSLine};tS.list=1;\n${tSaySrc}\n${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovFail,tS,ovLadder,bootMark}`
+  const body = `var ovPendIds=[],tHold=false,tSeq=0;function tStat(){return {v:0,f:0,e:0,m:0,x:0,tunnel:false}}function tMode(){}function tReset(){}function tHoldOn(){}const tJobs=new Set(),tTerm=e=>e==='no-cursor'||e==='subagent'||e==='unknown';function tFail(){}function tIdle(){return Promise.resolve()}const tS=${tSLine};tS.list=1;\n${tSaySrc}\n${ladderSource()}\n${cardSource({ keepFallback })}\nreturn {ovFail,tS,ovLadder,bootMark,tSay}`
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
     'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll',
@@ -296,11 +297,12 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000,
     // 2026-11-21：轮询链被提到会抛的数据腿之前，卡段现在会调用它；替身只要有这个函数即可。
     () => {},
-    // 同步闸：门不过时卡段写 L.syncingMessages；可见行替身默认 true 让既有出卡用例
-    // 保持语义（新谓词由 test/sync-gate-visible-rows.test.js 单独钉）。
-    pageLabels(), () => true
+    // 2026-12-26 夜修：放行只认 visibleRowsReady；出卡用例先用 false 让卡露出走阶梯，
+    // 需要收卡时 setRowsReady(true) + ovReady()（与真 gP 同口径：先满格再 halt/gD）。
+    pageLabels(), () => rowsReady
   )
-  api.ovReady = () => { if (api.ovLadder) api.ovLadder.settleLast('已就绪') }
+  api.ovReady = () => { api.tS.ready = 1; api.tSay(); if (api.ovLadder) api.ovLadder.settleLast('1/1') }
+  api.setRowsReady = (v) => { rowsReady = !!v }
   return { ...api, rows: slots, overlay, tick, stop: () => timers.clear(), listError, bootNote }
 }
 
@@ -318,7 +320,7 @@ test('T6.2b messages=null 留卡等待：六格里缺真数就不露卡、第四
     assert.equal(h.ovLadder, null, '门不过不起阶梯')
     assert.equal(h.bootNote.textContent, pageLabels().enterPocket, '副标题只留中性一句')
     assert.equal(h.rows.length, 4, '主位仍是四行真实阶段')
-    assert.equal(h.rows[3].cell.textContent, '已就绪', '末行没有旧「准备页面」数字格')
+    assert.equal(h.rows[3].cell.textContent, '0/1', '第四行统一进入主页 0/1，不是状态词')
   } finally {
     h.stop()
   }
@@ -333,11 +335,12 @@ test('T6.2b non-shell 文档 messages 为 number 时出卡：第四行按同一�
     assert.notEqual(h.ovLadder, null, 'ovLadder 已启动')
     advance(h)
     assert.equal(h.rows[0].cell.textContent, '4/4', '清单到手即满')
+    assert.equal(h.rows[3].cell.textContent, '0/1', '放行前第四行 0/1')
+    h.setRowsReady(true)
     h.ovReady()
     h.tick(STEP_MS)
-    assert.equal(h.rows[3].cell.textContent, '已就绪')
-    h.tick(500)
-    assert.equal(h.overlay.hidden, true, '末行停留后收卡')
+    assert.equal(h.rows[3].cell.textContent, '1/1', '放行帧第四行 1/1')
+    assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，不等末行停留')
   } finally {
     h.stop()
   }
@@ -350,7 +353,7 @@ test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
   try {
     assert.equal(h.overlay.hidden, false, 'typeof 0 === "number" ⇒ 门放行')
     advance(h)
-    assert.equal(h.rows[0].cell.textContent, '4/4', '清单行写真实行数')
+    assert.equal(h.rows[0].cell.textContent, '4/4', '清单行写真实行数（n/m 同格式）')
   } finally {
     h.stop()
   }
@@ -370,7 +373,7 @@ test('T6.2b __fB 后路不是本趟产物：剥 BOT、不出卡、不写旧数',
       assert.equal(h.ovLadder, null, '__fB 的摘要不许起阶梯')
       advance(h)
       assert.equal(h.rows.length, 4, '主位只有四行真实阶段')
-      assert.equal(h.rows[3].cell.textContent, '已就绪', '末行没有旧数字格')
+      assert.equal(h.rows[3].cell.textContent, '0/1', '第四行统一 0/1 占位，不是状态词')
     } finally {
       h.stop()
     }

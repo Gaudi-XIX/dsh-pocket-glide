@@ -557,6 +557,111 @@ PASS 四行真实阶段 / PASS 四行文案是真实阶段 / PASS 可见行高�
 - 补齐行计数按 `fillTail` 任务计，不按唯一会话去重；同一会话多次重试会各计一条，分子仍不会大于分母，但「条」是任务数不是会话数。
 - CDP 仍用预设补齐阶段，不走真桥；真实 `session.history` 分页时长未录。
 
+## 十四、冷启动卡放行改回 visibleRowsReady + 四行固定同格式（2026-12-26 14:0x）
 
+用户手机实测（13:35 原话）：「第一，打不开，还是卡在这面。第二，整个设计的逻辑不统一。一进去先是三行，后来又跳到四行，第一、二、三行，然后第四行写的『已就绪』。第一行、第二行的数字都满了，第三行变成 7-10。……有些是纯数字，有些就是『已就绪』，反正非常混乱。」
 
+### 14.1 根因与改法（`lib/pages.js`）
 
+- 放行被绑到显示记账：`gP` 旧 `if(!bootFull()){void gL();return}`（`bootFull=listDone&&tailsDone&&tailsN>=tailsD`）与 `ovLadder.settleLast(OVR)`；`settleLast` 只在 `i>=L` 才 finish，而补齐行 `bootLock(2)` 旧为 `tS.fillDone?tS.fillDoneN:null`，`tS.fillDone` 要 `tS.fill.size===0`（所有 fillTail 任务返回）才置真。任一 fill 不返回 → 阶梯停在第 3 行（index 2）→ `settleLast` 不 finish → `gD` 不调 → 永不收卡。
+- 门循环也等 fill：旧 `gL` 在 `await requestVisibleTails` 后 `await tIdle()`，`tIdle` 等 `tJobs` 全部结算；有 fill 任务挂起时连下一轮 `tStat` 都到不了。
+- 改法：
+  - `lib/pages.js:4205-4207`：`bootLock(2)` 恒返回数字 `tS.fillDoneN`（未开始/无数字给 0，永不 null）；`bootAllow` 在 fill 未开始/在飞/已收都放行补齐行，`bootSkip=()=>false`；`bootFull` 整条删除。
+  - `lib/pages.js:4229` `gP`：只认 `gR()`（`!tHold&&visibleRowsReady()`）与 `ovPendBlk()`；先 `tS.ready=1;tS.fillDone=true;tS.fillActive=false;tS.fillDoneN=tS.fillTotal` 并 `tSay(tStat())` 把四行写成满格，再 `ovLadder.halt()`，直接 `gD(ovTG||'settle')`；不再等 `settleLast`/阶梯走完。`gD` 保留原 `tS.on=0` 清理与隐藏。
+  - `lib/pages.js:4230-4250` `gL`：去掉无条件 `await tIdle()`；每轮请求后先 `tStat/tSay`，`if(gR()){gP();return}`；只有本轮没有新尾巴请求（`tSeq===s0`）且 `tJobs` 仍有在飞任务、`gR` 未成立时，才以 `Promise.race([tIdle(), 120ms])` 短拍轮询；`gR` 一成立立刻 `gP`。旧 `bootFull` 两处判断全改 `gR()`。
+  - `lib/pages.js:4271-4273`：`onDone:()=>{oP();gP()}`；暖开 `gR()?gP():void gL()` 同走 gP（不再绕过放行帧直接 `gD('inhand')`；`ovTG` 仍保留 `inhand` 诊断 triggers）。
+  - 未动：`visibleRowsReady()` / `tStat()` 判定、`fillTail` 同戳停手与 `requestVisibleTails` 并发 2 批、`tailHold/tailDrain/primeNextPage/ensureLandingRows`、`.boot-step` 样式壳（13px / padding 6px 0 / 转圈 / 删除线）全部未改。
+
+四行固定 + 同格式（`lib/pages.js:687-691, 830-836, 2892-2908`）：
+
+| 行 | 改前（181c8dde） | 改后 |
+|---|---|---|
+| 1 | `正在取会话清单`；未取到留白；`84/84` | `读取会话清单`；`—/—` → `84/84` |
+| 2 | `正在取各对话最新内容`；未取到留白；`8/84…84/84` | `读取对话最新内容`；`—/—` → `10/84…84/84` |
+| 3 | `正在补齐整屏内容`；`hidden` 到补齐阶段才出现（先三行后跳四行）；`已补 7 条 / 待补 10 条` | `准备对话内容`；首帧起固定第四行在（不再 hidden）；`—/—` → `7/10…10/10` |
+| 4 | `已就绪`；格内 `已就绪`（状态词，混搭） | `进入主页`；格内 `0/1` → `1/1`（同 n/m 格式） |
+
+- 占位统一 `—/—`；四行同一「阶段名 + 已处理/需处理」n/m；英文：`Reading the session list / Reading latest messages / Preparing chat content / Entering home`。
+- 卡面与过渡文案无「整屏」「整个」「正在补齐」「已补」「待补」「已就绪」；`bootNote` 仍只留中性 `正在进入 Pocket`。
+- 放行帧收满：`tSay` 在 `m===0` 时把 `tailsN` 抬到 `tailsD`（分母历史更大也不留半格）；`gP` 把 `fillDoneN` 置为 `fillTotal`、`ready=1`，`tSay` 写 `10/10`、`1/1`；`tS.on=0` 之后 late fill 的 `tSay` 直接返回，不回写。
+
+### 14.2 夹具复现（真机形状：fill 任务长期不返回）
+
+夹具在 `test/sync-flow-ready.test.js`：`hungFill {total:10, done:7, pending:3}` → 在真 `tS.fill` 里放 3 条永不返回的在飞条目（`tS.fillTotal=10`、`tS.fillDoneN=7`、`tS.fillStarted/fillActive=true`），`tJobs` 挂一个永不 resolve 的 promise；可见行由真 `tStat/visibleRowsReady` 计算。两条：
+
+1. 真机形状（84 行全预载）：`visibleRowsReady()===true` 时，旧 `gP→settleLast` 被 `bootLock(2)=null` 卡在补齐行；新 `gP` 即时 halt+gD，放行帧 `['84/84','84/84','10/10','1/1']`、`active=0`，之后 `lateFill()` 不改卡面。
+2. 门循环路径（10 预载）：旧 `gL` 在 `await tIdle()` 被挂起任务拖死；新 `gL` 补完 74 行（6+2 批）见 `gR` 即收卡，放行帧同样满格；`tS.fill.size` 仍为 3。
+
+修前红（`git stash push -- lib/pages.js` 后同夹具）：
+
+```
+node --test --test-concurrency=1 --test-name-pattern='夹具' test/sync-flow-ready.test.js
+✖ 夹具（真机形状）… AssertionError: fill 三条永不返回，gR 成立仍立即收卡  false !== true
+✖ 夹具（门循环路径）… AssertionError: tJobs 挂着永不返回的 fill、tIdle 不返，gR 成立仍收卡  false !== true
+tests 2 / pass 0 / fail 2
+```
+
+修后绿（`git stash pop` 后）：同命令 `tests 2 / pass 2 / fail 0`；目标三档 `tests 25 / pass 25 / fail 0`。
+
+### 14.3 CDP 逐帧读数（后台无头 Edge，390×844，微讯 UA，出货壳，不配对）
+
+驱动：`tools/cdp-boot-release.mjs`（Node 起 `msedge.exe --headless=new --remote-debugging-port=9451/9452`，隔离 profile `%TEMP%/pocket-cdp-boot-*`，`Emulation.setDeviceMetricsOverride 390×844 DPR1 mobile` + 微讯 Android 12 UA；不连本地桥、不走 PIN 配对）。
+
+```bash
+node tools/cdp-boot-release.mjs --shot                                      # 工作树（修后）
+node tools/cdp-boot-release.mjs --rev 181c8dde --expect-hang --shot         # 修前对照
+```
+
+- 夹具：84 可见行（10 预载），3 条 fill 永不返回（`tS.fill` 3 条在飞、7/10 已补）；探针从出货页面脚本原样切出真 `tS/tSay/tStat/visibleRowsReady`、真冷启动卡段 `gP/gL/gD/ladderRun` 与真四行 `.boot-step` DOM，只替换 RPC/网络（`requestVisibleTails` 于 160/700/120 ms 分三轮交付 30+30+14 行）。
+- 逐帧采样 40 ms（`setInterval`），另以 `MutationObserver` 在 `#bootOverlay[hidden]` 落下的同一刻取放行帧；全程 86 帧。
+- 修后（工作树）逐状态帧（相同状态帧略；原始 86 帧在 `tmp/cdp-boot-release-worktree.json`）：
+
+| ms | active | 清单 | 最新内容 | 对话内容 | 进入主页 | hidden |
+|---:|---|---|---|---|---|---|
+| 0 | [0] | —/— | —/— | —/— | 0/1 | false |
+| 53 | [0] | 84/84 | 10/84 | 7/10 | 0/1 | false |
+| 203 | [0] | 84/84 | 40/84 | 7/10 | 0/1 | false |
+| 454 | [1] | 84/84 | 40/84 | 7/10 | 0/1 | false |
+| 932 | [1] | 84/84 | 70/84 | 7/10 | 0/1 | false |
+| 1053 | [] | 84/84 | 84/84 | 10/10 | 1/1 | true |
+
+放行帧（MutationObserver，t=1041 ms）：`active=[]`、`rows=['84/84','84/84','10/10','1/1']`、`hidden=true`；`__state()`：`fillSize=3, fillDone=true, fillDoneN=10, fillTotal=10, ready=1, readyGate=true`；`bootRelease` 诊断 `trigger=ladder, visible=84, fresh=84, terminal=0, missing=0, ms=1039`。14 条断言全 PASS：首帧四行都在且无 hidden、首帧占位 `—/— ×3 + 0/1`、逐帧四行都在、同刻 ≤1 行 active、点灯 0→1 不回跳、四行进度各自只增（10/84→40/84→70/84→84/84；7/10→10/10；0/1→1/1）、行内读数覆盖、3.7s 内 hidden 且记到放行帧、放行帧四行满格且无 active、放行时 3 条 fill 仍在飞、`readyGate=true && ready=1`、`bootRelease trigger=ladder`、放行后帧保持满格。
+- 修前对照（`--rev 181c8dde`，同一夹具/探针；原始 86 帧在 `tmp/cdp-boot-release-181c8dde.json`）：
+
+| ms | active | 清单 | 最新内容 | 对话内容 | 进入主页 | hidden |
+|---:|---|---|---|---|---|---|
+| 0 | [0] | （空） | （空） | （hidden） | 已就绪 | false |
+| 47 | [0] | 84/84 | 10/84 | 已补 7 条 / 待补 10 条 | 已就绪 | false |
+| 213 | [0] | 84/84 | 40/84 | 已补 7 条 / 待补 10 条 | 已就绪 | false |
+| 490 | [1] | 84/84 | 40/84 | 已补 7 条 / 待补 10 条 | 已就绪 | false |
+| 931 | [1] | 84/84 | 70/84 | 已补 7 条 / 待补 10 条 | 已就绪 | false |
+| 1047 | [1] | 84/84 | 84/84 | 已补 7 条 / 待补 10 条 | 已就绪 | false |
+| 1283–3411 | [2] | 84/84 | 84/84 | 已补 7 条 / 待补 10 条 | 已就绪 | false |
+
+修前状态：`hidden=false, readyGate=true, tailsDone=true, fillSize=3, fillDone=false, fillDoneN=7, fillTotal=10, ready=1`，`release=null`，`beacons=[]`——与用户原话逐项对上：首帧补齐行 hidden（先三行后跳四行）、第三行旧「已补/待补」7/10、末行「已就绪」、就绪门已真却停在补齐行永不收卡。修前 `--expect-hang` 4 条观察断言全 PASS。
+- 截图（一次性产物，不进仓）：`tmp/cdp-boot-release-worktree-mid.png`、`tmp/cdp-boot-release-181c8dde-mid.png`。
+
+### 14.4 测试与壳字节
+
+- 目标三档（PowerShell 7.6.11，串行）：`node --test --test-concurrency=1 test/pocket-sync-page-stages.test.js test/boot-overlay-counts.test.js test/sync-flow-ready.test.js` → **tests 25 / pass 25 / fail 0**。
+- 耦合档同批：`test/preload-count-unify.test.js`（夹具补 `prog`、`setRowsReady`/`ovReady` 收卡口径）、`test/boot-entry-speed.test.js`（暖开改 `gR()?gP()`）、`test/card4-single-source.test.js`、`test/tails-landing-row-clock.test.js`、`test/pocket-ready-gate.test.js` 全绿（合计 71 pass / 0 fail）。
+- 全量 `npm test`（PowerShell 7.6.11，日志 `tmp/npm-test-boot-release-20261226.log`）：**tests 2703 / pass 2698 / fail 3 / skipped 2**；3 条红与既有基线同签名，无新增红：
+  - `test/boot-preload-bot-hidden.test.js:162` 判据 8 夹具；
+  - `test/dsh-client-connection-fallback.test.js:293` 真 asar 版本漂移（0.3.0-rc.5 vs 0.3.0-rc.2）；
+  - `test/dsh-client-connection-fallback.test.js:307` 真 asar 34 文件 sha256 漂移（package.json）。
+- 壳字节（`node tools/shell-bytes.mjs`，工作树）：zh css 49361 + js 281753 = **331114 B**（headroom 9886 B）/ en css 49361 + js 281675 = **331036 B**（headroom 9964 B）；预算 341000 / 硬底 8000 未破（开工 HEAD 331053 / 330971；净增 +61 / +65 B）。
+
+### 14.5 改动文件
+
+- `lib/pages.js`：`687-691`（四行阶段名 + homeDone）、`830-836`（bootPocketRows 固定四行/占位/全 prog）、`2892-2908`（tSay 统一 n/m + 占位 + m0 收满 + 放行收满）、`4201, 4205-4207, 4229-4250, 4271-4273`（OVR/锁/放行 gP/gL/onDone/暖开）。
+- `test/pocket-sync-page-stages.test.js`、`test/boot-overlay-counts.test.js`、`test/sync-flow-ready.test.js`：钉「放行只认 visibleRowsReady、不认 tS 记账」「fill 慢/不返回不卡死」「四行固定首帧都在」「n/m 同格式与占位」「文案去术语」「放行帧满格」。
+- 耦合口径随动：`test/preload-count-unify.test.js`、`test/boot-entry-speed.test.js`（只改旧文案/暖开 gP 断言与夹具，不放宽判据）。
+- 新增驱动：`tools/cdp-boot-release.mjs`（CDP 逐帧复现/验收）。
+- 本节与代码同一提交落盘，实际 commit hash / 改动行以 `git log -1` 为准；未 push / 未 tag / 不热刷宿主。
+
+### 14.6 未覆盖项
+
+- CDP 探针用出货壳 HTML + 出货脚本原样切出的真卡段/真 tS/tSay/tStat/visibleRowsReady/真阶梯 DOM，但 RPC 与网络是替身；3 条 fill 挂起用 `tS.fill` 在飞 + 7/10 计数模拟，未接真实 `session.history` 永不返回的桥端请求（真实桥与 PIN 配对按约束不走，避免顶掉当前手机登录）。挂起 fill 在 `tJobs` 中拖住 `tIdle` 的第二条路径由 `test/sync-flow-ready.test.js` 的夹具（永不 resolve promise 加进 `tJobs`）覆盖。
+- 逐帧 CDP 采到 86 帧 / 40 ms，放行帧由 MutationObserver 在 hidden 落下同步取；没有逐像素人眼走查截图（仅留作走查产物）。
+- 真机字体渲染与真隧道 RTT 未复测；进度节奏以 160/700/120 ms 三轮交付 + 200 ms 阶梯拍子近似。
+- 未改 `PRODUCT.md`、`AGENTS.md`、`.agents/docs/handoff-pocket-overnight-20261226.md`（后者保持 untracked 未动）。

@@ -148,7 +148,8 @@ test('t6: a full summary dismisses the card at once', () => {
   assert.match(pageSrc, /const ovInHand=\(a,b\)=>/)
   // 2026-12-10（本卡）：选腿门——pending 缺项时三个条件腿都不进，落 qp 可复流腿。
   assert.match(pageSrc, /const warm=ovInHand\(boot,cachedBoot\);/)
-  assert.match(pageSrc, /if\(warm\)gR\(\)\?gD\('inhand'\):void gL\(\);/)
+  // 2026-12-26 夜修：暖开也在 gR 成立时走 gP（先写满四行再 halt/gD），不能绕过放行帧口径直接 gD。
+  assert.match(pageSrc, /if\(warm\)gR\(\)\?gP\(\):void gL\(\);/)
   assert.doesNotMatch(pageSrc, /bootOv\.hidden=true;\}/)
   assert.doesNotMatch(pageSrc, /bootOv&&ovSummary&&boot===cachedBoot/)
 })
