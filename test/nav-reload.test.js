@@ -373,11 +373,15 @@ test('B the transcript reset still happens before the instant paint', () => {
 
 test('W the sync overlay verdict is written on the entry path, after the paint', () => {
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
+  assert.equal(
+    open.includes('const f=fillTail(id,poolHit&&!t);'),
+    false,
+    '打开对话不再 await fillTail 凑满屏（交底 2026-12-26 §四）',
+  )
   assert.match(
     open,
-    // 2026-12-23 reopen-delta: 缓存命中时先试 tails 增量，fillTail 仅作失败退路
-    /const f=fillTail\(id,poolHit&&!t\);/,
-    'the pool miss fills inside the try, racing the prefetch winner before repainting — a stale pack is never shown first',
+    /painted=!!paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);if\(painted\)hideSyncOverlay\(\)/,
+    '打开对话只画最新一批：paintInstantSession 画出消息即隐藏 #syncOverlay',
   )
   assert.match(
     open,

@@ -23,7 +23,7 @@ const SCRIPT = scriptBlock('function showSyncOverlay(', HTML)
 
 // 非空元件：出货 markup 里自带内容，桩必须原样带上（桩若给 ''，等于替浏览器抹掉它）。
 const SHIPPED_NON_EMPTY = {
-  bootOverlay: '<h1>Pocket</h1>',
+  bootOverlay: '正在进入 Pocket',
   hostCard: '确认远程重启',
   plusSheet: 'plus-handle',
   lightbox: 'lightbox-stage',

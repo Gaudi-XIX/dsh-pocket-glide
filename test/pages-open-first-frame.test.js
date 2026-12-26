@@ -195,10 +195,11 @@ test('fillScreen keeps pulling pages until 1.15-screen worth is on hand, or the 
   assert.deepEqual(head.seen, [0, 2, 4], 'it keeps pulling to the head instead of giving up early')
 })
 
-test('G2/G3 shipped shape guard: fresh-skip await path and the race are both spelled out', () => {
+test('G2/G3 shipped shape guard: entry paints the newest batch and hides the overlay; the old fillTail await is gone', () => {
   const { js } = mobilePageAssets({ locale: 'zh' })
-  assert.equal(js.includes('const f=fillTail(id,poolHit&&!t);'), true, 'the failed-delta fallback still awaits a named fillTail promise')
-  assert.equal(js.includes('Promise.race(openPrefetch?.sessionId===id?[f,openPrefetch.promise]:[f])'), true, 'the fallback top-up awaits fill/prefetch winner')
+  assert.equal(js.includes('const f=fillTail(id,poolHit&&!t);'), false, '打开对话不再 await fillTail 凑满屏（交底 2026-12-26 §四）')
+  assert.equal(js.includes('Promise.race(openPrefetch?.sessionId===id?[f,openPrefetch.promise]:[f])'), false, '旧的补齐竞速等待已退役')
+  assert.equal(js.includes("painted=!!paintInstantSession()&&!!$('messages').querySelector('.message');if(painted)hideSyncOverlay()"), true, '只画最新批，画出消息即收 #syncOverlay')
   assert.equal(js.includes('Promise.race([streamSnapshotReady,openPrefetch?.promise])'), true, 'prefetch races the snapshot')
 })
 

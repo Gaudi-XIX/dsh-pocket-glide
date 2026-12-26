@@ -327,7 +327,7 @@ test('场景 A：prewarm 缺 team/BOT 时，空 DOM 与 team=0 都不放行；fa
   assert.ok(rel, 'bootRelease 出现')
   assert.ok(rel.detail.visible > 0 && rel.detail.visible === workspacesHost.rowCount, 'visible > 0 且等于屏上可点行数')
   assert.deepEqual(rel.detail.bot, { visible: 8, fresh: 8, terminal: 0, missing: 0 })
-  assert.match(js, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;.*tSay\(tStat\(\)\)\}/, 'fast boot 带 BOT 名册或 botPending 已落定就先吸收并刷新真实阶段读数，不因尾巴未齐把 bwp 钉死')
+  assert.match(js, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;.*tSay\(\)\}/, 'fast boot 带 BOT 名册或 botPending 已落定就先吸收并刷新真实阶段读数，不因尾巴未齐把 bwp 钉死')
   assert.match(js, /if\(t&&sm&&ovFull\(sm\)\)\{ovEnter\(\);return\}/, '完整摘要才直接进入收卡门')
   assert.match(js, /typeof renderWorkspaces==='function'&&typeof workspaces!=='undefined'&&workspaces\.length\)renderWorkspaces\(\)/,
     'fast boot 补位后立刻真画列表，不再等 6 秒标题腿')
@@ -351,7 +351,7 @@ test('场景 A 补条：BOT 行画出但未补齐时仍不放行，补齐后 vis
   assert.equal(api.tStat().v, workspacesHost.rowCount, 'visible 等于屏上可点行数')
 })
 
-test('场景 B：真布局量高下 fillTail 收敛，session.history 有界；不再 42 秒空转', async () => {
+test('场景 B：请求尾巴即到即就绪，不再自动 fillTail 凑屏；session.history 零请求、不再空转', async () => {
   const h = makeHarness({ botCount: 8, normalCount: 0, historyHasMore: true, historyPageSize: 12 })
   const { api, fastBoot, workspacesHost, historyCalls } = h
   // 冷开晚到 boot：payload 带行，但 tails 为空（entry tl c=0/8）。
@@ -361,26 +361,22 @@ test('场景 B：真布局量高下 fillTail 收敛，session.history 有界；�
   assert.equal(api.tailCache.size, 0, '初始 tailCache 为空')
   assert.equal(api.visibleRowsReady(), false)
 
-  // 多项拼屏：一行尾巴触发真 measureRows/qj；旧判据靠 qj 真测高收束。
   await api.requestVisibleTails(workspacesHost)
   await settle()
-  assert.equal(api.visibleRowsReady(), true, '真测高下凑屏收敛')
+  assert.equal(api.visibleRowsReady(), true, '最新一批到齐即就绪（不要求满屏）')
   assert.equal(api.tailCache.size, 8)
   for (const id of workspacesHost.rowIds) {
-    assert.equal(api.tailCache.get(id).full, h.stampOf(id), `${id}: full 盖上行戳`)
+    assert.equal(api.tailCache.get(id).filled, true, `${id}: 最新批已 filled`)
+    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: armed 盖上行戳`)
+    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: ready 盖上行戳`)
   }
-  const firstRound = historyCalls.length
-  assert.ok(firstRound > 0 && firstRound <= 16, `session.history 有界（${firstRound} 次，8 行 × ≤2 页）`)
-  const perRow = new Map()
-  for (const id of historyCalls) perRow.set(id, (perRow.get(id) || 0) + 1)
-  for (const [id, n] of perRow) assert.ok(n <= 2, `${id} 只拉 ${n} 页就满屏`)
-
-  // 再扫多轮：已 full 的行不重拉 session.history，也不再起 fillTail。
+  assert.equal(historyCalls.length, 0, 'requestVisibleTails 不再自动 fillTail 凑屏：零 session.history')
+  // 再扫多轮：不再起 fillTail，也不会有 session.history。
   for (let i = 0; i < 5; i++) {
     await api.requestVisibleTails(workspacesHost)
     await settle()
   }
-  assert.equal(historyCalls.length, firstRound, '放行后 session.history 不再增长')
+  assert.equal(historyCalls.length, 0, '多轮扫描仍无 session.history')
   assert.equal(api.visibleRowsReady(), true)
 })
 
@@ -461,7 +457,8 @@ test('BOT 行没有 asOfSeq 时，session.tails 的 seq 不得盖成行戳', asy
   await settle()
   assert.equal(h.api.visibleRowsReady(), true, '水位改用行 updatedAt 后应放行')
   for (const row of h.botRows) {
-    assert.equal(h.api.tailCache.get(row.sessionId).full, row.updatedAt, `${row.sessionId} full 必须等于行戳`)
+    assert.equal(h.api.tailArmedAt[row.sessionId], row.updatedAt, `${row.sessionId} armed 必须等于行 updatedAt，不得被 seq 盖掉`)
+    assert.equal(h.api.tailReadyAt[row.sessionId], row.updatedAt, `${row.sessionId} ready 必须等于行 updatedAt`)
   }
 })
 

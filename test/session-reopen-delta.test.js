@@ -10,7 +10,7 @@
  * 修复：缓存命中但 stamp 不匹配时，先带 have 发 1 次 session.tails；
  *   - delta+base → absorbTail 并进旧包；
  *   - 整包（无 delta）→ absorbTail 按整包替换；
- *   - 失败/超时 → 退回原 fillTail 全量路径。
+ *   - 失败/超时 → 2026-12-26 起打开对话不再等满屏：不退回 fillTail 全量重载，手头缓存照画。
  * 增量未回来前不先画旧包（仍显示同步过渡层）。
  */
 import test from 'node:test'
@@ -212,7 +212,7 @@ test('c) 桥回整包时按整包替换，不走 history 分页', async () => {
   assert.equal(box.tailReadyAt.s1, 11)
 })
 
-test('d) tails 失败退回原 fillTail 全量路径', async () => {
+test('d) tails 失败不再退回 fillTail 全量路径：手头最新一批照画', async () => {
   const oldPack = [userMsg('old-1', 100, 1), asstMsg('old-2', 200, 2)]
   const { box, calls } = buildSandbox({
     rows: [{ sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 10 }],
@@ -225,11 +225,12 @@ test('d) tails 失败退回原 fillTail 全量路径', async () => {
   await box.openSession('s1', 'one')
 
   assert.equal(calls.tails.length, 1, 'tried tails once')
-  assert.equal(calls.fillTail.length, 1, 'fell back to fillTail')
-  assert.equal(calls.fillTail[0].force, true, 'fallback uses original forced full reload')
+  assert.equal(calls.fillTail.length, 0, 'no fillTail full reload: opening no longer waits for a full screen')
+  assert.deepEqual(calls.history, [], 'no session.history pagination either')
+  assert.ok(calls.paint >= 1, 'still paints the latest batch already in hand')
 })
 
-test('d2) tails 返回 error 也退回原 fillTail 全量路径', async () => {
+test('d2) tails 返回 error 也不再退回 fillTail 全量路径：手头最新一批照画', async () => {
   const oldPack = [userMsg('old-1', 100, 1)]
   const { box, calls } = buildSandbox({
     rows: [{ sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 10 }],
@@ -242,7 +243,9 @@ test('d2) tails 返回 error 也退回原 fillTail 全量路径', async () => {
   await box.openSession('s1', 'one')
 
   assert.equal(calls.tails.length, 1)
-  assert.equal(calls.fillTail.length, 1, 'error response falls back to fillTail')
+  assert.equal(calls.fillTail.length, 0, 'error response does not fall back to a fillTail full reload')
+  assert.deepEqual(calls.history, [], 'no session.history pagination either')
+  assert.ok(calls.paint >= 1, 'still paints the latest batch already in hand')
 })
 
 test('增量未回来前不先画旧包（仍走同步过渡层）', async () => {

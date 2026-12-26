@@ -95,12 +95,15 @@ test('card4 the page script has no second fill for the messages cell', async () 
     const src = doc.match(/<script[^>]*src="([^"]+app\.js[^"]*)"/)
     assert.ok(src, '文档带 app.js 资产')
     const appJs = await (await httpFetch(t.base + src[1], { headers: { cookie } })).text()
-    // 页脚本对第四格只剩 ovData 的阶梯读（从 stageSummary.messages 读入 ovState），
-    // 不允许任何自算写入（旧「空集写 0 / 求和写格」两条已删，判据②页侧）。
+    // 两行卡不再有「第四格」：行2「已取回 N 条消息」的 N 只由 latestKeys 归并（bootLatestN）算出，
+    // 旧的 n/m 自算（blk.f+e / tailsD）已撤，页内只有一套真实阶段读数 tS。
     assert.equal((appJs.match(/const tS=\{/g) || []).length, 1, '页内只有一套真实阶段读数')
     assert.equal((appJs.match(/ovState\[3\]=/g) || []).length, 0, '旧静态计数槽已撤，不再有第二套读数')
-    assert.match(appJs, /const n=blk\.f\+blk\.e/, '最新内容行分子=f+e')
-    assert.match(appJs, /if\(blk\.v>tS\.tailsD\)tS\.tailsD=blk\.v/, '分母=v')
+    assert.match(appJs, /function bootLatestN\(ids\)\{let n=0;/, 'N 由 latestKeys 归并的唯一函数算出')
+    assert.match(appJs, /function bootReceived\(n\)/, '行2 文案由唯一函数生成')
+    assert.match(appJs, /latestKeys\.set\(id,set\)/, 'N 只随吸收尾巴并入 latestKeys')
+    assert.doesNotMatch(appJs, /const n=blk\.f\+blk\.e/, '旧 n/m 分子自算已撤')
+    assert.doesNotMatch(appJs, /if\(blk\.v>tS\.tailsD\)/, '旧 n/m 分母记账已撤')
     assert.doesNotMatch(appJs, new RegExp(['reentry', 'Tails'].join('')), '重进尾巴腿已整体退役（判据 2）')
   } finally {
     await t.stop()

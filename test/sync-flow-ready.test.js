@@ -1,9 +1,10 @@
-// 收卡门验收（2026-12-24 ui-sync-flow-ready；2026-12-26 夜修口径）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
-// 放行只认 visibleRowsReady（gR）：fill 任务长期不返回（tS.fill 仍有在飞、tJobs 挂起）时，
-// 只要可见行全部就绪就必须立刻收卡；放行帧四行统一 n/m 满格，不等阶梯走完、不等 fill 收完。
+// 收卡门验收（2026-12-24 ui-sync-flow-ready；2026-12-26 两行卡口径）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
+// 冷启动卡只有两行 .boot-step：行1「同步对话列表→已取回」、行2「同步最新消息→已取回 N 条消息」。
+// 放行只认 visibleRowsReady（gR）：每个 bootVisible 行都有最新批（tFresh 不要求 full 或 tailSettled）即完成，
+// gR 成立后约 350ms dwell 收卡；不再有四行 n/m、fillTotal、阶梯满格。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { renderMobilePage, bootPocketRows } from '../lib/pages.js'
+import { renderMobilePage, bootPocketRows, bootStepsMarkup } from '../lib/pages.js'
 
 const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
 const L = JSON.parse(SHIPPED.match(/^const L=(\{.*\});/m)[1])
@@ -51,11 +52,11 @@ function makePage(options = {}) {
     }
     now = end
   }
-  // 假 DOM：四行固定卡 + 可冒泡点击 + 失败块按钮
+  // 假 DOM：两行固定卡 + 可冒泡点击 + 失败块按钮
   const specs = bootPocketRows(true)
   const steps = specs.map((spec) => {
-    const cell = { textContent: spec.start || '', dataset: { unit: spec.unit || '', ...(spec.prog ? { prog: '1' } : {}), ...(spec.blank ? { blank: '1' } : {}) }, _final: false, _scan: null }
-    const row = { _final: false, _active: false, _done: false, querySelector: (s) => (s === '.bsc' ? cell : null), classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on }, contains: (n) => (n === 'is-active' ? row._active : row._done) } }
+    const cell = { textContent: '—' }
+    const row = { _active: false, _done: false, querySelector: (s) => (s === '.boot-tail' ? cell : null), classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on }, contains: (n) => (n === 'is-active' ? row._active : row._done) } }
     cell.parentNode = row
     return { spec, row, cell }
   })
@@ -83,10 +84,11 @@ function makePage(options = {}) {
   }
   card.parentNode = overlay
   const bootNote = { textContent: '' }, listError = { textContent: '' }
+  const bootFail = makeDiv(); bootFail.hidden = true; bootFail.className = 'boot-fail'; bootFail.parentNode = card
   const rowEls = rows.map((r) => ({ getAttribute: () => r.sessionId, querySelector: () => null }))
   const messagesEl = { innerHTML: String(), querySelector: () => null, classList: { add() {}, remove() {}, toggle() {} } }
   const workspacesEl = { innerHTML: String(), querySelectorAll: () => rowEls }
-  const byId = new Map([['bootOverlay', overlay], ['bootNote', bootNote], ['listError', listError], ['messages', messagesEl], ['workspaces', workspacesEl]])
+  const byId = new Map([['bootOverlay', overlay], ['bootNote', bootNote], ['listError', listError], ['messages', messagesEl], ['workspaces', workspacesEl], ['bootFail', bootFail]])
   const $ = (id) => byId.get(id) || null
   const doc = {
     getElementById: $, createElement: () => makeDiv(), body: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} },
@@ -112,9 +114,6 @@ function makePage(options = {}) {
   const visibleRows = rows
   const summary = options.stageSummary || { ready: true, syncReady: true, workspaces: 3, sessions: rows.length, messages: 10, bots: 2, botSessions: 4, rooms: 1 }
   const boot = options.bootPayload === undefined ? { ws: { items: [] }, sess: { items: rows, partial: false, pendingIds: [] }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: summary } : options.bootPayload
-  // 真机形状：fill 任务长期不返回——tS.fill 里仍有在飞条目、tJobs 挂着永不 resolve 的 promise；
-  // 同时已完成 7/10（tS.fillDoneN=7、fillTotal=10），可见行就绪与否由真 tStat 算。
-  const hung = options.hungFill ? `tS.fillTotal=${options.hungFill.total};tS.fillDoneN=${options.hungFill.done};tS.fillStarted=true;tS.fillActive=true;for(let hi=0;hi<${options.hungFill.pending};hi+=1)tS.fill.set('hang'+hi,0);tJobs.add(new Promise(()=>{}));` : ''
   const fnBody = [
     "var ovPendIds=[];",
     `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
@@ -125,15 +124,15 @@ function makePage(options = {}) {
     `const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at},saveTailBase=()=>{},tailBaseHas=()=>false,trimTo=p=>p;`,
     extractFunction(SHIPPED, 'contentBlocks'),
     extractFunction(SHIPPED, 'rowStampOf'), extractFunction(SHIPPED, 'lastMessageAtOf'), extractFunction(SHIPPED, 'eventSeq'),
+    extractFunction(SHIPPED, 'visibleMessages'), extractFunction(SHIPPED, 'isMessageRow'), extractFunction(SHIPPED, 'messageKeys'),
+    extractFunction(SHIPPED, 'turnKeyOf'), extractFunction(SHIPPED, 'stepKey'), extractFunction(SHIPPED, 'orderUserBubblesByTime'),
     extractFunction(SHIPPED, 'extractTail'), extractFunction(SHIPPED, 'tailPack'), extractFunction(SHIPPED, 'tailHave'),
     extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
     tailHelpers(SHIPPED),
     extractFunction(SHIPPED, 'ladderRun'),
-    hung,
-    `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;tS.list=1;`,
+    `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;`,
     cardSource(),
-    `function lateFill(){const id=tS.fill.keys().next().value;if(id===undefined)return;tS.fillDoneN+=1;tS.fill.delete(id);tSay()}`,
-    `return {ovFail,tS,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat,lateFill};`,
+    `return {ovFail,tS,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
   ].join('\n')
   const make = new Function(
     'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
@@ -147,7 +146,7 @@ function makePage(options = {}) {
     12000, startListPoll, L, async () => ({ ok: true, json: async () => ({ ws: { items: [] }, sess: { items: rows }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: options.fastSummary || summary }) }),
     () => {}, () => {}, () => {}, rpc
   )
-  return { ...api, api, tick, timers, stop: () => timers.clear(), rows, calls, beacons, overlay, bootNote, listError, steps, card, messagesEl, releaseFrames, get pollArms() { return pollArms }, get failureDiv() { return card.children.find((c) => c.className === 'loading-failed') || null }, dispatchClick(target) { let node = target; while (node) { for (const fn of node.listeners || []) fn({ target }); node = node.parentNode } } }
+  return { ...api, api, tick, timers, stop: () => timers.clear(), rows, calls, beacons, overlay, bootNote, listError, steps, card, messagesEl, bootFail, releaseFrames, get pollArms() { return pollArms }, get failureDiv() { return bootFail.hidden ? null : bootFail }, dispatchClick(target) { let node = target; while (node) { for (const fn of node.listeners || []) fn({ target }); node = node.parentNode } } }
 }
 
 const micro = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)) }
@@ -156,19 +155,22 @@ const start = async (h) => {
   void h.ovSettle()
   await micro()
 }
-const FULL = ['84/84', '84/84', '0/0', '1/1']
-const isFullRow = (text) => { const m = /^(\d+)\/(\d+)$/.exec(text); return !!m && m[1] === m[2] }
 
-test('冷开 84 行：四行固定首帧都在；10 预载不够，补 60+14 全新鲜后 gR 成立即收卡、放行帧四行满格', async () => {
+test('冷开 84 行：两行固定首帧都在；10 预载不够，补 60+14 全新鲜后 gR 成立、350ms dwell 收卡', async () => {
   const h = makePage()
   try {
     assert.equal(h.overlay.hidden, false, '卡出生可见')
-    assert.equal(h.steps.length, 4, '主位固定四行')
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['84/84', '10/84', '—/—', '0/1'], '首帧：清单满格 / 最新 10/84 / 对话内容占位 / 进入主页 0/1')
-    for (const step of h.steps) {
-      assert.notEqual(step.spec.hidden, true, '补齐行不再 hidden')
-      assert.equal(step.spec.prog, true, '四行统一由 tSay 写 n/m')
-    }
+    assert.equal(h.steps.length, 2, '主位固定两行')
+    assert.deepEqual(h.steps.map((s) => s.spec.key), ['list', 'latest'], '两行：同步对话列表 / 同步最新消息')
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['已取回', '已取回 10 条消息'], '首帧：行1 已取回；行2 进行中已取回 10 条消息')
+    assert.equal(h.steps[0].row._done, true, '行 1 完成')
+    assert.equal(h.steps[1].row._active, true, '行 2 唯一 is-active')
+    assert.equal(h.steps.filter((s) => s.row._active).length, 1, '同一刻最多一行 is-active')
+    const staticMarkup = bootStepsMarkup(true)
+    assert.equal((staticMarkup.match(/class="boot-step[ "]/g) || []).length, 2, '静态骨架也是两行 .boot-step')
+    assert.equal((staticMarkup.match(/is-active/g) || []).length, 1, '静态首帧只有行 1 is-active')
+    assert.equal((staticMarkup.match(/>—</g) || []).length, 2, '静态首帧两行都是 —')
+    assert.ok(staticMarkup.includes('同步对话列表') && staticMarkup.includes('同步最新消息'))
     await start(h)
     await micro(80)
     const asked = h.calls.flat()
@@ -178,11 +180,13 @@ test('冷开 84 行：四行固定首帧都在；10 预载不够，补 60+14 全
     assert.equal(new Set(asked).size, 74, '74 个缺行都请求过且无重复')
     assert.equal(asked.some((id) => ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9'].includes(id)), false, '10 个已预载行不重拉')
     assert.equal(h.tailCache.size, 84, '缓存容下全部 84 个新鲜包')
-    assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, bot: { v: 0, f: 0, e: 0, m: 0 }, ws: { v: 84, f: 84, e: 0, m: 0 } }, '只有全部新鲜才 m=0')
-    assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，不等阶梯走完')
+    assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, bot: { v: 0, f: 0, e: 0, m: 0 }, ws: { v: 84, f: 84, e: 0, m: 0 } }, '全部新鲜 → m=0')
+    assert.equal(h.overlay.hidden, false, '完成后先留约 350ms dwell，不立即收卡')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
     assert.equal(h.releaseFrames.length, 1, '只放行一次')
-    assert.deepEqual(h.releaseFrames[0], { rows: FULL, active: 0 }, '放行帧四行同格式满格、无 active')
-    for (const cell of h.releaseFrames[0].rows) assert.equal(isFullRow(cell), true, '放行帧每格已处理===需处理：' + cell)
+    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行同格式、无 active')
+    assert.equal(h.steps.every((s) => s.row._done), true, '两行都 is-done（旧版删除线，无对勾）')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.ok(rel, '收卡必须上报 bootRelease')
     assert.equal(rel.detail.trigger, 'ladder')
@@ -199,7 +203,7 @@ test('冷开 84 行：四行固定首帧都在；10 预载不够，补 60+14 全
   } finally { h.stop() }
 })
 
-test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样补到 84 才收卡，trigger=inhand，放行帧满格', async () => {
+test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样补到 84 才收卡，trigger=inhand，放行帧两行', async () => {
   const rows = makeRows()
   const summary = { ready: true, syncReady: true, workspaces: 3, sessions: 84, messages: 10, bots: 2, botSessions: 4, rooms: 1 }
   const cached = { ws: { items: [] }, sess: { items: rows, partial: false, pendingIds: [] }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: summary, botPending: false }
@@ -209,15 +213,17 @@ test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样补到 
     await micro(80)
     assert.equal(new Set(h.calls.flat()).size, 74, '暖开同样由门补齐 74 个缺行')
     assert.equal(h.tStat().m, 0)
-    assert.equal(h.overlay.hidden, true, '全新鲜后即时收卡，不等阶梯拍子')
-    assert.deepEqual(h.releaseFrames[0], { rows: FULL, active: 0 }, '暖开放行帧同样满格')
+    assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, '全新鲜后 dwell 收卡')
+    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '暖开放行帧同样两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'inhand', '统一门保留暖开来源作为诊断触发出口')
     assert.equal(rel.detail.fresh, 84)
   } finally { h.stop() }
 })
 
-test('逐行非终态失败累计 3 次：卡内出现唯一 .loading-failed+重试按钮，失败行不进 tailSettled；点击重试补齐 84 即收卡并移除按钮', async () => {
+test('逐行非终态失败累计 3 次：卡内出现唯一 #bootFail 失败块+重试按钮，失败行不进 tailSettled；点击重试到 84 行即收卡并移除失败块', async () => {
   const failIds = new Set(['s20'])
   const h = makePage({ failIds })
   try {
@@ -227,13 +233,14 @@ test('逐行非终态失败累计 3 次：卡内出现唯一 .loading-failed+重
     const div = h.failureDiv
     assert.ok(div, '失败块渲染在 #bootOverlay .card 内')
     assert.equal(div.parentNode, h.card)
-    assert.equal(div.className, 'loading-failed')
+    assert.equal(div.className, 'boot-fail')
     assert.match(div.innerHTML, new RegExp(L.loadFailed))
     const button = div.children.find((c) => c.tagName === 'BUTTON')
     assert.ok(button, '有重试按钮')
     assert.equal(button.textContent, L.retry)
     assert.equal(button.style.pointerEvents, 'auto', '按钮自身放开 pointer-events')
-    assert.match(SHIPPED, /#bootOverlay\{pointer-events:none\}/, '父层仍是 pointer-events:none')
+    assert.ok(div.innerHTML.includes('style="pointer-events:auto"'), '重试按钮自带 pointer-events:auto')
+    assert.match(SHIPPED, /#bootOverlay\{flex-direction:column;gap:18px;touch-action:none\}/, '冷启动遮罩仍是盖满屏的 switch-overlay，touch-action:none')
     assert.equal(h.tailSettled.s20, undefined, '非终态失败绝不写进 tailSettled')
     assert.equal(h.tStat().x, 1, '该行达到失败上限')
     assert.ok(h.calls.length >= 3)
@@ -243,20 +250,22 @@ test('逐行非终态失败累计 3 次：卡内出现唯一 .loading-failed+重
     assert.equal(h.calls.length, countAtFail, '失败态期间停止自动重试')
     assert.equal(h.overlay.hidden, false)
     assert.equal(h.messagesEl.innerHTML, '', '不把失败块写进隐藏的 #messages')
-    // 真实冒泡点击：button -> div -> card -> #bootOverlay 委托
+    // 真实冒泡点击：button -> #bootFail -> .card -> #bootOverlay 委托
     failIds.delete('s20')
     h.dispatchClick(button)
     await micro(80)
     assert.ok(h.calls.length > countAtFail, '点重试后重新进入收卡门并请求缺行')
     assert.equal(h.tailSettled.s7, undefined)
     assert.equal(h.tStat().m, 0, '重试成功后才凑齐')
-    assert.equal(h.overlay.hidden, true, '84 行就绪即收卡')
-    assert.deepEqual(h.releaseFrames[0].rows, FULL, '重试放行帧四行满格')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, '84 行就绪 → dwell 后收卡')
+    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '重试放行帧两行')
     assert.equal(h.failureDiv, null, '离开失败态后失败块被移除，按钮不可再命中')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true)
   } finally { h.stop() }
 })
+
 
 test('隧道失效的逐行失败展示 L.tunnelGone + L.retry', async () => {
   const h = makePage({ failIds: new Set(['s20']), failError: { transport: true }, connectionMode: 'tunnel' })
@@ -280,7 +289,7 @@ test('A 类纯慢：12 秒只换中性文案，卡不收、无失败块，失败
     assert.ok(h.calls.length > 0, '已发出尾巴请求')
     assert.equal(h.overlay.hidden, false)
     h.tick(12000)
-    assert.equal(h.bootNote.textContent, L.enterPocket, '12 秒到点也只留中性一句')
+    assert.equal(h.bootNote.textContent, L.slowSyncing, '12 秒到点只换中性一句 slowSyncing')
     assert.equal(h.overlay.hidden, false, '慢不是失败，继续留卡')
     assert.equal(h.failureDiv, null, 'A 类没有重试按钮')
     assert.equal(Object.keys(h.tailSettled).length, 0, '不写任何假终态')
@@ -293,7 +302,8 @@ test('C 类顶层数据失败：ovFail 走既有 fail-closed 收起且不写已�
   try {
     h.ovFail()
     assert.equal(h.overlay.hidden, true)
-    assert.equal(h.tS.ready, 0, '不得宣称已就绪')
+    assert.equal(h.tS.row2Done, false, '不得宣称已就绪')
+    assert.equal(h.tS.on, 0, '收卡门已停')
     assert.equal(h.failureDiv, null, '不新增 B 类重试块')
     assert.equal(h.beacons.find((b) => b.tag === 'bootRelease').detail.trigger, 'fail')
   } finally { h.stop() }
@@ -306,49 +316,49 @@ test('小数据集真同步完：首帧即收卡（不等阶梯拍子），不�
     assert.equal(h.overlay.hidden, false, 'ovSettle 前卡未收（门还没被触发）')
     await start(h)
     await micro(20)
-    assert.equal(h.overlay.hidden, true, 'gR 成立即收卡，无固定等待')
     assert.equal(h.calls.length, 0, '全部预载就绪时门不补拉')
-    assert.deepEqual(h.releaseFrames[0], { rows: ['3/3', '3/3', '0/0', '1/1'], active: 0 }, '放行帧四行同格式满格')
+    assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '3')], active: 0 }, '放行帧两行同格式')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true, '无后续重开')
   } finally { h.stop() }
 })
 
-test('夹具（真机形状）：fill 任务长期不返回 + visibleRowsReady 成立 → 立即放行收卡、放行帧补齐行收满；late fill 不回写', async () => {
+test('夹具：84 行全预载即全部新鲜 → gR 成立、350ms dwell 收卡；放行帧两行', async () => {
   const rows = makeRows()
-  const h = makePage({ rows, preloadIds: rows.map((r) => r.sessionId), hungFill: { total: 10, done: 7, pending: 3 } })
+  const h = makePage({ rows, preloadIds: rows.map((r) => r.sessionId) })
   try {
     assert.equal(h.visibleRowsReady(), true, '可见行真就绪（tStat.m===0）')
     assert.equal(h.tStat().m, 0)
     await start(h)
     await micro(20)
-    assert.equal(h.overlay.hidden, true, 'fill 三条永不返回，gR 成立仍立即收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: ['84/84', '84/84', '10/10', '1/1'], active: 0 }, '放行帧把 7/10 的在飞补齐行收满，四行同格式')
-    for (const cell of h.releaseFrames[0].rows) assert.equal(isFullRow(cell), true, '放行帧每格满格：' + cell)
-    assert.equal(h.tS.fill.size, 3, '真机形状仍在：tS.fill 里 3 条在飞未返回')
-    assert.equal(h.tS.fillDone, true, '放行收束补齐阶段')
+    assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'ladder')
-    h.lateFill()
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['84/84', '84/84', '10/10', '1/1'], '放行后 late fill 完成不改写卡面')
     h.tick(5000)
     assert.equal(h.overlay.hidden, true, '收卡后不重开')
   } finally { h.stop() }
 })
 
-test('夹具（门循环路径）：10 预载 + fill 7/10 在飞且 3 条永不返回 → 补完 74 行即收卡，不被 tIdle/fill 拖死', async () => {
-  const h = makePage({ hungFill: { total: 10, done: 7, pending: 3 } })
+test('夹具（门循环路径）：10 预载 → 补完 74 行即收卡，不等 tIdle/fill', async () => {
+  const h = makePage()
   try {
     assert.equal(h.overlay.hidden, false, '数据未齐先留卡')
     const initial = h.steps.map((s) => s.cell.textContent)
     await start(h)
     await micro(80)
-    assert.equal(h.overlay.hidden, true, 'tJobs 挂着永不返回的 fill、tIdle 不返，gR 成立仍收卡')
     assert.equal(h.calls.length, 8, '门照常补完 6+2 批')
-    assert.deepEqual(initial, ['84/84', '10/84', '7/10', '0/1'], '首帧：最新 10/84、补齐 7/10 在飞、进入主页 0/1')
-    assert.deepEqual(h.releaseFrames[0], { rows: ['84/84', '84/84', '10/10', '1/1'], active: 0 }, '放行帧四行满格')
-    assert.equal(h.tS.fill.size, 3, '3 条 fill 仍挂起未返回')
+    assert.deepEqual(initial, ['已取回', '已取回 10 条消息'], '首帧：行1 已取回；行2 进行中已取回 10 条消息')
     assert.equal(h.tStat().m, 0)
+    assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
     h.tick(5000)
     assert.equal(h.overlay.hidden, true)
   } finally { h.stop() }
@@ -373,6 +383,9 @@ test('落地后行戳前进：后台 requestVisibleTails 刷新到新戳；在�
   })
   try {
     await start(h)
+    await micro(20)
+    assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
+    h.tick(350)
     assert.equal(h.overlay.hidden, true)
     rows[0].updatedAt = 5000
     rows[0].projections.asOfSeq = 600

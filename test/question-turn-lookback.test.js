@@ -22,7 +22,7 @@ function toolResult(seq, turn) {
   return { seq, type: 'tool/result', data: { turn, message: { content: [{ type: 'tool-result', content: [] }] } } }
 }
 
-/** turn 2 的过程记录带长文本：一页 24 条把更老的提问回合挤出页外，故需要那次定点回翻。 */
+/** turn 2 的过程记录带长文本：一页 40 条（TAIL_MAX_RECORDS）把更老的提问回合挤出页外，故需要那次定点回翻。 */
 function processNoise(seq, turn) {
   return { seq, type: 'tool/result', data: { turn, message: { content: [{ type: 'tool-result', content: [] }, { type: 'text', text: 'y'.repeat(60) }] } } }
 }
@@ -99,7 +99,7 @@ test('awaiting session whose window lost the question turn gets exactly one look
   assert.equal(calls.length, 2, 'exactly one targeted lookback, no more')
   const lookback = calls[1]
   assert.equal(lookback.maxMessages, 200)
-  assert.equal(lookback.beforeSeq, 136)
+  assert.equal(lookback.beforeSeq, 120)
 })
 
 test('a session already fully in hand triggers no lookback', async () => {

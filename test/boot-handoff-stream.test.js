@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { startBridge, httpFetch } from './helpers.js'
 import { BOOT_PAYLOAD_CAP_BYTES, LanMobileBridge } from '../lib/bridge.js'
-import { countTailMessages, countVisibleMessageUnits, mobilePageAssets, preloadMessageCount, renderMobileReconnectPage, renderPairingPinPage } from '../lib/pages.js'
+import { countTailMessages, countVisibleMessageUnits, mobilePageAssets, preloadMessageCount, renderMobileReconnectPage, renderPairingPinPage, transitionCopy } from '../lib/pages.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(join(HERE, '..', 'lib', 'pages.js'), 'utf8')
@@ -80,10 +80,18 @@ test('R1 both submitPin paths enter the connecting state before their first awai
 
 test('R3 the retired message-count row label is nowhere on the two guide pages', () => {
   assert.equal(SOURCE.split('同步会话内容').length - 1, 0, 'the retired label is gone from lib/')
-  assert.equal(SOURCE.split('Syncing conversation').length - 1, 0, 'the retired English label is gone from lib/')
-  assert.equal(SOURCE.split("'同步最新消息'").length - 1, 1, 'the new zh label lives on the one shared table')
-  assert.equal(SOURCE.split('Syncing latest messages').length - 1, 1, 'the new en label lives on the one shared table')
-  assert.ok(SOURCE.includes("' 条消息'") && SOURCE.includes("' messages'"), 'the units did not move')
+  // 边界匹配：两行 #bootOverlay 的 en 标签是 'Syncing conversations'（复数），不能让它的子串把
+  // 已退役的 'Syncing conversation' 误判成还在（2026-12-26 两行卡新增的 bootList 文案）。
+  assert.equal((SOURCE.match(/Syncing conversation\b/g) || []).length, 0, 'the retired English label is gone from lib/')
+  // 2026-12-26：两行 #bootOverlay 复用了同一批 label（bootList/bootLatest），'同步最新消息' /
+  // 'Syncing latest messages' 在全文各出现两次（guide 表 stageLabels + boot 卡 bootLatest）。
+  // 仍是一张 transitionCopy 表：改按该表的 guide 行集断言，不再数全文。
+  const guideZh = transitionCopy(true)
+  const guideEn = transitionCopy(false)
+  assert.ok(guideZh.stageLabels.some((label) => label === '同步最新消息'), 'the new zh label lives on the one shared table')
+  assert.ok(guideEn.stageLabels.some((label) => label === 'Syncing latest messages'), 'the new en label lives on the one shared table')
+  assert.ok(!guideZh.stageLabels.some((label) => label === '同步会话内容') && !guideEn.stageLabels.some((label) => label === 'Syncing conversation'), 'the retired label is not a guide row')
+  assert.ok(guideZh.stageUnits.some((unit) => unit === ' 条消息') && guideEn.stageUnits.some((unit) => unit === ' messages'), 'the units did not move')
   for (const [name, page] of [
     ['reconnect', renderMobileReconnectPage('zh', 'lan', {})],
     ['pairing', renderPairingPinPage('zh', null, {})],

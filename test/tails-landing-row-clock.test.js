@@ -60,7 +60,7 @@ test('gD 收卡前刷新可见行钟与未读态，停慢表/停轮询/收阶梯
   const documentStub = { querySelectorAll: (sel) => (sel === '#workspaces .task-row[data-id]' ? rows : []) }
   const bootOv = { hidden: false }
   const gD = new Function(
-    'bootOv', 'tHold', 'ovPendBlk', 'oP', 'bootPollStop', 'ovLadder', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document',
+    'bootOv', 'tHold', 'ovPendBlk', 'oP', 'bootPollStop', 'ovLadder', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document', 'ovRelT',
     `${extractArrow(SHIPPED, 'gD')}\nreturn gD`
   )(
     bootOv, false, () => false,
@@ -68,7 +68,7 @@ test('gD 收卡前刷新可见行钟与未读态，停慢表/停轮询/收阶梯
     (v) => { calls.mode.push(v) }, () => { calls.clear += 1 },
     () => ({ v: 84, f: 84, e: 0, m: 0, x: 0 }),
     (trigger, st) => { calls.diag = { trigger, st } },
-    (id) => { calls.clocks.push(id) }, (id) => { calls.badges.push(id) }, documentStub
+    (id) => { calls.clocks.push(id) }, (id) => { calls.badges.push(id) }, documentStub, 0
   )
   gD('pending')
   assert.equal(bootOv.hidden, true)

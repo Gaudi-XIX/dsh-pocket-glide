@@ -201,11 +201,11 @@ test('冷开补屏：一页没新增可见行不算「到顶」，继续拉到�
   assert.ok(visible.length > 1, '补齐后的包不止一条可见消息（旧判据只留第一页）')
 })
 
-test('点入满屏判据：fresh 但包只画得出 1 条 → 不直进，补齐到一屏后才 painted', async () => {
+test('点入不等满屏：fresh 包只画得出 1 条也直接画最新批并收 #syncOverlay，不再 fillTail 凑屏', async () => {
   const h = makeHarness()
   h.api.applyBootData(h.boot)
   h.state.sessionSummaries = h.boot.sess.items
-  // 伪造一份「水印新鲜但包只够一条」的旧池（旧实现会拿它直接 painted_first）。
+  // 一份「水印新鲜但包只够一条」的池：旧实现要 fillTail 补到一屏才 painted。
   h.api.tailCache.set('s1', { filled: true, full: 5, pack: [userMsg('一圈工具调用', 5)] })
   h.api.tailArmedAt.s1 = 5
   h.api.tailReadyAt.s1 = 5
@@ -216,13 +216,11 @@ test('点入满屏判据：fresh 但包只画得出 1 条 → 不直进，补齐
   await h.api.openSession('s1', '会话', false, false)
   const od = h.state.od
   assert.equal(od.poolHit, true)
-  assert.equal(od.poolFull, true, '水印落在行戳上')
-  assert.equal(od.painted, false, '只画 1 条不许算 painted')
-  assert.equal(od.reason, 'blank_pack')
-  assert.ok(h.historyCalls.length >= 1, '不满屏就走补齐（真 fillTail 拉了更早记录）')
-  assert.equal(od.outcome, 'painted_after_fetch', '补齐上屏后记为 painted_after_fetch')
-  assert.equal(h.messagesBox._painted, true, '补齐后确实上屏')
-  assert.ok(h.beacons.some((b) => b.tag === 'openDecision' && b.detail.outcome === 'painted_after_fetch'))
+  assert.equal(od.poolFresh, true, '水印落在行戳上')
+  assert.equal(h.messagesBox._painted, true, '最新批已达上屏（不要求满屏）')
+  assert.ok(h.calls.hideOverlay >= 1, 'paintInstantSession 画出消息即 hideSyncOverlay')
+  assert.equal(h.calls.fillTail.length, 0, '打开对话不再 fillTail 凑满屏')
+  assert.equal(h.historyCalls.length, 0, '不再为凑满屏拉更早 session.history')
 })
 
 test('覆盖式重吸收：丢弃已证明 seqs 的替换包撤掉 full；覆盖式再吸收沿用 full 不重拉', async () => {

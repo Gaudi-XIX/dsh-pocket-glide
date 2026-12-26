@@ -415,7 +415,7 @@ test('验收1 快路径：新鲜包直达，零 RPC、遮罩始终隐藏，reaso
   })
 })
 
-async function runAfterFetchCase({ poolHit, pack, tailReadyAt, expectedReason, oldText }) {
+async function runOpenCase({ poolHit, pack, tailReadyAt }) {
   const sb = createSandbox()
   sb.seed({
     summaries: [SUMMARY],
@@ -424,50 +424,32 @@ async function runAfterFetchCase({ poolHit, pack, tailReadyAt, expectedReason, o
   })
   const opened = sb.openSession('s1', 'one')
   await flushMicrotasks()
-  assert.equal(sb.bridge.pendingHistory.size, 1, 'the fill requests one session.history')
-  assert.equal(sb.bridge.maxPendingHistory, 1, 'never more than one history request in flight')
-  if (oldText) {
-    assert.equal(sb.els.messages.innerHTML.includes(oldText), false, 'a stale pack is never painted first')
-  }
-  assert.equal(sb.els.messages.querySelector('.message:not(.earlier-msg)'), null, 'no message before the fill lands')
-  assert.equal(sb.openDecisions().length, 0, 'outcome is reported only once the fetch settles')
-  sb.bridge.resolveHistory(0, { events: [msg('补齐后上屏', 20)] })
-  await flushMicrotasks()
   await opened
   await flushMicrotasks()
-  assert.match(sb.els.messages.innerHTML, /补齐后上屏/)
-  assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay is hidden as soon as content lands')
-  const records = sb.openDecisions()
-  assert.equal(records.length, 1, 'one openDecision record')
-  assert.equal(records[0].reason, expectedReason, 'the closed reason code is the only one reported')
-  assert.equal(records[0].outcome, 'painted_after_fetch')
-  assert.equal(records[0].painted, true)
-  assert.equal(records[0].sessionId, 's1')
-  return { sb, record: records[0] }
+  return sb
 }
 
-test('验收2 无命中：reason=no_pool，补齐上屏后 outcome=painted_after_fetch 且遮罩收起', async () => {
-  const { sb, record } = await runAfterFetchCase({
-    poolHit: false,
-    pack: [],
-    tailReadyAt: {},
-    expectedReason: 'no_pool',
-  })
-  assert.equal(record.poolHit, false)
-  assert.equal(record.poolFresh, false)
-  assert.equal(record.packEvents, 0)
-  assert.equal(sb.els.syncOverlay.everShown, true, 'an unpainted entry shows the overlay while waiting')
+test('验收2 无命中：不拉 history 不补齐；遮罩显示过并收起，无 openDecision', async () => {
+  const sb = await runOpenCase({ poolHit: false, pack: [], tailReadyAt: {} })
+  assert.equal(sb.bridge.pendingHistory.size, 0, '打开对话不再为凑屏拉 session.history')
+  assert.equal(sb.bridge.callsOf('session.history').length, 0, '零 session.history')
   assert.equal(sb.bridge.callsOf('session.tails').length, 0, 'no pool hit means no tail delta call')
+  assert.equal(sb.els.syncOverlay.everShown, true, 'an unpainted entry shows the overlay while waiting')
+  assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay is hidden as soon as content lands')
+  assert.equal(sb.openDecisions().length, 0, '没画出消息就没有 openDecision')
 })
 
-test('验收2 stamp 失配：reason=stale_stamp，不画旧包，补齐后遮罩收起', async () => {
-  const { record } = await runAfterFetchCase({
-    poolHit: true,
-    pack: [msg('旧包内容', 5)],
-    tailReadyAt: { s1: 10 },
-    expectedReason: 'stale_stamp',
-    oldText: '旧包内容',
-  })
+test('验收2 stamp 失配：池里最新批直接上屏并收遮罩，不再等补齐；reason=stale_stamp', async () => {
+  const sb = await runOpenCase({ poolHit: true, pack: [msg('旧包内容', 5)], tailReadyAt: { s1: 10 } })
+  assert.match(sb.els.messages.innerHTML, /旧包内容/, '池里最新批直接画上屏，不等 fillTail 满屏')
+  assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay is hidden as soon as content lands')
+  assert.equal(sb.bridge.callsOf('session.history').length, 0, '不再为凑屏拉 session.history')
+  const records = sb.openDecisions()
+  assert.equal(records.length, 1, 'one openDecision record')
+  const record = records[0]
+  assert.equal(record.reason, 'stale_stamp')
+  assert.equal(record.outcome, 'painted_after_fetch')
+  assert.equal(record.painted, true)
   assert.equal(record.poolHit, true)
   assert.equal(record.poolFresh, false)
   assert.equal(record.poolStamp, 11)
@@ -475,16 +457,13 @@ test('验收2 stamp 失配：reason=stale_stamp，不画旧包，补齐后遮罩
   assert.equal(record.packEvents, 1)
 })
 
-test('验收2 包内仅系统记录：reason=blank_pack，补齐上屏后 outcome=painted_after_fetch', async () => {
-  const { record } = await runAfterFetchCase({
-    poolHit: true,
-    pack: [{ seq: 9, system: true }],
-    tailReadyAt: { s1: 11 },
-    expectedReason: 'blank_pack',
-  })
-  assert.equal(record.poolHit, true)
-  assert.equal(record.poolFresh, true)
-  assert.equal(record.packEvents, 1)
+test('验收2 包内仅系统记录：画不出消息、无 openDecision；不拉 history，遮罩收起', async () => {
+  const sb = await runOpenCase({ poolHit: true, pack: [{ seq: 9, system: true }], tailReadyAt: { s1: 11 } })
+  assert.equal(sb.els.messages.querySelector('.message:not(.earlier-msg)'), null, '系统记录画不出消息')
+  assert.equal(sb.bridge.callsOf('session.history').length, 0, '不再为凑屏拉 session.history')
+  assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay is hidden')
+  assert.equal(sb.openDecisions().length, 0, '没画出消息就没有 openDecision')
+  assert.equal(sb.bridge.callsOf('session.tails').length, 1, 'poolHit 时仍会发一次 session.tails 取增量')
 })
 
 test('验收3 上屏后同会话重入使 kr 递增：遮罩已收起，15/20 秒阶梯不覆盖消息', async () => {
@@ -642,6 +621,7 @@ test('验收5 隧道地址失效：20s 失败态用 L.tunnelGone + L.retry', asy
   assert.ok(html.includes(L.retry), 'with the same retry affordance')
   assert.equal(sb.openDecisions()[0].outcome, 'timeout_retry')
 })
+
 
 test('判据4 常量与单飞落点写死：RPC 超时常量不变，jn/hJob 单飞未被绕过', () => {
   assert.ok(js.includes('const RPC_TIMEOUT_MS=12000,RPC_SLOW_TIMEOUT_MS=180000,'), 'RPC timeout constants unchanged')

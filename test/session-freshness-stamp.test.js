@@ -105,7 +105,7 @@ test('watermark advanced while the prompt clock stood still', async () => {
   box.applyBootTails({ a: { updatedAt: 10, seq: 10, events: [userMsg('自带第一条', 100, 1)] } })
   await box.requestVisibleTails()
   assert.equal(asked.filter((m) => m === 'session.tails').length, 1, 'Bot 回复推进了 asOfSeq 而 updatedAt 不动 ⇒ 必须补拉')
-  assert.ok(asked.includes('session.history'), 'fresh 尾巴到手后继续补到满屏或最早一页')
+  assert.equal(asked.filter((m) => m === 'session.history').length, 0, '新契约：requestVisibleTails 回包后不再自动 fillTail 补到满屏或最早一页')
   assert.equal(box.tailCache.get('a').text, '新消息', '补到的是新包')
   assert.equal(box.tailArmedAt.a, 11, '盖的是水印戳')
 

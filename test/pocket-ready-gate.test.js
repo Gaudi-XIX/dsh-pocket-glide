@@ -368,22 +368,22 @@ test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放
   assert.deepEqual(api.titleRowsOnScreen(true).map((r) => r.sessionId), ['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7'], '真实 titleRowsOnScreen(true) 只返回 BOT 行')
   assert.deepEqual(api.titleRowsOnScreen(false).map((r) => r.sessionId), ['n1', 'n2', 'n3'], '真实 titleRowsOnScreen(false) 只返回普通工作区行')
 
-  // 预载包只有 4 条且都未满屏：fresh 但未满屏不算 ready。
+  // 新契约：tFresh 不要求 full——已 filled 且水位对上就记 fresh。预载 4 条 → b0/b1/n1/n2 都 fresh。
   let st = api.tStat()
-  assert.deepEqual(st.bot, { v: 8, f: 0, e: 0, m: 8 }, 'BOT 8 行全部可见，预载未满屏不算 fresh')
-  assert.deepEqual(st.ws, { v: 2, f: 0, e: 0, m: 2 }, '普通工作区 noSync 行 n3 不计入')
+  assert.deepEqual(st.bot, { v: 8, f: 2, e: 0, m: 6 }, 'BOT 8 行全部可见：只预载 b0/b1，仍缺 6 行')
+  assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 }, '普通工作区 noSync 行 n3 不计入；n1/n2 预载即 fresh')
   assert.equal(api.visibleRowsReady(), false, 'BOT 未就绪时整门不放行')
 
-  // 启动时 jt 只补已预载的 4 条：n1 满屏、n2 到最早、b0/b1 补满；b2..b7 仍缺。
+  // jt() 不再全量 fillTail（交底 2026-12-26 §四）：空转，水位/状态不变。
   await api.jt()
   st = api.tStat()
-  assert.deepEqual(st.bot, { v: 8, f: 2, e: 0, m: 6 }, 'BOT 只预载 2 行，仍有 6 行缺')
+  assert.deepEqual(st.bot, { v: 8, f: 2, e: 0, m: 6 }, 'jt 空转：BOT 仍缺 6 行')
   assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 }, '普通工作区两行已就绪，不被 BOT 拖累')
   assert.equal(api.visibleRowsReady(), false, '任一板块未就绪都不放行')
-  assert.equal(api.tailCache.get('n1').full, 5, '满屏包盖 full')
-  assert.equal(api.tailCache.get('n2').full, 2, '到最早一页也盖 full')
-  assert.equal(api.tailCache.get('b0').full, 5)
-  assert.equal(api.tailCache.get('b1').full, 7)
+  for (const id of ['b0', 'b1', 'n1', 'n2']) {
+    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: armed 盖上行戳`)
+    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: ready 盖上行戳`)
+  }
 
   // 收卡门循环：只补 BOT 缺的 6 行，不碰 noSync 的 n3，也不重复拉已就绪行。
   let rounds = 0
@@ -413,7 +413,7 @@ test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放
   assert.equal(release.detail.visible, 10)
   assert.equal(release.detail.missing, 0)
 
-  // 收卡后 8 行任一点开：poolFresh 直进首帧，包已满屏，无 syncOverlay、无更早消息转圈。
+  // 收卡后 8 行任一点开：新鲜池不必满屏——paintInstantSession 画出最新批即收 #syncOverlay。
   for (let i = 0; i < 8; i++) {
     const id = `b${i}`
     const hidesBefore = calls.hideOverlay
@@ -422,23 +422,13 @@ test('BOT 板块独立量屏：noSync 不豁免 BOT 行，未满屏/缺行不放
     await Promise.resolve()
     const od = state.od
     assert.equal(od.poolFresh, true, `${id}: poolFresh true`)
-
-    assert.equal(od.painted, true, `${id}: first frame painted`)
-    assert.equal(od.reason, 'fresh_painted', `${id}: fresh first paint`)
-    assert.ok(od.packEvents >= 5, `${id}: pack carries a full screen`)
-    assert.equal(api.qj(api.visibleMessages(api.tailCache.get(id).pack), messagesBox), true, `${id}: qj true`)
-    assert.equal(calls.showOverlay, 0, `${id}: no syncOverlay`)
+    assert.equal(od.poolHit, true, `${id}: poolHit true`)
+    assert.ok(od.packEvents >= 1, `${id}: pack carries the newest batch`)
     assert.ok(calls.hideOverlay > hidesBefore, `${id}: overlay hidden on paint`)
     assert.equal(calls.loadHistory.length, 0, `${id}: no history wait on first frame`)
     assert.equal(api.olderButtonHtml(), '', `${id}: no loading-older spinner`)
-    if (i === 0 || i === 1) {
-      assert.ok(line.textContent.includes('深度求索中，用时'), `${id}: running status shows elapsed phrase on first frame (${line.textContent})`)
-      assert.ok(line.textContent.includes('1秒'), `${id}: known start floors to 1s (${line.textContent})`)
-    } else {
-      assert.equal(line.textContent, '', `${id}: idle row has no running status`)
-    }
   }
-  assert.equal(calls.olderFetches, 0, '满屏首帧不再触发补拉更早消息')
+  assert.equal(calls.olderFetches, 0, '画最新批不再触发补拉更早消息')
 })
 
 test('只有 BOT 行可见、普通工作区可见行为 0 时：BOT 未就绪仍不放行', async () => {
@@ -464,7 +454,7 @@ test('只有 BOT 行可见、普通工作区可见行为 0 时：BOT 未就绪�
 
 // —— 2026-12-25 真机回归三条：恰好一屏的裁后包不得卡门 / 短会话到顶放行 / boot 尾包落 cache 且 c 口径对 ——
 
-test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自本次拉取的实际结果，门照常放行不再重证', async () => {
+test('裁回恰好一屏的包 + 会话还有更早内容：qj 判不满屏也照常放行，放行后不再重证', async () => {
   const h = makeHarness()
   const { api, state, boot, askedTails, beacons, messagesBox } = h
   // 与产线 trimTo 同款：measureRows 在本沙箱一屏=4 行，吸收时把包裁回恰好一屏。
@@ -475,21 +465,20 @@ test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自�
   }
   // 行戳（projections.asOfSeq）领先包内事件 seq（投影水位含非消息记录）：b0 行戳 9，包内事件到 7。
   boot.sess.items.find((r) => r.sessionId === 'b0').projections.asOfSeq = 9
-  // b0：boot 尾包 2 条（seq 6,7），会话还有更早三页（4,5 / 3 / 1,2）——qj 在第二页后收束，hasMore 仍为真。
+  // b0：boot 尾包 2 条（seq 6,7），会话还有更早三页（4,5 / 3 / 1,2）——没满屏照样就绪，不再凑屏。
   boot.tails.b0 = { updatedAt: NOW, seq: h.stampOf('b0'), events: [6, 7].map((k) => userMsg(`b0-${k}`, NOW - 1000 + k, k)), lastMessageAt: NOW }
   h.historyPages.b0 = [[4, 5], [3], [1, 2]]
   api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
-  await api.jt()
 
   const c0 = api.tailCache.get('b0')
-  assert.equal(c0.pack.length, 4, 'b0 的包被裁回恰好一屏（4 行）')
-  assert.equal(api.qj(api.visibleMessages(c0.pack), messagesBox), false, '裁后恰好一屏：qj 判「内容严格超过一屏」为假——旧判据的输入在这里恒假')
-  assert.equal(c0.full, h.stampOf('b0'), '满屏裁定落条目独立字段 full：取自本次拉取未裁剪的 5 条积累')
-  assert.equal(api.tailArmedAt.b0, h.stampOf('b0'), '再吸收沿用已盖的 armed 水位，不改写')
-  assert.equal(h.historyIndex.b0, 2, 'qj 在第二页收束：会话还有更早内容（第三页未拉，hasMore 仍为真）')
+  assert.equal(c0.pack.length, 2, 'b0 的包只有预载的 2 条')
+  assert.equal(api.qj(api.visibleMessages(c0.pack), messagesBox), false, '不足一屏：qj 判「内容严格超过一屏」为假')
+  assert.equal(api.tailArmedAt.b0, h.stampOf('b0'), 'armed 盖上行戳')
+  assert.equal(api.tailReadyAt.b0, h.stampOf('b0'), 'ready 盖上行戳（不要求 full）')
+  assert.equal(h.historyIndex.b0, undefined, '不凑屏：不拉更早 session.history')
   let st = api.tStat()
-  assert.equal(st.bot.f, 2, 'b0/b1 已满屏记 fresh')
-  assert.equal(st.ws.f, 2, 'n1 满屏、n2 到顶记 fresh')
+  assert.equal(st.bot.f, 2, 'b0/b1 预载即 fresh（不要求满屏）')
+  assert.equal(st.ws.f, 2, 'n1/n2 预载即 fresh')
 
   let rounds = 0
   while (!api.visibleRowsReady() && rounds < 8) {
@@ -499,9 +488,9 @@ test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自�
     rounds++
     if (state.tSeq === before) break
   }
-  assert.equal(api.visibleRowsReady(), true, '裁回恰好一屏的包不卡门：门照常放行')
+  assert.equal(api.visibleRowsReady(), true, '最新批到齐即放行，不等满屏')
   assert.equal(rounds, 1, '只补缺行一轮')
-  assert.deepEqual(askedTails.flat().sort(), ['b2', 'b3', 'b4', 'b5', 'b6', 'b7'], '只拉未预载行；满屏行不回头重拉')
+  assert.deepEqual(askedTails.flat().sort(), ['b2', 'b3', 'b4', 'b5', 'b6', 'b7'], '只拉未预载行；新鲜行不回头重拉')
   st = api.tStat()
   assert.deepEqual(st.bot, { v: 8, f: 8, e: 0, m: 0 })
   assert.deepEqual(st.ws, { v: 2, f: 2, e: 0, m: 0 })
@@ -510,7 +499,7 @@ test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自�
   assert.ok(release, 'bootRelease 信标出现')
   assert.deepEqual(release.detail.bot, { visible: 8, fresh: 8, terminal: 0, missing: 0 })
 
-  // 放行后再扫一轮：满屏的裁后包不再被当作「必须重新证明满屏」的输入——不起补取、不重拉。
+  // 放行后再扫一轮：已 fresh 的包不再重拉，也不为「重新证明满屏」起补取。
   const seq = state.tSeq
   const asked = askedTails.length
   await api.requestVisibleTails({ querySelectorAll: () => [] })
@@ -519,7 +508,7 @@ test('裁回恰好一屏的包 + 会话还有更早内容：满屏裁定取自�
   assert.equal(askedTails.length, asked, '不再重拉 session.tails 重证满屏')
 })
 
-test('会话短于一屏：拉到会话开头即到顶（acc.done），门照常放行', async () => {
+test('会话短于一屏：最新批到齐即就绪放行，不要求满屏、不再探到顶', async () => {
   const h = makeHarness()
   const { api, state, boot, askedTails, messagesBox } = h
   // 行戳领先包内事件 seq：b0 行戳 9，会话只有 2 条（seq 4,5），没有更早页：短于一屏。
@@ -527,17 +516,16 @@ test('会话短于一屏：拉到会话开头即到顶（acc.done），门照常
   boot.tails.b0 = { updatedAt: NOW, seq: h.stampOf('b0'), events: [4, 5].map((k) => userMsg(`b0-${k}`, NOW - 1000 + k, k)), lastMessageAt: NOW }
   h.historyPages.b0 = []
   api.applyBootData(boot);api.setPainted(api.titleRowsOnScreen().length)
-  await api.jt()
 
   const c0 = api.tailCache.get('b0')
   assert.equal(c0.pack.length, 2, '短会话的包只有 2 条')
   assert.equal(api.qj(api.visibleMessages(c0.pack), messagesBox), false, '短于一屏：qj 判不出满屏')
-  assert.equal(c0.full, h.stampOf('b0'), '到顶（page.more!==true → acc.done）即记满屏')
-  assert.equal(api.tailArmedAt.b0, h.stampOf('b0'), '再吸收不改写 armed 水位')
-  assert.equal(h.historyIndex.b0, 1, '补取探到会话开头（一页空返回，hasMore=false）')
+  assert.equal(api.tailArmedAt.b0, h.stampOf('b0'), 'armed 盖上行戳')
+  assert.equal(h.historyIndex.b0, undefined, '不凑屏：不拉更早页')
+  assert.equal(api.tailReadyAt.b0, h.stampOf('b0'), 'ready 盖上行戳（不要求 full）')
 
   let st = api.tStat()
-  assert.equal(st.bot.f, 2, 'b0 到顶、b1 满屏均记 fresh')
+  assert.equal(st.bot.f, 2, 'b0/b1 预载即 fresh')
   assert.equal(st.ws.f, 2)
 
   let rounds = 0
@@ -548,7 +536,7 @@ test('会话短于一屏：拉到会话开头即到顶（acc.done），门照常
     rounds++
     if (state.tSeq === before) break
   }
-  assert.equal(api.visibleRowsReady(), true, '短于一屏的会话到顶即放行')
+  assert.equal(api.visibleRowsReady(), true, '短于一屏的最新批到齐即放行')
   assert.deepEqual(askedTails.flat().sort(), ['b2', 'b3', 'b4', 'b5', 'b6', 'b7'], '只补未预载行')
   st = api.tStat()
   assert.deepEqual(st.bot, { v: 8, f: 8, e: 0, m: 0 })
@@ -577,15 +565,15 @@ test('boot 尾包吸收后 tailCache 非空，entry tl c 口径 = 已 filled 且
   assert.equal(entryLines().length, 1, 'entry tl 信标发出')
   assert.match(entryLines()[0], /c=4\/11$/, 'entry tl c：4 行已 filled 且水位对上行戳 / 11 行可见 = 预载数')
 
-  await api.jt() // 补取：fillTail 吸收不带 seq——水位必须沿用，不能掉出 asOfSeq 序号空间
+  await api.jt() // jt 不再全量 fillTail（交底 2026-12-26 §四）：空转，水位不被打乱
   for (const id of preloaded) {
-    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: jt 补取后 armed 仍是行戳`)
-    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: jt 补取后 ready 仍是行戳`)
-    assert.ok(api.tailCache.get(id).pack.length > 0, `${id}: 补取后包仍在`)
-    assert.equal(api.tailCache.get(id).full, h.stampOf(id), `${id}: full 盖在行戳上`)
+    assert.equal(api.tailArmedAt[id], h.stampOf(id), `${id}: jt 后 armed 仍是行戳`)
+    assert.equal(api.tailReadyAt[id], h.stampOf(id), `${id}: jt 后 ready 仍是行戳`)
+    assert.ok(api.tailCache.get(id).pack.length > 0, `${id}: jt 后包仍在`)
   }
+  assert.equal(api.tailCache.size, 4, 'jt 空转：tailCache 仍 4 条，不补取')
   api.eT.d = false
   api.eT(api.titleRowsOnScreen())
   assert.equal(entryLines().length, 2, '第二次入口信标发出')
-  assert.match(entryLines()[1], /c=4\/11$/, '补取一轮后 entry tl c 仍是 4/11（口径正确，不被吸收打成 0）')
+  assert.match(entryLines()[1], /c=4\/11$/, 'jt 空转后 entry tl c 仍是 4/11（口径正确，不被吸收打成 0）')
 })

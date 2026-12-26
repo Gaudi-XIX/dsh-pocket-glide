@@ -50,8 +50,8 @@ test('t4: cacheOnly never touches the host', async () => {
 
 test('t5: the numbers gate paints while the entry gate stays shut', () => {
   assert.match(pageSrc, /const ovNumbers=/)
-  // 2026-12-04：分支 3 没有阶梯，旧实现屏上仍是空白；现在 tSay 写真实阶段行。
-  assert.match(pageSrc, /oA\(\);tS\.on=1;tSay\(tStat\(\)\)/)
+  // 2026-12-04：分支 3 没有阶梯，旧实现屏上仍是空白；现在 tSay 写两行真实阶段。
+  assert.match(pageSrc, /oA\(\);tS\.on=1;tSay\(\);?/)
   assert.match(pageSrc, /\}else if\(bootOv\)\{/)
   assert.match(pageSrc, /const ovEnter=\(\)=>\{if\(ovPendBlk\(\)\)return;gKick\('enter'\)\};/)
 })
@@ -121,23 +121,25 @@ test('t14: the doc leg never takes a catalogue already in hand', async () => {
   assert.equal(none.ok, false, 'nothing in hand => the document degrades instead of waiting for the Host')
 })
 
-test('t15: the full-summary card paints all four cells before the ladder runs', () => {
+test('t15: the full-summary card paints the two rows before releasing', () => {
   // 2026-12-10（本卡）：qy 腿的条件多了「&&!p」——pending 缺项那趟不许走一次性阶梯。
   const at = pageSrc.indexOf('if(bootOv&&ovSummary&&!p){')
   assert.ok(at > 0, 'the full-summary branch is in the shipped card')
   const seg = pageSrc.slice(at, at + 900)
-  const painted = seg.indexOf('tSay(tStat());')
-  const ladder = seg.indexOf('ladderRun(')
-  assert.ok(painted > 0 && ladder > painted, 'tSay writes the four real-stage cells in the reveal frame, before the ladder')
+  const painted = seg.indexOf('tS.on=1;tSay();')
+  const release = seg.indexOf('gP()')
+  assert.ok(painted >= 0, 'tSay writes the two real-stage rows in the reveal frame')
+  assert.ok(release > painted, 'the release (gP) comes after the rows are painted')
+  assert.equal(seg.indexOf('ladderRun('), -1, 'no four-row ladder in the two-row card')
 })
 
 test('t11: the fast reconcile enters only on team + full summary, after painting the cells', () => {
   // 2026-12-10（本卡）：ovEnter 仍过门，gated 返回后要补一手 ovPendingSettle，否则 return 吞掉 :4181。
   // 2026-12-25：带 team 但尾巴未齐的 fast boot 也要先 applyBootData（清 bwp），
   // 完整摘要只决定能否直接 enter；否则 bwp 钉死在 pending，收卡门永远不放行。
-  assert.match(pageSrc, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;.*tSay\(tStat\(\)\)\}/)
+  assert.match(pageSrc, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;.*tSay\(\)\}/)
   assert.match(pageSrc, /if\(t&&sm&&ovFull\(sm\)\)\{ovEnter\(\);return\}/)
-  assert.match(pageSrc, /const bootLock=i=>/)
+  assert.equal(pageSrc.indexOf('const bootLock=i=>'), -1, '四行阶梯的锁已随阶梯退役')
 })
 
 test('t6: a full summary dismisses the card at once', () => {
@@ -148,8 +150,8 @@ test('t6: a full summary dismisses the card at once', () => {
   assert.match(pageSrc, /const ovInHand=\(a,b\)=>/)
   // 2026-12-10（本卡）：选腿门——pending 缺项时三个条件腿都不进，落 qp 可复流腿。
   assert.match(pageSrc, /const warm=ovInHand\(boot,cachedBoot\);/)
-  // 2026-12-26 夜修：暖开也在 gR 成立时走 gP（先写满四行再 halt/gD），不能绕过放行帧口径直接 gD。
-  assert.match(pageSrc, /if\(warm\)gR\(\)\?gP\(\):void gL\(\);/)
+  // 2026-12-26 夜修：暖开也在 gR 成立时走 gP（先 tSay 写两行再 halt/gD），不能绕过放行帧口径直接 gD。
+  assert.match(pageSrc, /if\(warm&&gR\(\)\)\{gP\(\)\}else\{void gL\(\)\}/)
   assert.doesNotMatch(pageSrc, /bootOv\.hidden=true;\}/)
   assert.doesNotMatch(pageSrc, /bootOv&&ovSummary&&boot===cachedBoot/)
 })
