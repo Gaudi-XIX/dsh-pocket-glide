@@ -338,5 +338,118 @@ cmd /c "npm test"
 - CDP 测量用出货壳 HTML 剥业务脚本 + 最长态文案注入，未走本地桥 cookie / PIN 配对（避免 `retireSessionsOfFingerprint` 顶掉用户当前手机登录）；真机字体渲染可能与 Edge 桌面字库略有差异，故留 74px 单行余量。
 - 不改 `visibleRowsReady`/`tStat` 放行门、`PRODUCT.md` 五条与 `AGENTS.md`；未 push / 未 tag / 不热刷宿主。
 
+## 十一、本轮（回滚五阶梯 + 单调口径）视觉实测记录（2026-12-26 10:09）
+
+本节回答用户 09:2x–09:3x 三条原话：①「改之前的那个好看」——把 `#bootOverlay` 主位从 `.syn` 四行换回
+`stageRowsMarkup(botToPocketRows(zh), zh)` 五阶梯；②「第三行亮的时候，隔一会儿第二行又亮」；③「数字从大往小」。
+改前状态 `9cc087f2`（`.syn` 四行 + `tS` 每帧重算）。本节与代码同一提交落盘，实际 hash 见 `git log -1 --format=%h`。
+
+### 11.1 改动范围
+
+- `lib/pages.js:1496`：主位回 `<div class="boot-steps show">${stageRowsMarkup(botToPocketRows(Boolean(zh)), Boolean(zh))}</div>`；撤 `.syn`/`.sy`/`data-k` 四行 DOM。
+- `lib/pages.js:1334`（CSS 单行）：撤 `.syn{…}`/`.sy{…}`/`.sy.on{…}`/`.bd{…}`，`.switch-overlay` padding 12→24px、`.card` max-width 366→340px（回到 `2de5bb3a` 基线值）；`.boot-steps{margin:18px auto 0}`、`.boot-step{font-size:13px;padding:6px 0}`、`.boot-step.is-active::before{13px 转圈}`、`.boot-step:not(.is-active){padding-left:22px}` 一字未动。
+- `lib/pages.js:677-678`（`transitionCopy` 的 `ready` 与 `stageLabels` 之间）：撤 `syncList`/`syncTails`/`syncTailsN`/`syncFill`/`syncEta`/`bootDetail`；页面 `L` 表 `sL`/`sT`/`sN`/`sF`/`sE`（原在 1539 附近）同步撤除。
+- `lib/pages.js`（原 `tS` 块，HEAD 时在 2862）：整块撤除——`tS`/`tRtt`/`tSay` 只服务 `.syn`；`loadListData` 的 `tRtt`、`renderWorkspaces` 末尾的 `tS.list`、`gD`/`gP`/`ovFail`/露卡处的 `tS` 记账同步撤除。
+- 取数修复原样保留（从 `fc46423e` 重放、去掉 `tS` 记账）：`lib/pages.js:2902` 并发上限 2 批的 `pump()`；`lib/pages.js:2931-2932` `fillTail` 的 `tailSettled[id]===st` 早返回、`grew`（`pe.some(e=>eventSeq(e)<a)`) 同戳判据、补不到整屏记终态。
+- 单调口径（新增）：`lib/pages.js:526` `mark()` 记 `e._shown=v`；`lib/pages.js:4153` `ovPaint` 见 `v<c._shown` 即跳过（真值变大跟进、变小不回退）；`lib/pages.js:4169-4170` 新增 `oProg`/`oNote`，`4186`/`4189` 两处调用——分子＝`f`（已取到尾巴的行），分母＝`f+m`（本轮真正要取的行，终态 `e` 不算），两个数都只增。
+- 测试：`test/pocket-sync-page-stages.test.js` 整档重写（主位五阶梯＋计数格＋无 `.syn`/`.sy`/`.bd`/`bootDetail`＋点灯唯一不回跳＋并发 2 批＋同戳停手）；`test/boot-overlay-counts.test.js` 三条 `.syn` 断言改回五阶梯，新增「计数格只增不减」「bootNote 进度只增不减」「阶梯不跳行」三条行为断言。
+
+### 11.2 测量方法（驱动命令）
+
+```bash
+cd /d/defws/dsh-pocket-glide
+node tmp/cdp-measure-ladder-20261226.mjs --shot
+```
+
+- 无头 Edge（`C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`）+ CDP，端口 9339，隔离 profile `%TEMP%\pocket-cdp-ladder-20261226`（与既有 9337 profile 分开，不覆盖旧读数；`--shot` 只截当前工作树）。
+- 390×844、`Emulation.setDeviceMetricsOverride({width:390,height:844,deviceScaleFactor:1,mobile:true})`、微讯 UA（`MicroMessenger/8.0.50.2700` / `WeChat/arm64` / `NetType/WIFI` / `zh_CN`），与第十节同一串。
+- 出货壳 HTML：`renderMobilePage({ locale: 'zh', boot: null })`（本仓出货函数，不是手写壳）。剥掉业务脚本（它会连本地桥）后注入探针：真 `ladderRun`（取自导出的 `ladderScript()`）+ 真 `oNote` 口径，`lock` 给 `{0:3,1:4,2:4,3:3}`，`stepMs=200`，1500ms 调 `settleLast('已就绪')`；探针每 120ms 采一帧（`is-active` 行号、五格 `.bsc` 文本、`#bootNote` 文本）。
+- 进度抖动样本（按用户报告构形）：`{f:8,m:76}`（8/84）→ `{f:3,m:81}`（分子回退）→ `{f:40,m:4}`（分母缩小）→ `{f:60,m:24}`。
+- 原始 JSON 读数：`tmp/cdp-measure-ladder-20261226.json`；截图（一次性产物，不进仓）：`tmp/sync-card-ladder-20261226.png`。
+
+### 11.3 改前改后读数（390×844，微讯 UA）
+
+改前列取自第十节「改后（工作树）」同一份 `9cc087f2` 读数；改后列取自本节 JSON。
+
+| 项 | 改前 `9cc087f2`（`.syn` 四行） | 改后（工作树，五阶梯） |
+|---|---|---|
+| 遮罩 padding | 12px | 24px |
+| 卡 max-width / 实测宽 | 366px / 366px | 340px / 340px |
+| 卡高 / top–bottom | 344.5px / 249.75–594.25 | 308px / 268–576 |
+| 主位元素 | `.syn` 四行（`data-k=list/tails/fill/ready`） | `.boot-steps show` 五个 `.boot-step` |
+| 行数 | 4 | 5（BOT 与群 / 工作区 / 会话 / 消息 / 准备页面） |
+| 行字号 / 行高 | 13px / 19.5px | 13px / 31.5px（6px 上下内距，未折行） |
+| 行 top–bottom | 340.75–526.75（四行） | 351–382.5 / 382.5–414 / 414–445.5 / 445.5–477 / 477–508.5（五行全部在 844 视口内） |
+| 计数格 | 无（`.bsc` 零绘制） | 5 格，font-size 12px，宽 74.02 / 57.77 / 45.77 / 45.77 / 36px |
+| 计数文本（末帧） | 无 | 3 个 BOT 与群 / 4 个工作区 / 4 个会话 / 3 条消息 / 已就绪 |
+| 每行标签行数 | 1 | 1 |
+| 同时 `is-active` 行数 | 无阶梯（`.sy.on` 独立高亮） | 帧序列 0..3 递减中始终 ≤1 |
+| 进度序列 | `tS` 每帧重算，可回退（用户 8/84→3/84） | 8/84 → 8/84 → 40/84 → 60/84（只增，回退样本未上屏） |
+
+结论（按实测断言）：
+
+1. 五阶梯全部在视口内（五行 bottom 最大 508.5 < 844），卡 268–576，遮罩 24px、卡宽回到 340px。
+2. 每行标签单行（`labelLines=1`），行高 31.5px；每格计数可见（`cellVisible=true`、宽 ≥36px、字号 12px）。
+3. 同一时刻最多一行 `is-active`；点灯序号 0→1→2→3，只往前不回跳（用户②）。
+4. 计数只增不减：3→（保持）→4→4→3，抖动样本（分母缩小到 4 行需求）未把已显示数字拉回。
+5. 进度只增不减：喂进去的 3/84（分子回退）与 4/84（分母缩小）都没有出现在 `#bootNote` 上——卡上依次是 8/84、8/84、40/84、60/84（用户③）。
+
+### 11.4 逐帧原始读数（`tmp/cdp-measure-ladder-20261226.json`）
+
+`a` = 当帧 `is-active` 行号（-1 表示已交棒）；计数列为四格 `.bsc` 文本（`—` 表示仍留白）。
+
+| ms | a | 计数（BOT/工作区/会话/消息） | 进度 |
+|---|---|---|---|
+| 231 | 0 | — / — / — / — | 8/84 |
+| 347 | 0 | 3 / — / — / — | 8/84 |
+| 468 | 0 | 3 / — / — / — | 40/84 |
+| 593 | 1 | 3 / 4 / — / — | 60/84 |
+| 714 | 1 | 3 / 4 / — / — | 60/84 |
+| 831 | 2 | 3 / 4 / 4 / — | 60/84 |
+| 948 | 3 | 3 / 4 / 4 / 3 | 60/84 |
+| 1069 | 3 | 3 / 4 / 4 / 3 | 60/84 |
+| 1193 | 3 | 3 / 4 / 4 / 3 | 60/84 |
+| 1313 | 3 | 3 / 4 / 4 / 3 | 60/84 |
+| 1430 | 3 | 3 / 4 / 4 / 3 | 60/84 |
+| 1547 | 3 | 3 / 4 / 4 / 3 | 60/84 |
+| 1667 | -1 | 3 / 4 / 4 / 3（末行 已就绪） | 60/84 |
+| 1788 | -1 | 同上（final：`nums` 全满、`active=0`） | 60/84 |
+| 1907 | -1 | 同上 | 60/84 |
+
+### 11.5 驱动断言（脚本内 12 条，全部 PASS）
+
+`node tmp/cdp-measure-ladder-20261226.mjs --shot` 输出：
+
+```
+PASS 五阶梯全部在视口内
+PASS 每行标签单行
+PASS 每格计数可见
+PASS 末帧四格计数非空
+PASS 末帧末行写已就绪
+PASS 同一时刻最多一行 is-active
+PASS 点灯只往前不回跳
+PASS 点灯覆盖前四行（末行由 settleLast 点亮后立刻交棒）
+PASS 四格计数只增不减
+PASS 进度分子只增不减
+PASS 进度分母只增不减
+PASS 分子不超分母
+```
+
+### 11.6 测试与壳字节
+
+- 目标两档（`node --test test/pocket-sync-page-stages.test.js test/boot-overlay-counts.test.js`）：tests 37 / pass 37 / fail 0。
+- 全量 `npm test`：tests 2717 / pass 2712 / fail 3 / skipped 2；3 条红与第九节同签名（两条真 asar 漂移 + `boot-preload-bot-hidden` 判据 8 夹具），无新增红。
+- 壳字节（`node tools/shell-bytes.mjs`）：zh css 49361 + js 280184 = 329545 B（headroom 11455 B）/ en css 49361 + js 280106 = 329467 B（headroom 11533 B）；预算 341000 / 硬底 8000 未破（比 `9cc087f2` 的 331885 / 331774 B 净减 2340 / 2307 B）。
+- 动盘文件：`lib/pages.js`、`test/pocket-sync-page-stages.test.js`、`test/boot-overlay-counts.test.js`、本文件；`PRODUCT.md`、`AGENTS.md`、`visibleRowsReady`/`tStat` 放行门未动。
+
+### 11.7 未覆盖项
+
+- 截图 `tmp/sync-card-ladder-20261226.png` 留作人走查，未人工判像素；视觉判据以 11.4 的逐帧原始读数与 11.5 的断言为准。
+- CDP 用出货壳 HTML 剥业务脚本 + 注入真 `ladderRun`/真 `oNote` 口径的探针，未走本地桥（避免顶掉用户当前手机登录）；真隧道网络下的实际节奏（每批 3–6 秒往返）未在本节复现，节内用 200ms 拍子与预设抖动样本代替。
+- `fillTail` 同戳停手只有源码级断言（`pe.some(e=>eventSeq(e)<a)` 与 `tailSettled` 早返回在场），其行为读数沿用 `fc46423e` 那次真机日志（第一节）。
+- `oNote` 的分母在真机上可能随「可见行集合变大」而抬高（`f+m` 只增口径已允许），本轮只在探针里喂了缩小与回退两种样本；真机多轮 `requestVisibleTails` 重入下的分母变化未单独录屏。
+- 未 push / 未 tag / 不热刷宿主。
+
+
 
 

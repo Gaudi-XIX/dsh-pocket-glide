@@ -880,58 +880,78 @@ const ROW_LABELS = [
   '准备页面',
 ]
 
-test('单测 4：行表本身仍是五行，过渡卡不再绘制它（2026-12-26 撤「详情」层）', () => {
+test('单测 4：行表五行，过渡卡主位就是这五行（四行方案撤除、回到阶梯形态）', () => {
   const rows = botToPocketRows(true)
   assert.deepEqual(rows.map((row) => row.label), ROW_LABELS, '表本身仍是五行：BOT 与群在最前，准备页面在最后')
   assert.equal(rows.length, 5, '行数由表长决定，不是写死的 4')
   assert.deepEqual(rows.map((row) => row.unit), [' 个 BOT 与群', ' 个工作区', ' 个会话', ' 条消息', ''],
-    '量词随行表走（末行无）；DOM 不再绘制，契约仍在表上')
+    '量词随行表走（末行无）')
   const html = renderMobilePage({ locale: 'zh', boot: null })
-  // 撤「详情」层后，过渡卡主位是 .syn 四行真实阶段；旧五阶梯零绘制。
   // 先剥掉 <script> 段再数，别把脚本文本里的模板碎片（syncOverlayHtml 的等待行）当行。
   const dom = html.replace(/<script[\s\S]*?<\/script>/g, '')
   const painted = [...dom.matchAll(/<div class="boot-step[^"]*"><span class="boot-step-label">([^<]*)<\/span>/g)]
-  assert.equal(painted.length, 0, '过渡卡不再绘制五阶梯行')
-  for (const k of ['list', 'tails', 'fill', 'ready']) assert.ok(html.includes(`data-k="${k}"`), `主位 ${k} 行仍在`)
-  assert.ok(!html.includes('<details class="bd">'), '「详情」折叠层已撤除')
+  assert.equal(painted.length, 5, '过渡卡主位画满五行阶梯')
+  assert.deepEqual(painted.map((match) => match[1]), ROW_LABELS, '画出来的行就是行表')
+  assert.equal([...dom.matchAll(/class="bsc"/g)].length, 5, '每行右侧一格计数')
+  assert.ok(/<div class="boot-steps show">/.test(dom), '阶梯区在主位，不在折叠层里')
+  assert.equal(html.includes('<div class="syn">'), false, '四行阶段区不得回归')
+  assert.equal(html.includes('<details class="bd">'), false, '「详情」折叠层不得回归')
 })
 
-test('单测 4：三页都不再绘制阶梯行；主页主位是 .syn 四行真实阶段', () => {
+test('单测 4：两个 PIN 页仍不画阶梯；主页主位是五阶梯', () => {
   for (const [name, html] of [
     ['reconnect', renderMobileReconnectPage('zh')],
     ['pairing', renderPairingPinPage('zh')],
   ]) {
     assert.equal(html.includes('boot-step'), false, `${name}: 没有阶梯行`)
     assert.equal(html.includes('class="bsc"'), false, `${name}: 没有计数格`)
-    assert.equal(html.includes('boot-step'), false, `${name}: 没有阶梯行标签`)
     assert.equal(html.includes('准备中'), false, `${name}: 没有准备中标签`)
   }
-  // 主页的 boot-step 只剩脚本文本里的同步等待行模板（运行时注入 #syncOverlay），
-  // 出货 DOM 里零绘制——同样剥掉 <script> 段再数。
+  // markup 级查绘制行：<style> 里的 .boot-step 选择器服务于消息区转圈步（保留），不算绘制。
   const home = renderMobilePage({ locale: 'zh', boot: null })
   const dom = home.replace(/<script[\s\S]*?<\/script>/g, '')
-  // markup 级查绘制行：<style> 里的 .boot-step 选择器服务于消息区转圈步（保留），不算绘制。
-  assert.ok(!/<div class="boot-step/.test(dom), 'home: 出货 DOM 没有阶梯行')
-  assert.ok(!dom.includes('class="bsc"'), 'home: 出货 DOM 没有计数格')
-  for (const k of ['list', 'tails', 'fill', 'ready']) assert.ok(home.includes(`data-k="${k}"`), `home: 主位 ${k} 行仍在`)
+  assert.equal([...dom.matchAll(/<div class="boot-step(?: is-active| is-done)?">/g)].length, 5, 'home: 主位画满五行阶梯')
+  assert.equal([...dom.matchAll(/class="bsc"/g)].length, 5, 'home: 每行一格计数')
+  assert.equal(home.includes('<div class="syn">'), false, 'home: 四行方案不得回归')
 })
 
-test('空行表（2026-12-26 撤「详情」层）：冷启动卡无阶梯行时，settleLast 直接交棒、不留 dwell', () => {
-  // 撤详情后出货 DOM 里 bootOverlay 零阶梯行，卡侧 ladderRun 拿到空表：
-  // settleLast 必须直接 finish→onDone（收卡交棒 gD 的触发源），否则 warm/非 warm
-  // 两条收卡路径都会在 gP 处停手，遮罩永挂——这条钉住交棒不延迟、不留 500ms dwell。
+test('阶梯不跳行：这一行没有真值就停住，后面的行不提前点亮，灯也不回退', () => {
   const src = ladderSource()
-  let done = 0
-  const timers = []
-  const onDone = () => { done += 1 }
-  const fn = new Function(
-    'setTimeout', 'clearTimeout', 'onDone',
-    src + '\nreturn ladderRun({rows:[],readyText:"已就绪",stepMs:200,lock:()=>null,onDone})'
-  )
-  const ladder = fn((f) => { timers.push(f); return timers.length - 1 }, () => {}, onDone)
-  assert.equal(done, 0, 'settleLast 之前不交棒')
-  ladder.settleLast('已就绪')
-  assert.equal(done, 1, '空行表直接 finish→onDone，交棒不延迟')
+  const slots = fakeRows()
+  const timers = new Map()
+  let seq = 0
+  let now = 0
+  const setTimeoutStub = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id }
+  const clearTimeoutStub = (id) => timers.delete(id)
+  const tick = (ms) => {
+    const end = now + (ms || 0)
+    for (let guard = 0; guard < 5000; guard += 1) {
+      let next = null
+      for (const [id, timer] of timers) if (timer.at <= end && (next === null || timer.at < timers.get(next).at)) next = id
+      if (next === null) break
+      const timer = timers.get(next)
+      timers.delete(next)
+      now = Math.max(now, timer.at)
+      timer.fn()
+    }
+    now = end
+  }
+  const fn = new Function('setTimeout', 'clearTimeout', 'rows', 'lock', 'onDone',
+    src + '\nreturn ladderRun({rows,readyText:"已就绪",stepMs:200,lock,onDone})')
+  const ladder = fn(setTimeoutStub, clearTimeoutStub, slots.map((slot) => slot.row), (i) => (i === 0 ? 3 : null), () => {})
+  const lit = []
+  for (let k = 0; k < 8; k += 1) {
+    tick(200)
+    const active = slots.filter((slot) => slot.row._active)
+    assert.ok(active.length <= 1, '同一刻最多一行 is-active')
+    lit.push(active.length ? slots.indexOf(active[0]) : -1)
+  }
+  assert.deepEqual([...new Set(lit.filter((at) => at >= 0))], [0, 1], '第 0 行定稿后进到第 1 行；锁不到值就停在这一行等')
+  assert.equal(lit[lit.length - 1], 1, '灯停在等待行上，不回退也不预跳')
+  assert.equal(slots[0].cell.textContent, '3 个 BOT 与群', '第 0 行已按真值定稿')
+  for (let i = 1; i < slots.length; i += 1) assert.equal(slots[i].cell._final, false, '后面的行不预填、不定稿')
+  ladder.halt()
+  assert.equal(timers.size, 0, 'halt 之后没有残留拍子')
 })
 
 test('单测 4：两个 PIN 页都不再预载数据，只交接（R1/D4）', () => {
@@ -1004,5 +1024,60 @@ test('R9 外层 catch 经模块级出口收卡：数据层失败收卡并亮 #li
     assert.equal(conn.pollArms(), 1, '抛之前轮询链已经挂上：卡片才有「会自动继续」这条路')
   } finally {
     conn.stop()
+  }
+})
+
+test('计数格只增不减：真值变大跟进，变小保留已显示的数（用户「数字从大往小」）', () => {
+  const h = harness({ wrap: 'return {ovData,ovFail,ovState,ovLadder,ovSettle,bootMark,bootResettle,gKick,gD,ovPaint}' })
+  try {
+    // 露卡那一帧就是摘要真值 3/4/4/3
+    assert.equal(h.rows[0].cell.textContent, '3 个 BOT 与群')
+    h.ovPaint({ botSessions: 9, workspaces: 9, sessions: 9, messages: 9 })
+    assert.equal(h.rows[0].cell.textContent, '9 个 BOT 与群', '真值变大要跟上')
+    assert.equal(h.rows[3].cell.textContent, '9 条消息', '真值变大要跟上')
+    // 再来一份更小的摘要（真机上是缓存旧值／估算值被精确值替换的反方向）
+    h.ovPaint({ botSessions: 2, workspaces: 2, sessions: 2, messages: 2 })
+    assert.equal(h.rows[0].cell.textContent, '9 个 BOT 与群', '真值变小不许回退')
+    assert.equal(h.rows[1].cell.textContent, '9 个工作区', '真值变小不许回退')
+    assert.equal(h.rows[2].cell.textContent, '9 个会话', '真值变小不许回退')
+  } finally {
+    h.stop()
+  }
+})
+
+test('bootNote 进度只增不减：分子回退与分母回退都不许出现在卡上', async () => {
+  // 预设序列里第二条就是用户看到的那一幕：分子从 8 掉回 3。卡上必须还是 8。
+  const seq = [{ f: 8, m: 76 }, { f: 3, m: 81 }, { f: 40, m: 4 }, { f: 60, m: 24 }, { f: 84, m: 0 }]
+  let at = 0
+  const h = harness({
+    tailsResolve: true,
+    gate: () => false,
+    pre: [
+      'var __SEQ=' + JSON.stringify(seq) + ',__AT=0;',
+      'function tStat(){var b=__SEQ[Math.min(__AT,__SEQ.length-1)];__AT+=1;return {v:b.f+b.m,f:b.f,e:0,m:b.m,x:0,tunnel:false}}',
+    ].join('\n'),
+  })
+  const writes = []
+  let text = ''
+  Object.defineProperty(h.bootNote, 'textContent', {
+    configurable: true,
+    get: () => text,
+    set: (value) => { text = String(value); writes.push(String(value)) },
+  })
+  try {
+    h.gKick('settle')
+    for (let i = 0; i < 40; i += 1) await Promise.resolve()
+    const pairs = writes
+      .map((line) => (line.match(/(\d+)\s*\/\s*(\d+)/) || []).slice(1, 3).map(Number))
+      .filter((pair) => pair.length === 2)
+    assert.ok(pairs.length >= 2, '卡上确实写了进度：' + JSON.stringify(writes))
+    for (let i = 1; i < pairs.length; i += 1) {
+      assert.ok(pairs[i][0] >= pairs[i - 1][0], '分子只增不减：' + JSON.stringify(pairs))
+      assert.ok(pairs[i][1] >= pairs[i - 1][1], '分母只增不减：' + JSON.stringify(pairs))
+    }
+    for (const pair of pairs) assert.ok(pair[0] <= pair[1], '分子不超过分母：' + JSON.stringify(pairs))
+    assert.match(writes[0], /^正在同步最新的消息/, '进度写在既有文案后面')
+  } finally {
+    h.stop()
   }
 })
