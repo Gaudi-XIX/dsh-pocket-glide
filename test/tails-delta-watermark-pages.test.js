@@ -130,7 +130,7 @@ test('full and delta land on the same key with the same shape', () => {
   delta.absorbTail('s1', { updatedAt: AT, seq: AT, delta: events.slice(2), base: { s: 2, n: 2, f: 1 }, hasMore: false }, 0)
   const a = full.tailCache.get('s1')
   const b = delta.tailCache.get('s1')
-  assert.deepEqual(Object.keys(a).sort(), ['filled', 'lmAt', 'pack', 'text', 'time'])
+  assert.deepEqual(Object.keys(a).sort(), ['at', 'filled', 'lmAt', 'pack', 'text', 'time'])
   assert.deepEqual(Object.keys(b).sort(), Object.keys(a).sort())
   assert.equal(a.filled, true)
   assert.equal(b.filled, true)

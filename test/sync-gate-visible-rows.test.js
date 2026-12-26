@@ -156,7 +156,7 @@ test('确定性终态三种都算就绪，行戳推进后旧终态失配', async
 
 test('poolFresh 水印守卫保持严格：tailReadyAt 必须盖在同一行戳上', () => {
   // 判据 2：新鲜（水印戳）与满屏（fillScreen 裁定）拆开；桥侧 hit.full 捷径不在。
-  assert.match(SHIPPED, /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp;/)
+  assert.match(SHIPPED, /const poolFresh=poolHit&&poolStamp>0&&tFresh\(id,poolStamp\)===tv;/)
   assert.match(SHIPPED, /let painted=poolHit&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/)
   assert.match(SHIPPED, /const poolStamp=rowStampOf\(summary\);/)
   assert.ok(!/hit\.full===stamp/.test(SHIPPED), 'absorbTail 不再用桥侧 full 无证据地盖 full')

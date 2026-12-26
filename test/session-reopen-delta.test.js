@@ -44,6 +44,7 @@ function buildSandbox(opts = {}) {
     extractFunction(js, 'contentBlocks'),
     extractFunction(js, 'eventSeq'),
     extractFunction(js, 'rowStampOf'),
+    extractFunction(js, 'tFresh'),
     extractFunction(js, 'extractTail'),
     extractFunction(js, 'tailPack'),
     extractFunction(js, 'mergeEntries'),

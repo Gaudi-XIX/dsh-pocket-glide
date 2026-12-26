@@ -337,8 +337,8 @@ test('F a fresh cached hit skips the history refetch, a missed/stale one updates
   )
   assert.match(
     open,
-    /const poolFresh=poolHit&&poolStamp>0&&Number\(tailReadyAt\[id\]\|\|0\)===poolStamp;/,
-    'stamp freshness is freshness only',
+    /const poolFresh=poolHit&&poolStamp>0&&tFresh\(id,poolStamp\)===tv;/,
+    'freshness rides tFresh: row stamp + confirmation time + newest-message recency, never tailReadyAt alone',
   )
   assert.match(
     open,

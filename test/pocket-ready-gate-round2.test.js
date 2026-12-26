@@ -14,13 +14,22 @@ const DS_BOT_WS = 'e82b4128-6d03-41a9-9537-d1b7553ac30a'
 function extractFunction(source, name) {
   const at = source.indexOf(`function ${name}(`)
   assert.notEqual(at, -1, `${name} must exist in the shipped asset`)
-  let d = 0
-  for (let i = at; i < source.length; i++) {
-    if (source[i] === '{') d++
-    else if (source[i] === '}') {
-      d--
-      if (d === 0) return source.slice(at, i + 1)
-    }
+  let i = source.indexOf('(', at), paren = 0, quote = ''
+  for (; i < source.length; i++) {
+    const ch = source[i]
+    if (quote) { if (ch === '\\') i++; else if (ch === quote) quote = ''; continue }
+    if (ch === "'") quote = ch; else if (ch === '"') quote = ch
+    else if (ch === '(') paren++; else if (ch === ')') { paren--; if (paren === 0) break }
+  }
+  let d = 0; quote = ''
+  for (i++; i < source.length; i++) {
+    const ch = source[i]
+    if (quote) { if (ch === '\\') i++; else if (ch === quote) quote = ''; continue }
+    if (ch === '/' && source[i + 1] === '/') { i = source.indexOf('\n', i); if (i < 0) break; continue }
+    if (ch === '/' && source[i + 1] === '*') { i = source.indexOf('*/', i + 2) + 1; continue }
+    if (ch === '/' && '=(,:[!&|?{;+'.includes(source[i - 1])) { i++; let cls = false; for (; i < source.length; i++) { const c2 = source[i]; if (c2 === '\\') i++; else if (c2 === '[') cls = true; else if (c2 === ']') cls = false; else if (c2 === '/' && !cls) break } continue }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue }
+    if (ch === '{') d++; else if (ch === '}') { d--; if (d === 0) return source.slice(at, i + 1) }
   }
   throw new Error(`unbalanced braces after ${name}`)
 }
@@ -124,7 +133,9 @@ function makeHarness(options = {}) {
     get rowIds() { return [...this.innerHTML.matchAll(/data-action="open" data-id="([^"]+)" data-bot="([^"]*)"/g)].map((m) => m[1]) },
     querySelectorAll() { return [] },
   }
-  const messagesBox = { clientHeight: 400, scrollHeight: 0, scrollTop: 0 }
+  const paints = []
+  const messagesBox = { clientHeight: 400, scrollHeight: 0, scrollTop: 0, innerHTML: String(), __last: null, style: {}, addEventListener() {},
+    querySelector(sel) { return sel === '.message' && this.innerHTML.includes('class="message') ? {} : null } }
   const bootTails = []
   const makeBootSlot = (key) => {
     const tail = { _v: '—', parentNode: null }
@@ -142,6 +153,14 @@ function makeHarness(options = {}) {
   const tailsCalls = []
   let historyHasMore = options.historyHasMore ?? true
   let failHistory = options.failHistory ?? false
+  let overlayShows = 0, overlayHides = 0
+  class FakeEventSource {
+    constructor(url) { this.url = url; this.listeners = {}; this.closed = false; FakeEventSource.instances.push(this) }
+    addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn) }
+    emit(type, payload) { for (const fn of this.listeners[type] || []) fn({ data: JSON.stringify(payload) }) }
+    close() { this.closed = true }
+  }
+  FakeEventSource.instances = []
 
   const probeDiv = (body) => ({
     style: { cssText: '' },
@@ -168,7 +187,9 @@ function makeHarness(options = {}) {
     querySelectorAll() { return [] },
     hidden: false,
   }
-  const $ = (id) => (id === 'workspaces' ? workspacesHost : id === 'messages' ? messagesBox : id === 'bootOverlay' ? bootOverlay : id === 'bootFail' ? bootFail : id === 'bootNote' ? bootNote : null)
+  const genericEls = new Map()
+  const genericEl = (id) => { if (!genericEls.has(id)) genericEls.set(id, { id, hidden: false, textContent: String(), innerHTML: String(), dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, querySelector() { return null }, querySelectorAll() { return [] }, setAttribute() {}, addEventListener() {} }); return genericEls.get(id) }
+  const $ = (id) => (id === 'workspaces' ? workspacesHost : id === 'messages' ? messagesBox : id === 'bootOverlay' ? bootOverlay : id === 'bootFail' ? bootFail : id === 'bootNote' ? bootNote : genericEl(id))
   const FakeDate = class extends Date { static now() { return NOW } }
   const timerQueue = new Map()
   let timerSeq = 0, timerNow = 0
@@ -250,8 +271,89 @@ function makeHarness(options = {}) {
     refreshUnreadBadges() {},
     noteSessionMessageAt(id, at) { if (at > 0) state.lastMessageAt[id] = at },
     partClock: { set() {} },
-    paintInstantSession() {},
     requestTailBootRound() {},
+    optimisticPrompts: [],
+    approvalDone: new Set(),
+    olderEvents: [],
+    streamConnected: false,
+    streamProjections: null,
+    streamEvents: [],
+    streamRevision: 0,
+    streamWatermarks: new Map(),
+    sessionStream: null,
+    tokenStream: null,
+    pendingQuestion: null,
+    followStream: true,
+    currentPreset: null,
+    composerDrafts: [],
+    subagentCatalog: null,
+    subagentExpanded: false,
+    subagentView: null,
+    transcriptOwner: null,
+    poll: null,
+    openPrefetch: null,
+    streamSnapshotReady: Promise.resolve(false),
+    streamRenderFrame: null,
+    streamNeedsFullPaint: false,
+    olderHasMore: false,
+    olderExhausted: false,
+    streamTrimmed: false,
+    turnOpenState: new Map(),
+    pendingSyncTimer: null,
+    projectionsSyncTimer: null,
+    streamDownGraceTimer: null,
+    lastTranscriptErr: null,
+    hJob: null,
+    hKey: null,
+    openSeq: 0,
+    kr: 0,
+    od: null,
+    STREAM_EVENTS_CAP: num(/const STREAM_EVENTS_CAP=(\d+)/, 'STREAM_EVENTS_CAP'),
+    EventSource: FakeEventSource,
+    requestAnimationFrame(fn) { fn(); return null },
+    cancelAnimationFrame() {},
+    streamWatermark: () => -1,
+    subagentQuery: () => '',
+    armStreamSnapshot() {},
+    noteStreamRecovery() {},
+    markStreamSnapshot() {},
+    armStreamStaleWatch() {},
+    applyLiveStatus() {},
+    schedulePendingSync() {},
+    scheduleProjectionsSync() {},
+    showError() {},
+    notifyStreamDown() {},
+    loadHistory: async () => {},
+    fetchProjectionsNow: () => Promise.resolve(),
+    refreshSubagentRowsIfNeeded() {},
+    startEarlierParts() {},
+    armSkeletonWatchdog() {},
+    schedulePoll() {},
+    ensureTranscriptFilled() {},
+    renderOlderButton() {},
+    paintEarlierFeed() {},
+    syncSettingsControls() {},
+    showSessionModel() {},
+    modelSelectionOf: () => null,
+    updateRunning() {},
+    updateTodos() {},
+    updateGoal() {},
+    updateQueue() {},
+    updateSubagents() {},
+    resetEarlierParts() {},
+    closeSessionSettings() {},
+    clearTranscript() { messagesBox.innerHTML = String(); messagesBox.__last = null },
+    resetOptimisticMessages() {},
+    resumeSend() {},
+    aj() {},
+    stopSubagentTicker() {},
+    agentPresetOf: () => null,
+    rt() {},
+    closePlus() {},
+    resumeOnReturn: async () => {},
+    startListPoll() {},
+    hideSyncOverlay() { overlayHides += 1 },
+    showSyncOverlayFor() { overlayShows += 1 },
     taskGlyph: () => '',
     formatMessageClock: () => '',
     readOpenedMap: () => ({}),
@@ -290,6 +392,7 @@ function makeHarness(options = {}) {
     tailsFor: (id) => tailHit(id),
     paintMessages(box, messages) {
       if (options.throwMeasure === true && box.style && box.style.cssText) throw new Error('layout measure failed')
+      if (box === messagesBox) { box.__last = messages.slice(); paints.push(messages.slice()) }
       box.innerHTML = messages.map(() => '<div class="message">x</div>').join('')
     },
   }
@@ -298,14 +401,14 @@ function makeHarness(options = {}) {
     'cardTasks', 'titleRowsOnScreen', 'ungroupedCards', 'botStage', 'applyBootData',
     'contentBlocks', 'eventSeq', 'rowStampOf', 'lastMessageAtOf', 'lastMessageTimeOf',
     'sortAtOf', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime', 'isMessageRow', 'messageKeys', 'extractTail', 'visibleMessages', 'mergeEntries', 'tailPack', 'qk',
-    'tailHave', 'measureRows', 'trimTo', 'fillScreen', 'qj', 'renderWorkspaces',
+    'tailHave', 'measureRows', 'trimTo', 'fillScreen', 'qj', 'renderWorkspaces', 'tFresh', 'messagesWithOptimistic', 'windowEvents', 'kT', 'applyHistory', 'paintInstantSession', 'paintInstantHistory', 'odSet', 'openSessionStream', 'closeSessionStream', 'showSessionList', 'openRealtime', 'openSession', 'transcriptHasContent', 'applyStreamEventFrame', 'flushStreamRender', 'queueStreamRender',
     'absorbTail', 'applyBootTails', 'requestVisibleTails',
   ]
   const body = [
-    ...names.map((name) => (name === 'fillScreen' ? 'async ' : '') + extractFunction(js, name)),
+    ...names.map((name) => (name === 'fillScreen' || name === 'openSession' ? 'async ' : '') + extractFunction(js, name)),
     tailHelpers(),
     bootGateSource,
-    `return { applyBootData, botStage, titleRowsOnScreen, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, measureRows, qj, trimTo, absorbTail, tailCache, tailArmedAt, tailReadyAt, tailFailed, expandedWsIds, noSyncIds, gK, gR, gP, gD, gL, gKick, tSay, bootVisibleIds, tCan, cardTasks, tS, setPainted:(n)=>{lr=n}, getState:()=>state }`,
+    `return { applyBootData, botStage, titleRowsOnScreen, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, measureRows, qj, trimTo, absorbTail, tailCache, tailArmedAt, tailReadyAt, tailFailed, expandedWsIds, noSyncIds, gK, gR, gP, gD, gL, gKick, tSay, bootVisibleIds, tCan, cardTasks, tS, tFresh, applyHistory, openSession, showSessionList, paints, overlayCalls:()=>({show:overlayShows,hide:overlayHides}), sources:()=>FakeEventSource.instances, resetPaints:()=>{paints.length=0}, setPainted:(n)=>{lr=n}, getState:()=>state }`,
   ].join('\n')
   const proxy = new Proxy(state, {
     has: () => true,
@@ -316,6 +419,7 @@ function makeHarness(options = {}) {
   api.state = state
   return { api, state, bots, botRows, normalRows, rows, pendingBoot, fastBoot, tailHit, stampOf,
     workspacesHost, messagesBox, beacons, historyCalls, tailsCalls, tick, bootRows, bootTails, bootOverlay, bootFail, bootNote,
+    paints, overlayCalls: () => ({ show: overlayShows, hide: overlayHides }), eventSources: FakeEventSource.instances,
     setHistoryHasMore: (v) => { historyHasMore = v },
     setFailHistory: (v) => { failHistory = v },
     setTailsFor: (fn) => { state.tailsFor = fn },
@@ -563,4 +667,132 @@ test('占位行按既有契约区分渲染与同步：无戳 BOT 行可点可读
   assert.deepEqual(after.bot, { v: 1, f: 1, e: 0, m: 0 }, 'b-real 到齐后 BOT 账本就绪；无戳占位始终不计')
   assert.deepEqual(after.ws, { v: 2, f: 2, e: 0, m: 0 })
   assert.equal(api.visibleRowsReady(), true, '有戳真实行到齐即放行，不被无戳 BOT 占位或 ghost 挡住')
+})
+test('缓存回写：进过的最新对话回主页重进，首帧完整；旧包缺最新消息不算 fresh', async () => {
+  const h = makeHarness({ botCount: 0, normalCount: 1 })
+  const { api, state, tailsCalls } = h
+  const STAMP = 12305
+  const OLD = NOW - 4 * 3600 * 1000
+  const oldPack = Array.from({ length: 22 }, (_, k) => userMsg('旧-' + (k + 1), k + 1, OLD + k * 1000))
+  const newest = userMsg('最新一句话', STAMP, NOW - 60000)
+  const fullPack = oldPack.concat([newest])
+  const row = h.rows[0]
+  assert.ok(row && row.sessionId === 'n0', 'normalCount=1 的真实行存在')
+  row.projections.asOfSeq = STAMP
+  row.updatedAt = NOW - 60000
+  api.applyBootData({ ...h.fastBoot, tails: {} })
+  // 首绘自动腿：桥按现场形状回旧包（缺最新 user）但 stamp=行戳——poolFresh 误绿的原料。
+  // 桥真实形状：updatedAt 取自同一行（=行 updatedAt 新值），但包内最新消息仍是 4 小时前的旧回复。
+  state.tailsFor = () => ({ updatedAt: NOW - 60000, seq: STAMP, lastMessageAt: OLD + 21000, events: oldPack })
+  api.renderWorkspaces()
+  await settle()
+  assert.deepEqual(tailsCalls, [['n0']], '主页自动尾巴腿只发这一行')
+  const cached = api.tailCache.get('n0')
+  assert.ok(cached && cached.filled && cached.pack.length > 0, '旧尾巴包进入 tailCache（量高按屏裁过）')
+  assert.ok(!api.tFresh('n0', STAMP), '旧包确认时刻早于行 updatedAt，tFresh 拒绝把它当新鲜')
+
+  // 进会话：history 快照补最新后 applyHistory 的 kT 把整包回写 tailCache。
+  state.streamEvents = oldPack.slice()
+  state.activeSession = 'n0'
+  await api.applyHistory({ events: fullPack, projections: {}, hasMore: false }, null, true)
+  const back = api.tailCache.get('n0')
+  assert.ok(back.pack.some((e) => e.event.seq === STAMP), 'history 到账后最新消息回写 tailCache')
+  assert.ok(api.tFresh('n0', STAMP), '回写后 tFresh 认这份包为新鲜')
+  const fresh = api.tFresh('n0', STAMP)
+  assert.ok(fresh && fresh.pack.some((e) => e.event.data.message.content[0].text === '最新一句话'), '重进首帧的原料包含最新消息')
+})
+
+test('paintInstantSession 新鲜路径不再画旧包：包确认时刻早于行 updatedAt ⇒ poolFresh 假', async () => {
+  const h = makeHarness({ botCount: 0, normalCount: 1 })
+  const { api, state } = h
+  const STAMP = 12305
+  const OLD = NOW - 4 * 3600 * 1000
+  const oldPack = [userMsg('旧-1', 1, OLD), userMsg('旧-2', 2, OLD + 1000)]
+  const row = h.rows[0]
+  assert.ok(row && row.sessionId === 'n0', 'normalCount=1 的真实行存在')
+  row.projections.asOfSeq = STAMP
+  row.updatedAt = NOW - 60000
+  api.applyBootData({ ...h.fastBoot, tails: {} })
+  state.tailsFor = () => ({ updatedAt: NOW - 60000, seq: STAMP, lastMessageAt: OLD + 1000, events: oldPack })
+  api.renderWorkspaces()
+  await settle()
+  assert.ok(!api.tFresh('n0', STAMP), '缺最新消息的旧包不得自称 fresh')
+})
+
+const msgText = (m) => ((m && m.blocks) || []).map((b) => b.text || '').join('')
+const LATEST_TEXT = '07:57 的最新消息'
+async function openOldThenLeave(h) {
+  const { api, state, beacons } = h
+  const STAMP = 12305, OLD = NOW - 4 * 3600 * 1000
+  const oldPack = Array.from({ length: 22 }, (_, k) => userMsg('旧-' + (k + 1), k + 1, OLD + k * 1000))
+  const newest = userMsg(LATEST_TEXT, STAMP, NOW - 60000)
+  const row = h.rows[0]
+  row.projections.asOfSeq = STAMP
+  row.updatedAt = NOW - 60000
+  api.applyBootData({ ...h.fastBoot, tails: {} })
+  // 桥真实形状：updatedAt 取自行（新），包内最新消息仍是 4 小时前的旧回复——现场 22 条旧包 + 新戳。
+  state.tailsFor = () => ({ updatedAt: NOW - 60000, seq: STAMP, lastMessageAt: OLD + 21000, events: oldPack })
+  api.renderWorkspaces()
+  await settle()
+  assert.ok(!api.tFresh('n0', STAMP), '旧包即使带新 updatedAt/行戳，也因最新消息太旧不得自称 fresh')
+  const od0 = beacons.filter((b) => b && b.tag === 'openDecision').length
+  await api.openSession('n0', '网关')
+  await settle()
+  const od = beacons.filter((b) => b && b.tag === 'openDecision').slice(od0)
+  assert.equal(od.length, 1, '首开只发一条 openDecision')
+  assert.equal(od[0].detail.reason, 'painted_from_cache', '缺最新消息的旧包首开不得标 painted_first')
+  assert.equal(od[0].detail.painted, true, '旧缓存仍立即上屏，不弹同步遮罩')
+  assert.equal(h.overlayCalls().show, 0, '首开未弹同步遮罩')
+  assert.ok(h.messagesBox.__last.some((m) => msgText(m).includes('旧-')), '首开先画旧缓存')
+  assert.ok(!h.messagesBox.__last.some((m) => msgText(m).includes(LATEST_TEXT)), '首开首帧尚无最新消息（现场）')
+  return { STAMP, OLD, oldPack, newest, od }
+}
+async function leaveAndReopen(h, STAMP) {
+  const { api, state, beacons, messagesBox } = h
+  await api.showSessionList()
+  assert.equal(state.activeSession, null, '回主页 activeSession 已清')
+  assert.equal(state.streamEvents.length, 0, '回主页确实清了 streamEvents（现场前提）')
+  assert.equal(state.olderEvents.length, 0, 'olderEvents 也清空')
+  assert.ok(api.tailCache.get('n0').pack.some((e) => e.event.seq === STAMP), '回主页后唯一原料 tailCache 已含最新消息')
+  const paintStart = h.paints.length, tailStart = h.tailsCalls.length, overlayStart = h.overlayCalls().show
+  const od0 = beacons.filter((b) => b && b.tag === 'openDecision').length
+  await api.openSession('n0', '网关')
+  await settle()
+  const od = beacons.filter((b) => b && b.tag === 'openDecision').slice(od0)
+  assert.equal(od.length, 1, '重进只发一条 openDecision')
+  assert.equal(od[0].detail.reason, 'painted_first', '回写后的缓存才是 painted_first')
+  assert.equal(od[0].detail.poolFresh, true, '重进 poolFresh 真')
+  const newPaints = h.paints.slice(paintStart)
+  assert.ok(newPaints.length >= 1, '重进确有首帧绘制')
+  assert.ok(newPaints.every((msgs) => msgs.some((m) => msgText(m).includes(LATEST_TEXT))), '重进后每一次绘制都含最新消息，不出现旧→新替换/缺气泡')
+  assert.ok(newPaints[0].some((m) => msgText(m).includes('旧-')), '重进首帧同时有旧消息')
+  assert.ok(messagesBox.__last.some((m) => msgText(m).includes(LATEST_TEXT)), '重进后 DOM 含最新消息')
+  assert.equal(h.overlayCalls().show, overlayStart, '重进零遮罩：showSyncOverlayFor 零新增')
+  assert.equal(h.tailsCalls.length, tailStart, '重进不再发 session.tails（缓存即完整）')
+}
+
+test('回主页重进（history 补到）：首开旧包不标 painted_first，最新到账回写缓存，重进首帧完整且零遮罩', async () => {
+  const h = makeHarness({ botCount: 0, normalCount: 1 })
+  const { STAMP, newest } = await openOldThenLeave(h)
+  await new Promise((r) => setTimeout(r, 600))
+  await h.api.applyHistory({ events: [newest], projections: {}, hasMore: false }, null, false)
+  await settle()
+  assert.ok(h.api.tailCache.get('n0').pack.some((e) => e.event.seq === STAMP), '0.5–1s 补到的最新消息进入 tailCache')
+  assert.ok(h.api.tFresh('n0', STAMP), '回写后 tFresh 认新鲜')
+  assert.ok(h.messagesBox.__last.some((m) => msgText(m).includes(LATEST_TEXT)), 'history 到账后对话已显示最新消息')
+  await leaveAndReopen(h, STAMP)
+})
+
+test('回主页重进（stream snapshot 补到）：补到进缓存，重进首帧完整、零等待、零遮罩', async () => {
+  const h = makeHarness({ botCount: 0, normalCount: 1 })
+  const { STAMP, newest } = await openOldThenLeave(h)
+  const src = h.eventSources[h.eventSources.length - 1]
+  assert.ok(src && !src.closed, '首开已连上实时 stream')
+  await new Promise((r) => setTimeout(r, 600))
+  src.emit('snapshot', { records: [newest], projections: {}, hasMore: false })
+  await settle()
+  assert.ok(h.api.tailCache.get('n0').pack.some((e) => e.event.seq === STAMP), 'stream snapshot 补到的最新消息进入 tailCache')
+  assert.ok(h.api.tFresh('n0', STAMP), '回写后 tFresh 认新鲜')
+  assert.ok(h.messagesBox.__last.some((m) => msgText(m).includes(LATEST_TEXT)), 'stream 到账后对话已显示最新消息')
+  await leaveAndReopen(h, STAMP)
 })

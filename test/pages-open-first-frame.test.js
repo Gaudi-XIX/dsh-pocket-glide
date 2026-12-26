@@ -39,7 +39,7 @@ function makeOpenSession(options = {}) {
     Error, RegExp, setTimeout, clearTimeout, parseInt, parseFloat, isNaN,
     activeSession: null,
     openSeq: 0,
-    tailArmedAt: {},
+    tailArmedAt: options.freshPacket ? { s1: 11 } : {},
     tailReadyAt: options.freshPacket ? { s1: 11 } : {},
     tailPending: new Set(),
     sessionSummaries: [{ sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 11 }],
@@ -105,7 +105,7 @@ function makeOpenSession(options = {}) {
       return true
     },
   })
-  const openSession = new Function('scope', `with(scope){const openSession=async ${body};return openSession}`)(proxy)
+  const openSession = new Function('scope', `with(scope){${extractFunction(js, 'tFresh')};const openSession=async ${body};return openSession}`)(proxy)
   return { openSession, calls, state }
 }
 

@@ -120,6 +120,8 @@ function buildPollSandbox(state = {}) {
     connectionMode=${JSON.stringify(state.mode ?? 'tunnel')}
     ${helpers}
     function noteHostClock(){}
+    // 页面新增 kT（历史/流式到账回写 tailCache）；本夹具只验传输与批绘，回写为 no-op。
+    function kT(){}
     const streamWatermarks=new Map()
     function noteStreamRecovery(){world.noteRecovery+=1}
     function notifyStreamDown(){world.notifyDown+=1}

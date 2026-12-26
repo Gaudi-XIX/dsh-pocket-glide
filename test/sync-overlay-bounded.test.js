@@ -270,7 +270,7 @@ const REAL_FUNCTIONS = [
   'clearTranscript', 'showTranscriptRetry', 'retryTranscriptLoad', 'transcriptSlotLabel',
   'paintMessages', 'paintInstantHistory', 'paintInstantSession',
   'clearSkeletonWatchdog', 'armSkeletonWatchdog',
-  'openSession', 'loadHistory', 'lhJob',
+  'openSession', 'loadHistory', 'lhJob', 'tFresh',
 ].map((name) => extractFunction(js, name)).join('\n')
 
 const SANDBOX_SRC = `
@@ -351,7 +351,9 @@ const SANDBOX_SRC = `
     tailCache.clear()
     for(const [id,entry] of cfg.tailCache||[])tailCache.set(id,entry)
     for(const key of Object.keys(tailReadyAt))delete tailReadyAt[key]
+    for(const key of Object.keys(tailArmedAt))delete tailArmedAt[key]
     Object.assign(tailReadyAt,cfg.tailReadyAt||{})
+    Object.assign(tailArmedAt,cfg.tailReadyAt||{})
     if(cfg.connectionMode)connectionMode=cfg.connectionMode
     if(cfg.streamEvents)streamEvents=cfg.streamEvents
   }
