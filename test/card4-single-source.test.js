@@ -97,10 +97,10 @@ test('card4 the page script has no second fill for the messages cell', async () 
     const appJs = await (await httpFetch(t.base + src[1], { headers: { cookie } })).text()
     // 页脚本对第四格只剩 ovData 的阶梯读（从 stageSummary.messages 读入 ovState），
     // 不允许任何自算写入（旧「空集写 0 / 求和写格」两条已删，判据②页侧）。
-    const writes = appJs.match(/ovState\[3\]=/g) || []
-    assert.equal(writes.length, 1, 'ovState[3] 只剩 ovData 阶梯读这一处，无自算写入')
-    assert.match(appJs, /ovState\[3\]=n\(/, '唯一读路：stageSummary.messages 进阶梯')
-    assert.doesNotMatch(appJs, /ovState\[3\]=0/, '假 0 写入已删（判据⑤）')
+    assert.equal((appJs.match(/const tS=\{/g) || []).length, 1, '页内只有一套真实阶段读数')
+    assert.equal((appJs.match(/ovState\[3\]=/g) || []).length, 0, '旧静态计数槽已撤，不再有第二套读数')
+    assert.match(appJs, /const n=blk\.f\+blk\.e/, '最新内容行分子=f+e')
+    assert.match(appJs, /if\(blk\.v>tS\.tailsD\)tS\.tailsD=blk\.v/, '分母=v')
     assert.doesNotMatch(appJs, new RegExp(['reentry', 'Tails'].join('')), '重进尾巴腿已整体退役（判据 2）')
   } finally {
     await t.stop()

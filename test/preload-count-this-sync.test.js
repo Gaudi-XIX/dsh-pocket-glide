@@ -138,10 +138,12 @@ test('④ 预载集合里一条尾巴报错 ⇒ 卡片留白，存底也不留�
 test('⑤ 两入口同源：嵌入文档只写一处，PIN 页不写、验完直接导航', () => {
   const embedded = renderMobilePage({ locale: 'zh' })
   const pin = renderPairingPinPage('zh')
-  assert.equal((embedded.match(/ovState\[3\]=n\(s&&s\.messages\)/g) || []).length, 1,
-    '嵌入文档里这一格只有一个赋值点，读的就是桥下发的 stageSummary.messages')
-  assert.equal((pin.match(/ovState\[3\]=/g) || []).length, 0,
-    'PIN 页没有阶梯：不自算、也不写这一格')
+  assert.equal((embedded.match(/const tS=\{/g) || []).length, 1,
+    '嵌入文档只有一套真实阶段读数（tS），四行都从它取')
+  assert.equal((embedded.match(/ovState\[3\]=/g) || []).length, 0,
+    '旧的静态计数槽已撤，卡面不再读 stageSummary.messages')
+  assert.equal((pin.match(/data-k="list"/g) || []).length, 0,
+    'PIN 页没有四行真实阶段卡')
   assert.ok(pin.includes("location.replace('/')"),
     'PIN 页验完直接进主页，读的是同一次投影，两个入口不会各说各的数')
 })

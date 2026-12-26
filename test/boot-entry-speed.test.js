@@ -50,9 +50,8 @@ test('t4: cacheOnly never touches the host', async () => {
 
 test('t5: the numbers gate paints while the entry gate stays shut', () => {
   assert.match(pageSrc, /const ovNumbers=/)
-  // 2026-12-04：分支 3 没有阶梯，ovData 只写 ovState，屏上仍是空白（验收 walk8 逐帧全空）。
-  // 数字门现在直接写格子。
-  assert.match(pageSrc, /if\(ovNumbers\(bootSummary\)\)ovPaint\(bootSummary\)/)
+  // 2026-12-04：分支 3 没有阶梯，旧实现屏上仍是空白；现在 tSay 写真实阶段行。
+  assert.match(pageSrc, /oA\(\);tS\.on=1;tSay\(tStat\(\)\)/)
   assert.match(pageSrc, /\}else if\(bootOv\)\{/)
   assert.match(pageSrc, /const ovEnter=\(\)=>\{if\(ovPendBlk\(\)\)return;gKick\('enter'\)\};/)
 })
@@ -127,18 +126,18 @@ test('t15: the full-summary card paints all four cells before the ladder runs', 
   const at = pageSrc.indexOf('if(bootOv&&ovSummary&&!p){')
   assert.ok(at > 0, 'the full-summary branch is in the shipped card')
   const seg = pageSrc.slice(at, at + 900)
-  const painted = seg.indexOf('ovPaint();')
+  const painted = seg.indexOf('tSay(tStat());')
   const ladder = seg.indexOf('ladderRun(')
-  assert.ok(painted > 0 && ladder > painted, 'ovPaint writes the four cells in the reveal frame, before the ladder')
+  assert.ok(painted > 0 && ladder > painted, 'tSay writes the four real-stage cells in the reveal frame, before the ladder')
 })
 
 test('t11: the fast reconcile enters only on team + full summary, after painting the cells', () => {
   // 2026-12-10（本卡）：ovEnter 仍过门，gated 返回后要补一手 ovPendingSettle，否则 return 吞掉 :4181。
   // 2026-12-25：带 team 但尾巴未齐的 fast boot 也要先 applyBootData（清 bwp），
   // 完整摘要只决定能否直接 enter；否则 bwp 钉死在 pending，收卡门永远不放行。
-  assert.match(pageSrc, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;ovPaint\(sm\)\}/)
+  assert.match(pageSrc, /if\(t\|\|b\.botPending==0\)\{applyBootData\(b\);boot=b;.*tSay\(tStat\(\)\)\}/)
   assert.match(pageSrc, /if\(t&&sm&&ovFull\(sm\)\)\{ovEnter\(\);return\}/)
-  assert.match(pageSrc, /const ovPaint=\(s\)=>\{if\(s\)ovData\(s\)/)
+  assert.match(pageSrc, /const bootLock=i=>/)
 })
 
 test('t6: a full summary dismisses the card at once', () => {
@@ -180,6 +179,7 @@ test('t12: the shipped reconcile is one shot — one /api/boot?fast=1, then stop
       'var ovEnter=()=>{sink.entered+=1;bootPollStop();bootOv.hidden=true};',
       'var ovPendingSettle=()=>{sink.pending+=1;bootPollStop();bootOv.hidden=true};',
       'var applyBootData=()=>{};',
+      'var tStat=()=>({v:0,f:0,e:0,m:0});var tSay=(s)=>{sink.painted.push({messages:s&&s.messages})};',
       'var $=()=>({textContent:\'\',innerHTML:\'\'});',
       'var L={coldReturn:[\'one\'],hostStarting:\'host\'};',
       'var window={__POCKET_BOOT_STATE__:\'syncing\',addEventListener(){}};',
@@ -200,7 +200,7 @@ test('t12: the shipped reconcile is one shot — one /api/boot?fast=1, then stop
   assert.equal(fullRun.sink.answers, 1, 'exactly one request, not a cadence')
   assert.equal(fullRun.sink.entered, 1, 'the trustworthy payload enters the landing')
   assert.equal(fullRun.sink.pending, 0, 'no pending exit after a full payload')
-  assert.deepEqual(fullRun.sink.painted.map((p) => p.messages), [12], 'the full summary is painted before entering')
+  assert.equal(fullRun.sink.painted.length, 1, 'the real-stage writer runs in the reveal frame before entering')
   assert.ok(fullRun.sink.at[0] < 100, 'the one shot fires on the next turn: ' + fullRun.sink.at[0])
 
   const partialRun = makeRunner()
@@ -212,7 +212,7 @@ test('t12: the shipped reconcile is one shot — one /api/boot?fast=1, then stop
   assert.equal(partialRun.sink.answers, 1, 'a team-less payload triggers no second request')
   assert.equal(partialRun.sink.pending, 1, 'the pending exit closes the card')
   assert.equal(partialRun.sink.entered, 0, 'no entry without team')
-  assert.equal(partialRun.sink.painted.length, 1, 'the numbers that exist are painted once')
+  assert.equal(partialRun.sink.painted.length, 0, 'team-less payload paints no stageSummary counts; progress waits for real rows')
 })
 
 test('t7: the fast reconcile is one shot — 0 ms first beat, no cadence in the shipped page', () => {

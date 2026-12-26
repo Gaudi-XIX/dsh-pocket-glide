@@ -102,6 +102,8 @@ function runPollBlock(fixtures) {
     'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
     'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',
     'var ovPaint=(s)=>{sink.paint(s)};',
+    'var tStat=()=>({v:0,f:0,e:0,m:0});',
+    'var tSay=(s)=>{sink.paint(s)};',
     'var ovEnter=()=>{sink.enter();bootOv.hidden=true};',
     'var ovPendingSettle=()=>{sink.pending();bootOv.hidden=true};',
     outer,
@@ -220,7 +222,7 @@ test('AC1c the page self-heals: one trustworthy fast payload settles the card', 
   assert.equal(entered, 1, 'the full payload enters the landing')
   assert.equal(pending, 0, 'no pending exit when the trustworthy payload arrived')
   assert.equal(bootOv.hidden, true)
-  assert.equal(note.textContent, '宿主正在启动，正在同步会话清单…（会自动继续）', 'the syncing copy opens on the card')
+  assert.equal(note.textContent, undefined, 'one-shot poll writes no bootNote; the card main script owns the neutral copy')
 })
 
 test('AC1c-b one shot only: a team-less fast payload paints numbers, settles pending, stops', async () => {
@@ -251,7 +253,7 @@ test('AC1c-b one shot only: a team-less fast payload paints numbers, settles pen
   await tick.fn()
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(fetches, 1, 'exactly one /api/boot?fast=1')
-  assert.equal(painted.length, 1, 'the numbers that really exist get painted')
+  assert.equal(painted.length, 0, 'team-less payload paints no stageSummary counts; real progress is tSay after applyBootData')
   assert.equal(pending, 1, 'no team means the pending exit, not a fake entry')
   assert.equal(entered, 0, 'no entry on a team-less payload')
   assert.equal(timers.length, 0, 'nothing is rescheduled after the one shot')

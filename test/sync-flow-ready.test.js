@@ -1,7 +1,7 @@
 // 收卡门验收（2026-12-24 ui-sync-flow-ready）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { renderMobilePage, botToPocketRows } from '../lib/pages.js'
+import { renderMobilePage, bootPocketRows } from '../lib/pages.js'
 
 const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
 const L = JSON.parse(SHIPPED.match(/^const L=(\{.*\});/m)[1])
@@ -50,10 +50,11 @@ function makePage(options = {}) {
     now = end
   }
   // 假 DOM：四步卡 + 可冒泡点击 + 失败块按钮
-  const specs = botToPocketRows(true)
+  const specs = bootPocketRows(true)
   const steps = specs.map((spec) => {
-    const cell = { textContent: spec.blank ? '' : (spec.start || '0' + spec.unit), dataset: spec.blank ? { unit: spec.unit, blank: '1' } : { unit: spec.unit }, _final: false, _scan: null }
+    const cell = { textContent: spec.blank ? '' : (spec.start || '0' + spec.unit), dataset: spec.blank ? { unit: spec.unit, blank: '1', ...(spec.prog ? { prog: '1' } : {}) } : { unit: spec.unit }, _final: false, _scan: null }
     const row = { _final: false, _active: false, _done: false, querySelector: (s) => (s === '.bsc' ? cell : null), classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on }, contains: (n) => (n === 'is-active' ? row._active : row._done) } }
+    cell.parentNode = row
     return { spec, row, cell }
   })
   const beacons = []
@@ -69,7 +70,7 @@ function makePage(options = {}) {
     return div
   }
   const card = { parentNode: null, children: [], appendChild(el) { el.parentNode = card; card.children.push(el) }, removeChild(el) { card.children = card.children.filter((c) => c !== el); el.parentNode = null } }
-  const overlay = { hidden: false, listeners: [], addEventListener(type, fn) { if (type === 'click') overlay.listeners.push(fn) }, querySelector(sel) { return sel === '.card' ? card : null }, querySelectorAll(sel) { return sel === '.boot-step' ? steps.map((s) => s.row) : [] } }
+  const overlay = { hidden: false, listeners: [], addEventListener(type, fn) { if (type === 'click') overlay.listeners.push(fn) }, querySelector(sel) { if (sel === '.card') return card; const m = /\.bsc\[data-k="([^"]+)"\]/.exec(sel); return m ? (steps.find((s) => s.spec.key === m[1]) || {}).cell || null : null }, querySelectorAll(sel) { return sel === '.boot-step' ? steps.map((s) => s.row) : [] } }
   card.parentNode = overlay
   const bootNote = { textContent: '' }, listError = { textContent: '' }
   const rowEls = rows.map((r) => ({ getAttribute: () => r.sessionId, querySelector: () => null }))
@@ -115,9 +116,9 @@ function makePage(options = {}) {
     extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
     tailHelpers(SHIPPED),
     extractFunction(SHIPPED, 'ladderRun'),
-    `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;`,
+    `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;tS.list=1;`,
     cardSource(),
-    `return {ovFail,ovState,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
+    `return {ovFail,tS,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
   ].join('\n')
   const make = new Function(
     'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
@@ -144,9 +145,10 @@ const start = async (h) => {
 test('冷开 84 行：10 个预载不够收卡，门循环 60+14 补齐；四格真值、末行未就绪，全部新鲜后收卡并上报 bootRelease', async () => {
   const h = makePage()
   assert.equal(h.overlay.hidden, false, '卡出生可见')
-  assert.deepEqual(h.ovState, [4, 3, 84, 10, -1], '四格只写本次 stageSummary 真值，末行未就绪留 -1')
-  assert.deepEqual(h.steps.slice(0, 4).map((s) => s.cell.textContent), ['4 个 BOT 与群', '3 个工作区', '84 个会话', '10 条消息'])
-  assert.equal(h.steps[4].cell.textContent.includes(L.ready), false, '等待期间末行不写已就绪')
+  assert.equal(h.steps.length, 4, '主位四行真实阶段')
+  assert.equal(h.steps[0].cell.textContent, '84/84', '清单到手即满')
+  assert.equal(h.steps[1].cell.textContent, '10/84', '10 个预载尾巴 / 84 行')
+  assert.equal(h.steps[2].row.hidden, true, '补齐阶段未开始时不出现')
   await start(h)
   const asked = h.calls.flat()
   assert.equal(h.calls.length, 8, '首次 6 批 + 再次进入 2 批：6×10 后补 14')
@@ -157,6 +159,7 @@ test('冷开 84 行：10 个预载不够收卡，门循环 60+14 补齐；四格
   assert.equal(h.tailCache.size, 84, '缓存容下全部 84 个新鲜包')
   assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, bot: { v: 0, f: 0, e: 0, m: 0 }, ws: { v: 84, f: 84, e: 0, m: 0 } }, '只有全部新鲜才 m=0')
   assert.equal(h.overlay.hidden, false, '门通过只推末行阶梯，尚未隐藏')
+  assert.equal(h.steps[1].cell.textContent, '84/84', '全部尾巴到齐后进度满格')
   h.tick(1000)
   assert.equal(h.overlay.hidden, true, '末行停留结束收卡')
   const rel = h.beacons.find((b) => b.tag === 'bootRelease')
@@ -245,7 +248,7 @@ test('A 类纯慢：12 秒只换中性文案，卡不收、无失败块，失败
   assert.ok(h.calls.length > 0, '已发出尾巴请求')
   assert.equal(h.overlay.hidden, false)
   h.tick(12000)
-  assert.equal(h.bootNote.textContent, L.slowSyncing, '12 秒到点换 slowSyncing')
+  assert.equal(h.bootNote.textContent, L.enterPocket, '12 秒到点也只留中性一句')
   assert.equal(h.overlay.hidden, false, '慢不是失败，继续留卡')
   assert.equal(h.failureDiv, null, 'A 类没有重试按钮')
   assert.equal(Object.keys(h.tailSettled).length, 0, '不写任何假终态')
@@ -256,7 +259,7 @@ test('C 类顶层数据失败：ovFail 走既有 fail-closed 收起且不写已�
   const h = makePage()
   h.ovFail()
   assert.equal(h.overlay.hidden, true)
-  assert.equal(h.ovState[4], -1, '不得宣称已就绪')
+  assert.equal(h.tS.ready, 0, '不得宣称已就绪')
   assert.equal(h.failureDiv, null, '不新增 B 类重试块')
   assert.equal(h.beacons.find((b) => b.tag === 'bootRelease').detail.trigger, 'fail')
 })

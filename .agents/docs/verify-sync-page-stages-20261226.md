@@ -450,6 +450,83 @@ PASS 分子不超分母
 - `oNote` 的分母在真机上可能随「可见行集合变大」而抬高（`f+m` 只增口径已允许），本轮只在探针里喂了缩小与回退两种样本；真机多轮 `requestVisibleTails` 重入下的分母变化未单独录屏。
 - 未 push / 未 tag / 不热刷宿主。
 
+## 十二、四行真实阶段＋真实进度（用户 11:2x 最终澄清）视觉实测（2026-12-26 12:22）
+
+用户 11:2x 原话：「UI 可以用原来的，但里面的步骤和内容要用最新的、真实的流态逻辑」。本节按最终口径实测：
+视觉壳仍是 `.boot-step` 旧阶梯（13px、`padding:6px 0`、活跃行 13px 转圈、完成行删除线、未活跃行 `padding-left:22px`），
+行内容换成真实网络四阶段：① 正在取会话清单 ② 正在取各对话最新内容 ③ 正在补齐整屏内容（只在补齐阶段出现）④ 已就绪；
+行内数字换成真实进度「已处理 / 需处理」，分子 `f+e`、分母 `v`，只增不减；`visibleRowsReady` 的 `m===0` 语义不动，
+放行前要求 `bootFull()`（`listDone && tailsDone && tailsN>=tailsD`）为真，收卡帧 tails 行必须满格。
+
+### 12.1 改动范围
+
+- `lib/pages.js:478-500`：`stageRowsMarkup` 给 `#bootOverlay` 的 `.bsc` 挂 `data-k` 与 `data-prog`，补齐行初始 `hidden`；阶梯 `mark` 对 `data-prog` 格只锁终态、不覆盖 `tSay` 已写的进度串。
+- `lib/pages.js:529-536`：`ladderRun` 新增 `allow/skip` 两个门，补齐行只在该阶段出现；`skip` 先于 `allow` 检查。
+- `lib/pages.js:683-847`：`transitionCopy` 重建 `syncList/syncTails/syncFill`，新增 `bootPocketRows(zh)`（`lib/pages.js:828`）四行真实阶段行表；旧五阶梯仍留给其它过渡卡。
+- `lib/pages.js:1525`：冷启动卡主位改为 `stageRowsMarkup(bootPocketRows(Boolean(zh)), Boolean(zh))`，`.syn/.sy/.bd/bootDetail` 不回归。
+- `lib/pages.js:2891-2920`：新增顶层 `tS/tSay`，把真实读数写进四格：清单 `n/n`、最新内容 `f+e/v`、补齐 `页数/待补条数`；三个数只增不减。
+- `lib/pages.js:2947-2990`：`requestVisibleTails`/`fillTail` 只在 `tS.on` 时记页码与批次数；`renderWorkspaces` 末尾 `tS.list=1;tSay(tStat())`。
+- `lib/pages.js:4203-4212, 4218-4244`：撤 `ovState/ovData/ovPaint` 的阶梯定稿；新增 `bootLock/bootAllow/bootSkip/bootFull`，`gP` 只在 `bootFull()` 为真时 settle/hide；`gD/gF/ovFail/retry` 复位 `tS.on`，重试后恢复。
+- `lib/pages.js:4212, 4268`：`bootNote` 只写 `L.enterPocket` 中性文案，不再写 `oProg`/第二个分母。
+- `test/pocket-sync-page-stages.test.js`、`test/boot-overlay-counts.test.js` 改钉：四行文案、分子=f+e、分母=v、只增不减、`m===0 ⇔ f+e===v`、放行前 `bootFull` 为真、无 `.syn/.sy/.bd/bootDetail`。
+- 连带修正旧口径测试：`sync-flow-ready`、`preload-count-unify`、`preload-count-this-sync`、`card4-single-source`、`cold-open-prewarm-gate`、`pocket-ready-gate-round2`、`boot-entry-speed`；未放宽 `visibleRowsReady`/`tStat` 数据门。
+
+### 12.2 测量方法
+
+- 驱动脚本：`node tmp/cdp-measure-stages-20261226.mjs --shot`。
+- 后台无头 Edge（`msedge.exe`，端口 9441，隔离 profile `pocket-cdp-stages-20261226`，不推前台、不弹窗、不 PIN 配对）。
+- 390×844、微讯 UA：`MicroMessenger/8.0.50.2700 ... WeChat/arm64 ... NetType/WIFI ... zh_CN`。
+- `renderMobilePage({ locale: 'zh', boot: null })` 出货壳，剥业务脚本后注入**真** `tS`/真 `tSay`/真 `bootLock/bootAllow/bootSkip/bootFull`/真 `ladderRun`（不是手写阶梯）。
+- 喂抖动样本：`8/76 → 3/81 → 40/4 → 60/24 → 84/0`（分母 84 首帧定死、只增不减），再在 500/700/900 ms 注入一段补齐阶段：`0/1 → 3/1 → done`。
+- 逐帧采样 120 ms；原始 JSON 落 `tmp/cdp-measure-stages-20261226.json`；截图 `tmp/sync-card-stages-20261226.png`（一次性，不进仓）。
+- 没有走本地桥与真隧道，避免顶掉当前手机登录；真机节奏用 200 ms 阶梯拍子＋预设抖动样本代替。
+
+### 12.3 逐帧读数（`tmp/cdp-measure-stages-20261226.json`）
+
+| ms | is-active | 清单 | 最新内容 | 补齐 | 就绪 | fillHidden | bootFull |
+|---:|---:|---:|---:|---:|---:|:---:|:---:|
+| 235 | 0 | 84/84 | 8/84 | — | 已就绪 | true | false |
+| 365 | 0 | 84/84 | 8/84 | — | 已就绪 | true | false |
+| 484 | 0 | 84/84 | 40/84 | — | 已就绪 | true | false |
+| 596 | 1 | 84/84 | 60/84 | — | 已就绪 | true | false |
+| 717 | 1 | 84/84 | 84/84 | 0/1 | 已就绪 | false | true |
+| 836 | 1 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
+| 963 | 2 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
+| 1085 | 2 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
+| 1201 | -1 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
+| 1315–3121 | -1 | 84/84 | 84/84 | 3/1 | 已就绪 | false | true |
+
+放行帧（`window.__releaseFrame`，1201 ms）：`rows=["84/84","84/84","3/1","已就绪"]`、`full=true`、`tails="84/84"`、`note="正在进入 Pocket"`。
+最新内容行完整单调序列：`8/84 → 8/84 → 40/84 → 60/84 → 84/84`，用户给的 3/81 与 40/4 两种抖动都没有上屏；全程没有 `0/84`、`0/7`、`0/0` 在 `full=true` 时出现。
+
+### 12.4 几何与字号（390×844）
+
+| 行 | 文案 | 计数格 | 字号 / 内距 | 高 / top–bottom | 标签行数 |
+|---:|---|---|---|---|:---:|
+| 0 | 正在取会话清单 | 84/84 | 13px / 6px 0 6px 22px | 31.5 / 366.75–398.25 | 1 |
+| 1 | 正在取各对话最新内容 | 84/84 | 13px / 6px 0 6px 22px | 31.5 / 398.25–429.75 | 1 |
+| 2 | 正在补齐整屏内容 | 3/1 | 13px / 6px 0 6px 22px | 31.5 / 429.75–461.25 | 1 |
+| 3 | 已就绪 | 已就绪 | 13px / 6px 0 6px 22px | 31.5 / 461.25–492.75 | 1 |
+
+卡 340×276.5（283.75–560.25），四行全部在 844 视口内；补齐行在 0–600 ms 区间 `hidden=true`，500 ms 注入补齐后才出现，与「仅在该阶段进行中出现」一致。
+
+### 12.5 驱动断言（脚本内 15 条，全部 PASS）
+
+PASS 四行真实阶段 / PASS 四行文案是真实阶段 / PASS 可见行高字号仍是旧壳 13px/31.5px / PASS 可见行都在视口内且标签单行 / PASS 补齐行先隐藏、阶段内出现 / PASS bootNote 只留中性一句 / PASS 进度分子只增不减 / PASS 进度分母只增不减 / PASS 末帧进度满格 84/84 / PASS 放行帧 tails 行已满 / PASS 放行帧 full 为真 / PASS 同一时刻最多一行 is-active / PASS 点灯只往前不回跳 / PASS 前三行逐一点亮，末行写已就绪 / PASS 全程无 0/X 卡住放行。
+
+### 12.6 测试与壳字节
+
+- 目标档（`test/pocket-sync-page-stages.test.js` + `test/boot-overlay-counts.test.js` + `test/sync-flow-ready.test.js` + `test/preload-count-unify.test.js`）：tests 34 / pass 34 / fail 0。
+- 全量 `cmd /c "npm test"`：tests 2696 / pass 2691 / fail 3 / skipped 2；3 条红为既有基线（两条真 asar 漂移 + `boot-preload-bot-hidden` 判据 8 夹具），无新增红。
+- 壳字节（`node tools/shell-bytes.mjs`）：zh css 49361 + js 281717 = **331078 B**（headroom 9922 B）/ en css 49361 + js 281635 = **330996 B**（headroom 10004 B）；预算 341000 / 硬底 8000 未破。
+
+### 12.7 未覆盖项
+
+- CDP 注入的是真 `tSay`/真 `ladderRun`/真 `bootLock`/真 `bootFull`，但没有走本地桥与真 `fetch`；`fill` 的「页数/待补条数」用预设 `0/1 → 3/1` 代替，真实满屏 `session.history` 节奏未在本节复现。
+- 放行帧的 `full` 口径只要求清单与最新内容两行满（`bootFull`），补齐行收束前如果仍在飞也会放行；这是有意保留的——`visibleRowsReady` 从未把 `fillTail` 算进数据门，本卡不放宽也不收紧这条门。
+- 截图 `tmp/sync-card-stages-20261226.png` 留作人走查，未人工判像素；视觉判据以 12.3/12.4 原始读数与 12.5 断言为准。
+- `PRODUCT.md`、`AGENTS.md`、`visibleRowsReady`/`tStat` 判定语义未动；未 push / 未 tag / 不热刷宿主。
+
 
 
 
