@@ -117,6 +117,7 @@ function renderSandbox() {
     extractFunction(JS, 'visibleMessages'), extractFunction(JS, 'orderUserBubblesByTime'), extractFunction(JS, 'isMessageRow'), extractFunction(JS, 'messageKeys'),
     extractFunction(JS, 'rowStampOf'),
     extractFunction(JS, 'tFresh'),
+    extractFunction(JS, 'tCan'),
     'const tS=' + tSdecl + ';',
     extractFunction(JS, 'bootVisibleIds'),
     extractFunction(JS, 'bootLatestReady'),
@@ -229,7 +230,7 @@ test('bootVisibleIds：与 tStat 同一套过滤，noSync 只排非 BOT，st<=0 
     { sessionId: 'n1', projections: { asOfSeq: 1 } },
     { sessionId: 'bot1', projections: { asOfSeq: 2 } },
   ]
-  const body = 'const noSyncIds=new Set(["n1"]);const titleRowsOnScreen=(bot)=>bot?BOTROWS:WSROWS;' + extractFunction(JS, 'rowStampOf') + extractFunction(JS, 'bootVisibleIds') + ';return bootVisibleIds();'
+  const body = 'const noSyncIds=new Set(["n1"]);const titleRowsOnScreen=(bot)=>bot?BOTROWS:WSROWS;' + extractFunction(JS, 'rowStampOf') + extractFunction(JS, 'tCan') + extractFunction(JS, 'bootVisibleIds') + ';return bootVisibleIds();'
   const ids = new Function('WSROWS', 'BOTROWS', body)(wsRows, botRows)
   assert.deepEqual(ids, ['a', 'n1', 'bot1'], '非 BOT 的 noSync 跳过；BOT 的 n1 保留；st<=0 的 z 不进；按 id 去重')
 })
@@ -282,7 +283,7 @@ function hydrationSandbox(cached) {
     'const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=40,TAIL_BASE_KEY="dsh_pocket_tail_base";',
     'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailSettled={};let latestKeys=new Map();let lr=1;',
     'const sessionSummaries=ROWS;const noSyncIds=new Set();const titleRowsOnScreen=(bot)=>bot?[]:ROWS;const localStorage=LS;',
-    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'tFresh'), extractFunction(JS, 'bootVisibleIds'), extractFunction(JS, 'bootLatestReady'), extractFunction(JS, 'bootLatestN'), extractFunction(JS, 'bootReceived'), extractFunction(JS, 'seedLatestKeys'),
+    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'tFresh'), extractFunction(JS, 'tCan'), extractFunction(JS, 'bootVisibleIds'), extractFunction(JS, 'bootLatestReady'), extractFunction(JS, 'bootLatestN'), extractFunction(JS, 'bootReceived'), extractFunction(JS, 'seedLatestKeys'),
     'const tS=' + tSdecl + ';',
     extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'loadTailBase'), extractFunction(JS, 'tSay'),
     'return { loadTailBase, tSay, bootLatestN, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys, tS };',

@@ -57,6 +57,7 @@ function cardSandbox() {
     'function titleRowsOnScreen(){return world.sessions}',
     'function rowStampOf(s){return (s&&s.stamp)||0}',
     'function tFresh(id,st){return world.fresh.has(id)?{pack:[{}]}:null}',
+    extractFunction(js, 'tCan'),
     extractFunction(js, 'bootVisibleIds'),
     extractFunction(js, 'bootLatestReady'),
     extractFunction(js, 'bootLatestN'),
