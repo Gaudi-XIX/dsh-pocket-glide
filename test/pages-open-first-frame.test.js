@@ -199,7 +199,8 @@ test('G2/G3 shipped shape guard: entry paints the newest batch and hides the ove
   const { js } = mobilePageAssets({ locale: 'zh' })
   assert.equal(js.includes('const f=fillTail(id,poolHit&&!t);'), false, '打开对话不再 await fillTail 凑满屏（交底 2026-12-26 §四）')
   assert.equal(js.includes('Promise.race(openPrefetch?.sessionId===id?[f,openPrefetch.promise]:[f])'), false, '旧的补齐竞速等待已退役')
-  assert.equal(js.includes("painted=!!paintInstantSession()&&!!$('messages').querySelector('.message');if(painted)hideSyncOverlay()"), true, '只画最新批，画出消息即收 #syncOverlay')
+  assert.equal(js.includes("let painted=poolHit&&!sessionBlank&&paintInstantSession()&&!!$('messages').querySelector('.message')"), true, '新鲜缓存有消息立即画')
+  assert.equal(js.includes('if(painted)odSet(od.reason);'), true, 'openDecision 记 painted_first / painted_from_cache')
   assert.equal(js.includes('Promise.race([streamSnapshotReady,openPrefetch?.promise])'), true, 'prefetch races the snapshot')
 })
 

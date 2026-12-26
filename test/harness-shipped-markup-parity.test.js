@@ -66,6 +66,7 @@ function injectionHarness(html, initialHtml) {
   const body = [
     extractFunction(script, 'esc'),
     extractFunction(script, 'syncOverlayHtml'),
+    extractFunction(script, 'setChatSyncState'),
     'const transcriptHasContent=()=>false;',
     extractFunction(script, 'contentUp'),
     extractFunction(script, 'showSyncOverlay'),

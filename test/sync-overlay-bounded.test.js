@@ -62,12 +62,12 @@ function extractFunction(source, name) {
   throw new Error(`${name}: unbalanced body`)
 }
 
-const RELOAD_START = "if(e.target.closest('[data-reload]')){"
+const RELOAD_START = 'function retryTranscriptLoad(){'
 const RELOAD_END = 'armSkeletonWatchdog(activeSession);void loadHistory(true,true)}'
 const reloadAt = js.indexOf(RELOAD_START)
 const reloadEndAt = js.indexOf(RELOAD_END, reloadAt)
-assert.notEqual(reloadAt, -1, 'the [data-reload] branch must exist')
-assert.notEqual(reloadEndAt, -1, 'the [data-reload] branch must keep its shipped tail')
+assert.notEqual(reloadAt, -1, 'the retryTranscriptLoad body must exist')
+assert.notEqual(reloadEndAt, -1, 'the retryTranscriptLoad body must keep its shipped tail')
 const RELOAD_BRANCH = js.slice(reloadAt, reloadEndAt + RELOAD_END.length)
 assert.ok(RELOAD_BRANCH.includes("clearTransientError('chatError');importantErrorActive=false;lastTranscriptErr=null;"))
 
@@ -90,14 +90,26 @@ class FakeEl {
     this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false }
   }
   get innerHTML() { return this._html }
-  set innerHTML(value) { this._html = String(value) }
+  set innerHTML(value) {
+    this._html = String(value)
+    this._panels = {}
+    for (const m of this._html.matchAll(/<div data-chat-panel="(\w+)"( hidden)?>/g)) this._panels[m[1]] = !!m[2]
+  }
   get hidden() { return this._hidden }
   set hidden(value) {
     this._hidden = Boolean(value)
     if (!this._hidden && this.trackShow) this.everShown = true
   }
   querySelector(selector) { return queryFake(this, selector) }
-  querySelectorAll() { return [] }
+  querySelectorAll(selector) {
+    if (selector !== '[data-chat-panel]') return []
+    const el = this
+    return Object.keys(el._panels || {}).map((name) => ({
+      getAttribute: (k) => (k === 'data-chat-panel' ? name : null),
+      get hidden() { return el._panels[name] },
+      set hidden(v) { el._panels[name] = Boolean(v) },
+    }))
+  }
   addEventListener() {}
   removeEventListener() {}
   getBoundingClientRect() { return { top: 0, bottom: 0 } }
@@ -110,6 +122,14 @@ function hasMessageNode(el) {
 }
 
 function queryFake(el, selector) {
+  if (selector === '#chatSyncTitle') {
+    const m = el._html.match(/<h1 id="chatSyncTitle">([^<]*)<\/h1>/)
+    if (!m) return null
+    return {
+      get textContent() { return (el._html.match(/<h1 id="chatSyncTitle">([^<]*)<\/h1>/) || [])[1] || '' },
+      set textContent(v) { el._html = el._html.replace(/<h1 id="chatSyncTitle">[^<]*<\/h1>/, '<h1 id="chatSyncTitle">' + String(v) + '</h1>') },
+    }
+  }
   if (selector === '.message:not(.earlier-msg)' || selector === '.message') {
     return hasMessageNode(el) ? { node: true } : null
   }
@@ -246,8 +266,8 @@ function createBridge(options = {}) {
 const REAL_FUNCTIONS = [
   'esc', 'eventSeq', 'mergeEntries', 'windowEvents', 'rowStampOf',
   'transcriptHasContent', 'contentUp', 'odSet',
-  'syncOverlayHtml', 'showSyncOverlay', 'hideSyncOverlay', 'hideOverlayIfContent', 'showSyncOverlayFor',
-  'clearTranscript', 'showTranscriptRetry', 'transcriptSlotLabel',
+  'syncOverlayHtml', 'setChatSyncState', 'showSyncOverlay', 'hideSyncOverlay', 'hideOverlayIfContent', 'showSyncOverlayFor',
+  'clearTranscript', 'showTranscriptRetry', 'retryTranscriptLoad', 'transcriptSlotLabel',
   'paintMessages', 'paintInstantHistory', 'paintInstantSession',
   'clearSkeletonWatchdog', 'armSkeletonWatchdog',
   'openSession', 'loadHistory', 'lhJob',
@@ -325,7 +345,7 @@ const SANDBOX_SRC = `
   function rpc(method,payload){return bridge.rpc(method,payload)}
   function applyHistory(value,pending,initial){if(pending!==undefined)syncPendingQuestion(pending);const events=Array.isArray(value&&value.events)?value.events:[];if(events.length)streamEvents=mergeEntries(streamEvents.concat(events));if(activeSession)paintInstantHistory(windowEvents(),streamProjections)}
   ${REAL_FUNCTIONS}
-  function clickReload(e){${RELOAD_BRANCH}}
+  function clickReload(e){retryTranscriptLoad()}
   function seed(cfg={}){
     sessionSummaries=cfg.summaries||[]
     tailCache.clear()
@@ -380,8 +400,9 @@ function createSandbox(options = {}) {
 }
 
 const SUMMARY = { sessionId: 's1', blank: false, projections: { asOfSeq: 11 }, updatedAt: 11 }
+const visiblePanel = (sb) => Object.entries(sb.els.syncOverlay._panels || {}).find(([, hidden]) => !hidden)?.[0]
 
-test('验收1 快路径：新鲜包直达，零 RPC、遮罩始终隐藏，reason=fresh_painted outcome=painted_first', async () => {
+test('验收1 快路径：新鲜包直达，零 RPC、遮罩始终隐藏，reason=painted_first outcome=painted_first', async () => {
   const sb = createSandbox()
   sb.seed({
     summaries: [SUMMARY],
@@ -407,9 +428,8 @@ test('验收1 快路径：新鲜包直达，零 RPC、遮罩始终隐藏，reaso
     poolStamp: 11,
     tailReadyAt: 11,
     packEvents: 1,
-    poolFull: true,
     painted: true,
-    reason: 'fresh_painted',
+    reason: 'painted_first',
     outcome: 'painted_first',
   })
 })
@@ -438,16 +458,18 @@ test('验收2 无命中：不拉 history 不补齐；遮罩显示过并收起，
   assert.equal(sb.openDecisions().length, 0, '没画出消息就没有 openDecision')
 })
 
-test('验收2 stamp 失配：池里最新批直接上屏并收遮罩，不再等补齐；reason=stale_stamp', async () => {
+test('验收2 stamp 失配：先画缓存再后台更新，不弹同步遮罩；reason=painted_from_cache', async () => {
   const sb = await runOpenCase({ poolHit: true, pack: [msg('旧包内容', 5)], tailReadyAt: { s1: 10 } })
-  assert.match(sb.els.messages.innerHTML, /旧包内容/, '池里最新批直接画上屏，不等凑满屏')
-  assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay is hidden as soon as content lands')
+  assert.match(sb.els.messages.innerHTML, /旧包内容/, '缓存旧包先画上屏，不等增量')
+  assert.equal(sb.els.syncOverlay.hidden, true, 'the overlay stays hidden')
+  assert.equal(sb.els.syncOverlay.everShown, false, '缓存有消息就不弹统一同步页')
   assert.equal(sb.bridge.callsOf('session.history').length, 0, '不再为凑屏拉 session.history')
+  assert.equal(sb.bridge.callsOf('session.tails').length, 1, '后台发一次 session.tails 更新最新批')
   const records = sb.openDecisions()
   assert.equal(records.length, 1, 'one openDecision record')
   const record = records[0]
-  assert.equal(record.reason, 'stale_stamp')
-  assert.equal(record.outcome, 'painted_after_fetch')
+  assert.equal(record.reason, 'painted_from_cache')
+  assert.equal(record.outcome, 'painted_from_cache')
   assert.equal(record.painted, true)
   assert.equal(record.poolHit, true)
   assert.equal(record.poolFresh, false)
@@ -465,8 +487,8 @@ test('验收2 包内仅系统记录：画不出消息、无 openDecision；不�
   assert.equal(sb.bridge.callsOf('session.tails').length, 1, 'poolHit 时仍会发一次 session.tails 取增量')
 })
 
-test('验收3 上屏后同会话重入使 kr 递增：遮罩已收起，15/20 秒阶梯不覆盖消息', async () => {
-  const sb = createSandbox({ bridge: { tailsPending: true } })
+test('验收3 上屏后同会话重入：遮罩已收起，15/20 秒阶梯不覆盖消息', async () => {
+  const sb = createSandbox({ bridge: { tailsPending: true }, streamSnapshotReady: new Promise(() => {}) })
   sb.seed({
     summaries: [SUMMARY],
     tailCache: [['s1', { filled: true, pack: [msg('陈旧包', 5)] }]],
@@ -474,21 +496,21 @@ test('验收3 上屏后同会话重入使 kr 递增：遮罩已收起，15/20 �
   })
   const first = sb.openSession('s1', 'one')
   await flushMicrotasks()
-  assert.equal(sb.els.syncOverlay.hidden, false, 'the unpainted entry reveals the overlay')
-  assert.match(sb.els.syncOverlay.innerHTML, new RegExp(L.syncingMessages))
+  assert.equal(sb.els.syncOverlay.hidden, true, 'stale cached pack paints immediately')
+  assert.match(sb.els.messages.innerHTML, /陈旧包/, 'cached content lands while tails hang')
 
   sb.paintMessages(sb.els.messages, [{ role: 'user', blocks: [{ kind: 'text', text: '首屏消息' }] }], { sticky: false, sideEffects: true })
   assert.equal(sb.els.syncOverlay.hidden, true, 'the paint itself takes the overlay down immediately')
   assert.equal(sb.getState().transcriptOwner, 's1')
-  const paintedHtml = sb.els.messages.innerHTML
+  let paintedHtml = sb.els.messages.innerHTML
   assert.match(paintedHtml, /首屏消息/)
 
   const second = sb.openSession('s1', 'one')
   await flushMicrotasks()
-  assert.ok(sb.getState().kr >= 2, 'the same-session re-entry bumps kr')
   assert.equal(sb.els.syncOverlay.hidden, true, 're-entry never re-covers painted content')
   assert.equal(sb.getState().transcriptOwner, 's1')
-  assert.equal(sb.els.messages.innerHTML, paintedHtml, 're-entry leaves the painted messages untouched')
+  assert.match(sb.els.messages.innerHTML, /首屏消息|陈旧包/, 're-entry keeps cached content on screen')
+  paintedHtml = sb.els.messages.innerHTML
 
   sb.timers.advance(15000)
   await flushMicrotasks()
@@ -525,20 +547,17 @@ test('验收3 transcriptHasContent 为真且 owner 不同：showSyncOverlayFor �
 })
 
 async function runTimeoutCase(options = {}) {
-  const sb = createSandbox({ bridge: { tailsPending: true }, connectionMode: options.connectionMode || 'lan' })
-  sb.seed({
-    summaries: [SUMMARY],
-    tailCache: [['s1', { filled: true, pack: [msg('陈旧包', 5)] }]],
-    tailReadyAt: { s1: 10 },
-  })
+  const sb = createSandbox({ bridge: { tailsPending: true }, connectionMode: options.connectionMode || 'lan', streamSnapshotReady: new Promise(() => {}) })
+  sb.seed({ summaries: [SUMMARY], tailCache: [], tailReadyAt: {} })
   const opened = sb.openSession('s1', 'one')
   await flushMicrotasks()
-  assert.equal(sb.els.syncOverlay.hidden, false, 'the entry shows the overlay while the tail delta hangs')
-  assert.equal(sb.bridge.historyEntries.length, 0, `openSession has not issued session.history yet: ${JSON.stringify(sb.bridge.calls)} tailPending=${sb.bridge.pendingTails.size} kr=${sb.getState().kr}`)
+  assert.equal(sb.els.syncOverlay.hidden, false, 'no usable cache: the unified overlay shows while loading')
+  assert.equal(sb.bridge.historyEntries.length, 1, 'no-cache open issues the one history job at once')
+  assert.equal(sb.bridge.pendingHistory.size, 1)
 
   sb.timers.advance(5000)
   await flushMicrotasks()
-  assert.equal(sb.bridge.historyEntries.length, 1, 'the 5s watchdog beat starts the one history job')
+  assert.equal(sb.bridge.historyEntries.length, 1, 'the 5s watchdog beat reuses the single in-flight job')
   assert.equal(sb.bridge.pendingHistory.size, 1)
   if (options.failHistory) {
     sb.bridge.rejectHistory(0, Object.assign(new Error('tunnel down'), { transport: true, disconnected: true }))
@@ -547,34 +566,35 @@ async function runTimeoutCase(options = {}) {
   }
   sb.timers.advance(10000)
   await flushMicrotasks()
-  assert.equal(sb.els.syncOverlay.hidden, false, 'still waiting at 15s')
-  assert.equal(sb.els.syncOverlay.querySelector('.boot-step-label').textContent, L.slowSyncing, '15s swaps the overlay label to slowSyncing')
+  if (!options.failHistory) assert.equal(sb.els.syncOverlay.hidden, false, 'still waiting at 15s')
+  assert.equal(visiblePanel(sb), 'slow', '15s shows the slow panel in place')
+  assert.ok(sb.els.syncOverlay.innerHTML.includes(L.slowSyncing), 'the slow panel carries the unified slow copy')
   assert.equal(sb.els.messages.innerHTML.includes('loading-failed'), false, 'no retry block before 20s')
 
   sb.timers.advance(5000)
   await flushMicrotasks()
-  assert.equal(sb.els.syncOverlay.hidden, true, '20s takes the overlay down')
-  const html = sb.els.messages.innerHTML
-  assert.equal((html.match(/class="loading-failed"/g) || []).length, 1, 'exactly one loading-failed block')
-  assert.equal((html.match(/data-reload=/g) || []).length, 1, 'exactly one retry affordance')
-  assert.ok(html.includes(options.failHistory ? L.tunnelGone : L.loadFailed), 'the failure copy matches the failure class')
+  assert.equal(sb.els.syncOverlay.hidden, false, '20s keeps the unified overlay in its failure/stale state')
+  assert.equal(visiblePanel(sb), options.failHistory ? 'stale' : 'error', 'the matching state panel is shown')
+  const html = sb.els.syncOverlay.innerHTML
+  assert.ok(html.includes(L.chatFailTitle), 'the failure title is the unified heading')
+  assert.ok(html.includes(options.failHistory ? L.chatStale : L.chatFail), 'the failure copy matches the failure class')
   assert.ok(html.includes(L.retry))
   if (options.failHistory) {
-    assert.equal(html.includes(L.loadFailed), false, 'tunnel failure does not fall back to the generic copy')
+    assert.equal(visiblePanel(sb) === 'error', false, 'tunnel failure uses the stale-address panel')
   }
   assert.equal(sb.timers.pending(), 0, 'the ladder does not renew after the 20s beat')
   assert.equal(sb.timers.delays.filter((d) => d === 5000).length, 4, 'exactly four 5s beats (5/10/15/20)')
   const records = sb.openDecisions()
   assert.equal(records.length, 1, 'one openDecision record after the retry block appears')
   assert.equal(records[0].outcome, 'timeout_retry')
-  assert.equal(records[0].reason, 'stale_stamp')
+  assert.equal(records[0].reason, 'no_pool')
   assert.equal(records[0].painted, false)
   assert.equal(records[0].sessionId, 's1')
-  assert.equal(records[0].poolHit, true)
+  assert.equal(records[0].poolHit, false)
   assert.equal(records[0].poolFresh, false)
   assert.equal(records[0].poolStamp, 11)
-  assert.equal(records[0].tailReadyAt, 10)
-  assert.equal(records[0].packEvents, 1)
+  assert.equal(records[0].tailReadyAt, 0)
+  assert.equal(records[0].packEvents, 0)
   assert.equal(sb.bridge.maxPendingHistory <= 1, true, 'session.history never has more than one request in flight')
   return { sb, opened, html }
 }
@@ -583,7 +603,7 @@ function retryEvent() {
   return { target: { closest: (selector) => (selector === '[data-reload]' ? {} : null) } }
 }
 
-test('验收4 永不返回：20s 收起遮罩露唯一重试块，点重试复用旧 job / 旧 job 结束后恰好发 1 次新请求', async () => {
+test('验收4 永不返回：20s 在统一遮罩给失败态与重试，点重试复用旧 job / 旧 job 结束后恰好发 1 次新请求', async () => {
   const { sb, html } = await runTimeoutCase()
   assert.equal(sb.bridge.pendingHistory.size, 1, 'old history job is still pending')
   assert.equal(sb.bridge.maxPendingHistory, 1)
@@ -592,12 +612,12 @@ test('验收4 永不返回：20s 收起遮罩露唯一重试块，点重试复�
   await flushMicrotasks()
   assert.equal(sb.bridge.historyEntries.length, requestsBefore, 'retry while the old job runs reuses it: no new request')
   assert.equal(sb.bridge.pendingHistory.size, 1, 'pending session.history stays at 1')
-  assert.equal(sb.els.syncOverlay.hidden, true, 'retry does not re-cover the transcript')
-  assert.equal(sb.els.messages.innerHTML.includes('data-reload="1"'), true, 'the retry block stays until content or ladder replaces it')
+  assert.equal(sb.els.syncOverlay.hidden, false, 'retry stays in the unified overlay')
+  assert.equal(visiblePanel(sb), 'loading', 'retry returns the overlay to its loading panel')
   assert.equal(sb.timers.pending(), 1, 'retry re-arms the same watchdog chain')
   assert.equal(sb.getState().lastTranscriptErr, null, 'the retry branch clears the stored transcript error')
   assert.equal(sb.getState().clearCalls, 1, 'the retry branch clears the transient chat error')
-  assert.ok(html.includes(L.loadFailed))
+  assert.ok(html.includes(L.chatFail))
 
   sb.bridge.rejectHistory(0, Object.assign(new Error('old job ended'), { timeout: true }))
   await flushMicrotasks()
@@ -608,15 +628,15 @@ test('验收4 永不返回：20s 收起遮罩露唯一重试块，点重试复�
   assert.equal(sb.bridge.historyEntries.length, requestsBefore + 1, 'once the old job ended, retry issues exactly one new request')
   assert.equal(sb.bridge.pendingHistory.size, 1, 'pending session.history stays at 1')
   assert.equal(sb.bridge.maxPendingHistory, 1, 'never more than one pending across the whole scenario')
-  assert.equal(sb.els.syncOverlay.hidden, true, 'the second retry still does not re-cover the transcript')
+  assert.equal(sb.els.syncOverlay.hidden, true, 'the second retry does not re-cover the transcript')
   assert.equal(sb.getState().clearCalls, 2, 'each retry tap runs the shipped clear step')
   assert.equal(sb.timers.pending(), 1, 'the second retry also re-arms exactly one watchdog')
 })
 
-test('验收5 隧道地址失效：20s 失败态用 L.tunnelGone + L.retry', async () => {
+test('验收5 地址失效：20s 用统一 L.chatStale + L.retry', async () => {
   const { sb } = await runTimeoutCase({ connectionMode: 'tunnel', failHistory: true })
-  const html = sb.els.messages.innerHTML
-  assert.ok(html.includes(L.tunnelGone), 'a dead tunnel names the tunnel address as the cause')
+  const html = sb.els.syncOverlay.innerHTML
+  assert.ok(html.includes(L.chatStale), 'a dead tunnel explains how to get a fresh address')
   assert.ok(html.includes(L.retry), 'with the same retry affordance')
   assert.equal(sb.openDecisions()[0].outcome, 'timeout_retry')
 })
@@ -628,4 +648,50 @@ test('判据4 常量与单飞落点写死：RPC 超时常量不变，hJob 单飞
   const watchdog = js.slice(js.indexOf('function armSkeletonWatchdog('), js.indexOf('function schedulePoll()'))
   assert.ok(watchdog.includes('if(attempt>3)return;'), 'watchdog caps itself at four beats')
   assert.equal((watchdog.match(/transcriptSlotLabel\(/g) || []).length, 2, 'no extra timer or ladder call added to the watchdog')
+})
+
+test('切换 BOT 回来：A 缓存包在且行戳未变 → 直接画，不弹遮罩、不再发 session.tails', async () => {
+  const A = { sessionId: 'a', blank: false, projections: { asOfSeq: 11 }, updatedAt: 11 }
+  const B = { sessionId: 'b', blank: false, projections: { asOfSeq: 22 }, updatedAt: 22 }
+  const sb = createSandbox()
+  sb.seed({
+    summaries: [A, B],
+    tailCache: [['a', { filled: true, pack: [msg('A 的消息', 11)] }], ['b', { filled: true, pack: [msg('B 的消息', 22)] }]],
+    tailReadyAt: { a: 11, b: 22 },
+  })
+  await sb.openSession('a', 'A')
+  await flushMicrotasks()
+  assert.equal(sb.els.syncOverlay.everShown, false, 'A 第一次打开不弹遮罩')
+  assert.equal(sb.bridge.totalCalls(), 0, 'A 新鲜缓存：零 RPC')
+  await sb.openSession('b', 'B')
+  await flushMicrotasks()
+  assert.match(sb.els.messages.innerHTML, /B 的消息/)
+  assert.equal(sb.els.syncOverlay.everShown, false, '切到 B 也不弹遮罩')
+  await sb.openSession('a', 'A')
+  await flushMicrotasks()
+  assert.match(sb.els.messages.innerHTML, /A 的消息/, '切回 A 直接画缓存')
+  assert.equal(sb.els.syncOverlay.everShown, false, '切回 A 不再重弹同步页')
+  assert.equal(sb.bridge.callsOf('session.tails').length, 0, '行戳未变 → 不再发 session.tails')
+  assert.equal(sb.bridge.totalCalls(), 0, '整趟往返零 RPC')
+  const aRecords = sb.openDecisions().filter((r) => r.sessionId === 'a')
+  assert.equal(aRecords.length, 2, '两次打开 A 都记 openDecision')
+  assert.deepEqual(aRecords.map((r) => r.reason), ['painted_first', 'painted_first'])
+})
+
+test('切换回来行戳变了：先画缓存再后台更新，不弹遮罩', async () => {
+  const A2 = { sessionId: 'a', blank: false, projections: { asOfSeq: 12 }, updatedAt: 12 }
+  const B = { sessionId: 'b', blank: false, projections: { asOfSeq: 22 }, updatedAt: 22 }
+  const sb = createSandbox()
+  sb.seed({ summaries: [A2, B], tailCache: [['b', { filled: true, pack: [msg('B 的消息', 22)] }]], tailReadyAt: { b: 22 } })
+  await sb.openSession('b', 'B')
+  await flushMicrotasks()
+  sb.seed({ summaries: [A2, B], tailCache: [['a', { filled: true, pack: [msg('A 旧缓存', 11)] }], ['b', { filled: true, pack: [msg('B 的消息', 22)] }]], tailReadyAt: { a: 11, b: 22 } })
+  await sb.openSession('a', 'A')
+  await flushMicrotasks()
+  assert.match(sb.els.messages.innerHTML, /A 旧缓存/, '行戳变了也先画缓存')
+  assert.equal(sb.els.syncOverlay.everShown, false, '不弹全屏同步遮罩')
+  assert.equal(sb.bridge.callsOf('session.tails').length, 1, '后台发一次 session.tails 更新')
+  const rec = sb.openDecisions().filter((r) => r.sessionId === 'a')[0]
+  assert.equal(rec.reason, 'painted_from_cache')
+  assert.equal(rec.outcome, 'painted_from_cache')
 })

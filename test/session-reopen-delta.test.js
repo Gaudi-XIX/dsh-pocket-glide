@@ -248,7 +248,7 @@ test('d2) tails 返回 error 也不再退回 fillTail 全量路径：手头最�
   assert.ok(calls.paint >= 1, 'still paints the latest batch already in hand')
 })
 
-test('增量未回来前不先画旧包（仍走同步过渡层）', async () => {
+test('行戳变了先画缓存再后台取增量（不弹同步遮罩、不退回 fillTail）', async () => {
   const oldPack = [userMsg('old-1', 100, 1), asstMsg('old-2', 200, 2)]
   let resolveTails
   const tailsPromise = new Promise(r => { resolveTails = r })
@@ -261,15 +261,18 @@ test('增量未回来前不先画旧包（仍走同步过渡层）', async () =>
   seedCache(box, 's1', oldPack, 10)
 
   const p = box.openSession('s1', 'one')
-  // openSession is awaiting tails; no paint should have happened yet
-  assert.equal(calls.paint, 0, 'no paint before delta arrives')
-  assert.equal(calls.showOverlay, 1, 'sync overlay shown while waiting')
+  // 缓存有消息：先画旧包、隐藏同步遮罩，后台再发一次 session.tails
+  assert.equal(calls.paint, 1, 'cached pack paints before delta arrives')
+  assert.equal(calls.showOverlay, 0, 'sync overlay is never shown')
+  assert.equal(calls.tails.length, 1, 'background session.tails issued')
   assert.deepEqual(calls.fillTail, [], 'no fillTail started while waiting for delta')
 
   resolveTails({ tails: { s1: { seq: 11, updatedAt: 10, lastMessageAt: 300, delta: [asstMsg('new-3', 300, 3)], base: { s: 2, n: 2, f: 1 } } } })
   await p
+  await Promise.resolve()
+  await Promise.resolve()
 
-  assert.ok(calls.paint >= 1, 'painted after delta arrived')
+  assert.ok(calls.paint >= 2, 'painted again after delta arrived')
   assert.deepEqual(calls.fillTail, [], 'still no fillTail')
   assert.deepEqual(calls.history, [], 'no history')
 })

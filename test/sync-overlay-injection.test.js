@@ -86,6 +86,7 @@ function overlayHarness(initialHtml) {
   const body = [
     extractFunction(SCRIPT, 'esc'),
     extractFunction(SCRIPT, 'syncOverlayHtml'),
+    extractFunction(SCRIPT, 'setChatSyncState'),
     'const transcriptHasContent=()=>false;',
     extractFunction(SCRIPT, 'contentUp'),
     extractFunction(SCRIPT, 'showSyncOverlay'),
@@ -107,7 +108,7 @@ test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与�
   )
 
   const { box, L, api } = overlayHarness(inner)
-  assert.equal(L.syncingMessages, '正在同步最新的消息')
+  assert.equal(L.syncingMessages, '正在同步最新消息')
 
   api.showSyncOverlay()
   assert.equal(box.hidden, false, 'showSyncOverlay must reveal the overlay')
@@ -117,6 +118,8 @@ test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与�
   )
   assert.match(box.innerHTML, /class="boot-step is-active"/, 'the spinner step must be active')
   assert.match(box.innerHTML, /class="card"/, 'the copy must sit in the full-screen card')
+  assert.match(box.innerHTML, /class="brand"/, 'the first row is the unified brand')
+  assert.match(box.innerHTML, /Curiouser and curiouser!/, 'the second row is the unified quote')
   assert.equal(box.writes.length, 1, 'injection happens once')
 
   api.showSyncOverlay()

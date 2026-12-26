@@ -290,7 +290,7 @@ test('B a re-entry that did not paint leaves the box empty, never a skeleton', (
   // 这里钉新的逐字表达式；「空容器」与「无骨架」由下面两条继续钉。
   assert.match(
     open,
-    /let painted=poolFull&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\)/,
+    /let painted=poolHit&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\)/,
     'painted is the real question: did pixels land, not did a branch run (R14-4.6)',
   )
   // R14-4.3：会话打开路径（命中/未命中/补拉/失败）一律不许出现骨架或占位文案，
@@ -324,11 +324,11 @@ test('F leaving one chat for another drops the outgoing transcript — the one-s
   assert.equal(open.indexOf('resetEarlierParts();closeSessionStream(activeSession===id)') > open.indexOf('const seq=++openSeq'), true,
     'the teardown strictly follows the token bump that invalidates the outgoing open')
   assert.ok(open.includes("if(transcriptOwner!==id)clearTranscript();"), 'a switch into another session drops the previous transcript before the first paint')
-  assert.ok(open.indexOf("if(transcriptOwner!==id)clearTranscript();") < open.indexOf('let painted=poolFull'), 'the drop happens before the paint decision, not after it')
+  assert.ok(open.indexOf("if(transcriptOwner!==id)clearTranscript();") < open.indexOf('let painted=poolHit'), 'the drop happens before the paint decision, not after it')
   assert.equal((open.match(/armSyncOverlay|clearSyncOverlayArm|SYNC_OVERLAY_DELAY|syncOverlayArm/g)||[]).length, 0, 'the retired 600ms arm clock must not reappear in the entry path')
 })
 
-test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale one does not', () => {
+test('F a fresh cached hit skips the history refetch, a missed/stale one updates in the background', () => {
   const open = sliceTo('async function openSession(id,title', 'function handleHistory')
   assert.match(
     open,
@@ -342,10 +342,11 @@ test('F a fresh pooled one-screen hit skips the history refetch, a missed/stale 
   )
   assert.match(
     open,
-    /const poolFull=poolFresh&&\(\!tvp\(\)\|\|tv\.full===poolStamp\);/,
-    'the direct-entry gate is freshness plus a proven full screen',
-    'freshness is the watermark tailReadyAt covering the same rowStampOf(summary) row stamp, and a full-screen pack when the viewport is measurable — a changed or short one is never fresh',
+    /let painted=poolHit&&!sessionBlank&&paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);/,
+    'a cached pack with messages paints at once — no full-screen gate',
+    'freshness is the watermark tailReadyAt covering the same rowStampOf(summary) row stamp; a stale stamp paints the cached messages first and updates in the background',
   )
+  assert.equal(open.includes('poolFull'), false, 'the poolFull / screenFull gate is gone')
   assert.match(
     open,
     /if\(activeSession===id&&firstFrame!==true&&!painted\)await loadHistory\(true\);/,
@@ -380,16 +381,17 @@ test('W the sync overlay verdict is written on the entry path, after the paint',
   )
   assert.match(
     open,
-    /painted=!!paintInstantSession\(\)&&!!\$\('messages'\)\.querySelector\('\.message'\);if\(painted\)hideSyncOverlay\(\)/,
-    '打开对话只画最新一批：paintInstantSession 画出消息即隐藏 #syncOverlay',
+    /if\(painted\)\{hideSyncOverlay\(\);odSet\('painted_after_fetch'\)\}/,
+    '无可用缓存时取到第一条消息即收 #syncOverlay',
   )
+  assert.match(open, /if\(painted\)odSet\(od\.reason\);/, '缓存直进记 painted_first / painted_from_cache')
   assert.match(
     open,
     /if\(painted\|\|sessionBlank\|\|tailPending\.has\(id\)\)hideSyncOverlay\(\);else showSyncOverlayFor\(id\)/,
     'an unpainted entry shows the centred sync overlay at once instead of leaving an empty box',
   )
   assert.ok(
-    open.indexOf('let painted=poolFull&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank||tailPending.has(id))hideSyncOverlay()'),
+    open.indexOf('let painted=poolHit&&!sessionBlank&&paintInstantSession(') < open.indexOf('if(painted||sessionBlank||tailPending.has(id))hideSyncOverlay()'),
     'the overlay verdict only follows a failed paint — a session whose pixels landed never sees it',
   )
 })
@@ -456,6 +458,7 @@ const syncOverlayWorld = (opts = {}) => {
     noop, noop, () => '<div class="boot-steps"><div class="boot-step is-active"></div></div>', () => false,
   ]
   const body = [
+    sliceTo('function setChatSyncState(', 'function showSyncOverlay('),
     sliceTo('function showSyncOverlay(){', 'function showTranscriptRetry('),
     sliceTo('async function showSessionList(){', 'function paintInstantHistory'),
     'return { showSessionList, showSyncOverlayFor, clearTranscript, showSyncOverlay, hideSyncOverlay, getOwner: () => transcriptOwner, setOwner: (v) => { transcriptOwner = v }, getActive: () => activeSession, setActive: (v) => { activeSession = v } }',

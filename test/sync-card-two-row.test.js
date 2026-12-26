@@ -35,16 +35,18 @@ test('两行首帧：恰好两个 .boot-step、名称/占位正确、第一行�
     assert.equal(card.indexOf(term), -1, '卡面不得出现旧口径：' + term)
   }
   // 品牌行在卡上方（排布三段式：品牌 / 卡 / 状态与失败位）
-  assert.ok(card.indexOf('boot-brand') > -1 && card.indexOf('boot-brand') < card.indexOf('class="card"'), '品牌行在卡片之前')
+  assert.ok(card.indexOf('class="brand"') > -1 && card.indexOf('class="brand"') < card.indexOf('class="card"'), '品牌行在卡片之前')
+  assert.ok(card.indexOf('Curiouser and curiouser!') > -1, '三段排布第二行是台词')
   assert.ok(card.indexOf('id="bootNote"') > -1, '#bootNote 固定占位')
   assert.ok(card.indexOf('id="bootFail"') > -1, '#bootFail 固定占位')
   assert.match(card, /id="bootFail"[^>]*hidden/, '#bootFail 默认隐藏')
 })
 
-test('遮罩：同步期 #bootOverlay pointer-events 不是 none，且有 touch-action:none；#syncOverlay 不动', () => {
+test('遮罩：冷启动与会话内同步遮罩都挡住下面交互，三段版式一致', () => {
   assert.equal(/#bootOverlay\{pointer-events:none\}/.test(CSS), false, '#bootOverlay 不能关掉指针事件')
   assert.match(CSS, /#bootOverlay\{[^}]*touch-action:none/, '#bootOverlay 加 touch-action:none')
-  assert.match(CSS, /#syncOverlay\{pointer-events:none\}/, '#syncOverlay 视觉/行为保持不变')
+  assert.equal(/#syncOverlay\{pointer-events:none\}/.test(CSS), false, '#syncOverlay 也要挡住下面交互')
+  assert.match(CSS, /\.switch-overlay\{[^}]*flex-direction:column;align-items:center;justify-content:center;gap:18px/, '两个遮罩共用三段纵向排布')
 })
 
 // ── §三 3：一条消息=用户气泡或 assistant 回复行；跨会话不撞键；流式→最终/跨页不重复 ──
@@ -166,7 +168,8 @@ test('tSay：行1「已取回」、行2「已取回 N 条消息」，N 只增、
 test('打开对话只画最新批：openSession 无 fillTail 等待、无 screenFull 门', () => {
   assert.equal(JS.indexOf('const f=fillTail(id,poolHit&&!t)'), -1, '不再 await fillTail 凑屏')
   assert.equal(JS.indexOf('const f=fillTail(id,true)'), -1, '不再 force fillTail 凑屏')
-  assert.ok(JS.indexOf("painted=!!paintInstantSession()&&!!$('messages').querySelector('.message');if(painted)hideSyncOverlay()") > -1, '画出最新批即收遮罩')
+  assert.ok(JS.indexOf("let painted=poolHit&&!sessionBlank&&paintInstantSession()&&!!$('messages').querySelector('.message')") > -1, '缓存有消息即画出')
+  assert.ok(JS.indexOf('if(painted)odSet(od.reason);') > -1, 'openDecision 记 painted_first / painted_from_cache')
 })
 
 // ── §三 3：N 的入口在 absorbTail——按会话并入 latestKeys，重复/流式→最终不重复 ──

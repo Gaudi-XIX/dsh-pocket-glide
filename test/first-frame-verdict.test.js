@@ -6,7 +6,7 @@ import vm from 'node:vm'
 import { mobilePageAssets, renderByePage, renderMobilePage, transitionCopy } from '../lib/pages.js'
 
 const BOOT = JSON.stringify({ ws: { items: [] }, sess: { items: [] } })
-const COLD_LINES = ['宿主正在重启', '微信会收到一条推送', '<b>任意回复</b>']
+const COLD_LINES = ['宿主重启成功后将推送消息。', '<b>任意回复</b>获得本轮公网地址。']
 
 function makeEl(tag = 'div') {
   return {
@@ -159,7 +159,7 @@ test('AC-P2 a thin document with everything offline settles failed with a visibl
   assert.equal(run.box.children[1].textContent, '怎么拿新地址')
 })
 
-test('AC-P3 the cold help expands to the same three lines /bye ships, without a connection claim', async () => {
+test('AC-P3 the cold help expands to the same two lines /bye ships, without a connection claim', async () => {
   const html = renderMobilePage({
     locale: 'zh', boot: null, icon: null, initialChat: false, bootState: 'handoff',
     assets: { cssUrl: '/app.css?h=x', jsUrl: '/app.js?l=zh&h=x' }
@@ -169,7 +169,7 @@ test('AC-P3 the cold help expands to the same three lines /bye ships, without a 
   run.limitTimer.fn()
 
   const help = run.box.children[2]
-  assert.equal(help.hidden, true, 'the three lines start collapsed')
+  assert.equal(help.hidden, true, 'the two lines start collapsed')
   run.box.children[1].onclick()
   assert.equal(help.hidden, false, 'the tap expands them')
   assert.doesNotMatch(help.innerHTML, /连不上|没有连上|检查网络/, 'the help must not claim a connection verdict')

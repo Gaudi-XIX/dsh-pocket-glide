@@ -275,10 +275,11 @@ test('M7 没有人为等待上限：列表 15 秒不回，卡不收也不报错�
   } finally { h.stop() }
 })
 
-test('M6 遮罩吃点击：冷启动 #bootOverlay 不关指针事件且禁滚动，会话内 #syncOverlay 仍不挡操作', () => {
+test('M6 遮罩吃点击：冷启动 #bootOverlay 与会话内 #syncOverlay 都挡住下面交互', () => {
   assert.equal(/#bootOverlay\{[^}]*pointer-events:none/.test(SHIPPED), false, '冷启动遮罩必须接住点击，不得 pointer-events:none')
   assert.ok(/#bootOverlay\{[^}]*touch-action:none/.test(SHIPPED), '冷启动遮罩禁触摸滚动')
-  assert.ok(/#syncOverlay\{pointer-events:none\}/.test(SHIPPED), '会话内同步条仍不挡操作')
+  assert.equal(/#syncOverlay\{[^}]*pointer-events:none/.test(SHIPPED), false, '会话内同步遮罩同样挡住下面交互')
+  assert.equal(/\.switch-overlay\{[^}]*pointer-events:none/.test(SHIPPED), false, '统一遮罩基类不得关指针事件')
   assert.ok(/\.switch-overlay\[hidden\]\{display:none\}/.test(SHIPPED), '收起仍靠 hidden')
 })
 

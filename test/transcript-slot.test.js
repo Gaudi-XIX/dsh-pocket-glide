@@ -128,19 +128,39 @@ function fakeTimers() {
   return { setTimeout, clearTimeout, advance, pending: () => list.filter((t) => !t.done && !t.cancelled).length }
 }
 
-const WAIT_HTML = '<div class="boot-step is-active"><span class="boot-step-label">' + L.syncingMessages + '</span></div>'
+const PANEL_HTML = [
+  '<div data-chat-panel="loading"><div class="boot-step is-active"><span class="boot-step-label">' + L.syncingMessages + '</span></div></div>',
+  '<div data-chat-panel="slow" hidden><div class="boot-step is-active"><span class="boot-step-label">' + L.slowSyncing + '</span></div></div>',
+  '<div data-chat-panel="error" hidden><p class="sync-error">' + L.chatFail + '</p><button type="button" class="older-row" data-reload="1">' + L.retry + '</button></div>',
+  '<div data-chat-panel="stale" hidden><p class="sync-error">' + L.chatStale + '</p><button type="button" class="older-row" data-reload="1">' + L.retry + '</button></div>',
+].join('')
+const OVERLAY_HTML = '<h1 id="chatSyncTitle">' + L.syncingMessages + '</h1>' + PANEL_HTML
+const visiblePanel = (box) => Object.entries(box._panels).find(([, hidden]) => !hidden)?.[0]
 
 function buildSlotSandbox(opts = {}) {
   const timers = fakeTimers()
   const box = {
-    innerHTML: WAIT_HTML,
+    innerHTML: OVERLAY_HTML,
+    hidden: false,
     hasContent: false,
+    _panels: { loading: false, slow: true, error: true, stale: true },
+    title: L.syncingMessages,
     querySelector(selector) {
       if (selector === '.message:not(.earlier-msg)') return box.hasContent ? { painted: true } : null
-      if (selector === '.boot-step-label') return box.hasContent ? null : box.label
+      if (selector === '#chatSyncTitle') return {
+        get textContent() { return box.title },
+        set textContent(v) { box.title = String(v) },
+      }
       return null
     },
-    label: { textContent: L.syncingMessages },
+    querySelectorAll(selector) {
+      if (selector !== '[data-chat-panel]') return []
+      return Object.keys(box._panels).map((name) => ({
+        getAttribute: (k) => (k === 'data-chat-panel' ? name : null),
+        get hidden() { return box._panels[name] },
+        set hidden(v) { box._panels[name] = Boolean(v) },
+      }))
+    },
   }
   const body = `
     let activeSession=${JSON.stringify(opts.activeSession === undefined ? 's1' : opts.activeSession)};
@@ -162,7 +182,7 @@ function buildSlotSandbox(opts = {}) {
     ${extractFunction(js, 'esc')}
     ${extractFunction(js, 'transcriptHasContent')}
     ${extractFunction(js, 'contentUp')}
-    ${extractFunction(js, 'showTranscriptRetry')}
+    ${extractFunction(js, 'setChatSyncState')}
     ${extractFunction(js, 'transcriptSlotLabel')}
     ${extractFunction(js, 'clearSkeletonWatchdog')}
     ${extractFunction(js, 'armSkeletonWatchdog')}
@@ -179,6 +199,11 @@ function buildSlotSandbox(opts = {}) {
 }
 
 test('T4.0 the copy table ships the agreed zh/en strings verbatim', () => {
+  assert.equal(L.syncingMessages, '正在同步最新消息')
+  assert.equal(L.slowSyncing, '网络较慢，仍在同步最新消息…会自动继续')
+  assert.equal(L.chatFailTitle, '没能同步最新消息')
+  assert.equal(L.chatFail, '最新消息没能同步出来')
+  assert.equal(L.chatStale, '连接地址失效了：请回电脑前，在 Pocket 里重新获取地址。')
   assert.equal(L.failed, '这一步没完成，请重试')
   assert.equal(LEn.failed, 'That did not go through — try again.')
   assert.equal(L.tunnelGone, '隧道地址连不上：请回电脑前在 Pocket 重新获取地址')
@@ -194,43 +219,43 @@ test('T4.0 the copy table ships the agreed zh/en strings verbatim', () => {
   assert.equal(js.includes('远程链接断了'), false, 'the old 「远程链接断了」 copy is gone from the zh shell')
 })
 
-test('T4.1 stage 0 holds until 15s, then swaps the label in place (node identity survives)', () => {
+test('T4.1 stage 0 holds until 15s, then reveals the slow panel in place', () => {
   const { sandbox, timers, box } = buildSlotSandbox()
-  assert.equal(sandbox.L.syncingMessages, '正在同步最新的消息')
-  assert.ok(js.includes('esc(L.syncingMessages)'), 'stage 0 is still rendered by the wait row itself')
-  const label = box.label
+  assert.equal(sandbox.L.syncingMessages, '正在同步最新消息')
+  assert.ok(js.includes('esc(L.syncingMessages)'), 'stage 0 is still rendered by syncOverlayHtml')
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(14999)
-  assert.equal(label.textContent, L.syncingMessages, 'under 15s the wait row keeps its copy')
-  assert.equal(box.innerHTML, WAIT_HTML, 'and the node is never rebuilt')
+  assert.equal(visiblePanel(box), 'loading', 'under 15s the loading panel stays visible')
+  assert.equal(box.title, L.syncingMessages, 'and the title stays neutral')
+  assert.equal(box.innerHTML, OVERLAY_HTML, 'the overlay markup is never rebuilt')
   timers.advance(1)
-  assert.equal(label.textContent, L.slowSyncing, 'at 15s the same label node carries the neutral slow copy')
-  assert.equal(L.slowSyncing, '网络较慢，仍在同步…会自动继续')
-  assert.equal(box.label, label, 'the label node is the same object (no re-render)')
-  assert.equal(box.innerHTML, WAIT_HTML, 'slow is a text swap, not a new block')
+  assert.equal(visiblePanel(box), 'slow', 'at 15s the slow panel takes over')
+  assert.equal(box.title, L.syncingMessages, 'the title stays neutral in the slow state')
+  assert.ok(box.innerHTML.includes(L.slowSyncing), 'the slow copy is the unified slowSyncing')
+  assert.equal(box.innerHTML, OVERLAY_HTML, 'slow toggles the existing panel, not a new block')
 })
 
-test('T4.2 at 20s exactly one retry block appears, with the single reload affordance', () => {
+test('T4.2 at 20s the unified error panel appears, with one visible reload affordance', () => {
   const { sandbox, timers, box } = buildSlotSandbox()
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(19999)
-  assert.equal(box.innerHTML.includes('loading-failed'), false, 'no retry block before 20s')
+  assert.equal(visiblePanel(box), 'slow', 'no failure state before 20s')
   timers.advance(1)
-  assert.equal(box.innerHTML.split('class="loading-failed"').length - 1, 1, 'one failed block')
-  assert.equal(box.innerHTML.split('data-reload="1"').length - 1, 1, 'one reload affordance')
-  assert.ok(box.innerHTML.includes(L.loadFailed), 'LAN wording for a plain fetch failure')
+  assert.equal(visiblePanel(box), 'error', 'the error panel is the only visible state')
+  assert.equal(box.title, L.chatFailTitle, 'the heading uses the unified failure title')
+  assert.ok(box.innerHTML.includes(L.chatFail), 'the error panel carries the unified failure copy')
   assert.ok(box.innerHTML.includes(L.retry))
   assert.equal(timers.pending(), 0, 'the ladder stops after the retry round')
 })
 
-test('T4.2b a blank session still walks the ladder to the retry block at 20s', () => {
+test('T4.2b a blank session still walks the ladder to the error panel at 20s', () => {
   const { sandbox, timers, box } = buildSlotSandbox({sessionBlank:true})
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(19999)
-  assert.equal(box.innerHTML.includes('class="loading-failed"'), false, 'blank or not, no retry block before 20s')
+  assert.equal(visiblePanel(box), 'slow', 'blank or not, no failure state before 20s')
   timers.advance(1)
-  assert.ok(box.innerHTML.includes('class="loading-failed"'), 'the blank session reaches the failed-load block')
-  assert.ok(box.innerHTML.includes('data-reload="1"'), 'and the same single reload affordance is tappable')
+  assert.equal(visiblePanel(box), 'error', 'the blank session reaches the unified error panel')
+  assert.ok(box.innerHTML.includes('data-reload="1"'), 'and the same reload affordance is tappable')
   assert.equal(timers.pending(), 0, 'the ladder stops after the retry round')
 })
 test('T4.3 content arriving stops the ladder before either stage fires', () => {
@@ -239,8 +264,8 @@ test('T4.3 content arriving stops the ladder before either stage fires', () => {
   timers.advance(6000)
   sandbox.addMessage()
   timers.advance(30000)
-  assert.equal(box.innerHTML, WAIT_HTML, 'a painted transcript is never overwritten by the ladder')
-  assert.equal(box.label.textContent, L.syncingMessages, 'and no slow swap happened either')
+  assert.equal(box.hidden, true, 'a painted transcript hides the unified overlay')
+  assert.equal(box.innerHTML, OVERLAY_HTML, 'and the overlay markup is not rewritten')
 })
 
 test('T4.3b re-opening another session cancels the previous ladder', () => {
@@ -248,53 +273,52 @@ test('T4.3b re-opening another session cancels the previous ladder', () => {
   sandbox.armSkeletonWatchdog('s1')
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(30000)
-  assert.equal(box.innerHTML.split('class="loading-failed"').length - 1, 1, 'only one ladder runs: one retry block')
+  assert.equal(visiblePanel(box), 'error', 'only one ladder runs: one unified error state')
   assert.equal(timers.pending(), 0, 'and it holds no live timer once done')
 })
 
-test('T4.4 the tunnel family picks tunnelGone; a plain failure keeps the LAN copy', () => {
+test('T4.4 the tunnel family picks the stale-address panel; a plain failure keeps the error panel', () => {
   const tunnel = buildSlotSandbox({ connectionMode: 'tunnel', lastTranscriptErr: { transport: true } })
   tunnel.sandbox.armSkeletonWatchdog('s1')
   tunnel.timers.advance(20000)
-  assert.ok(tunnel.box.innerHTML.includes(L.tunnelGone), 'transport failure on the tunnel says the address is not reachable')
-  assert.equal(tunnel.box.innerHTML.includes(L.loadFailed), false, 'and does not fall back to the LAN wording')
+  assert.equal(visiblePanel(tunnel.box), 'stale', 'transport failure on the tunnel shows the stale-address panel')
+  assert.ok(tunnel.box.innerHTML.includes(L.chatStale), 'it names how to get a fresh address')
+  assert.equal(tunnel.box.title, L.chatFailTitle)
 
   const cut = buildSlotSandbox({ connectionMode: 'tunnel', lastTranscriptErr: { disconnected: true } })
   cut.sandbox.armSkeletonWatchdog('s1')
   cut.timers.advance(20000)
-  assert.ok(cut.box.innerHTML.includes(L.tunnelGone), 'a dropped tunnel (401/close) reads the same way')
+  assert.equal(visiblePanel(cut.box), 'stale', 'a dropped tunnel (401/close) reads the same way')
 
-  const lan = buildSlotSandbox({ connectionMode: 'tunnel', lastTranscriptErr: { errorCode: 'session/history' } })
-  lan.sandbox.armSkeletonWatchdog('s1')
-  lan.timers.advance(20000)
-  assert.ok(lan.box.innerHTML.includes(L.loadFailed), 'an unrelated failure on the tunnel keeps the honest generic copy')
-  assert.equal(lan.box.innerHTML.includes(L.tunnelGone), false)
+  const lanErr = buildSlotSandbox({ connectionMode: 'tunnel', lastTranscriptErr: { errorCode: 'session/history' } })
+  lanErr.sandbox.armSkeletonWatchdog('s1')
+  lanErr.timers.advance(20000)
+  assert.equal(visiblePanel(lanErr.box), 'error', 'an unrelated failure on the tunnel keeps the generic failure panel')
 
   const plain = buildSlotSandbox({ connectionMode: 'lan', lastTranscriptErr: { transport: true } })
   plain.sandbox.armSkeletonWatchdog('s1')
   plain.timers.advance(20000)
-  assert.ok(plain.box.innerHTML.includes(L.loadFailed), 'on the LAN there is no tunnel address to blame')
+  assert.equal(visiblePanel(plain.box), 'error', 'on the LAN there is no tunnel address to blame')
 })
 
 test('T4.5 the reload tap clears the error state and restarts the ladder', () => {
-  const branchAt = js.indexOf("if(e.target.closest('[data-reload]')){")
-  assert.notEqual(branchAt, -1, 'the delegated reload branch must exist')
-  const branch = js.slice(branchAt, branchAt + 200)
+  const retry = extractFunction(js, 'retryTranscriptLoad')
   assert.match(
-    branch,
-    /^if\(e\.target\.closest\('\[data-reload\]'\)\)\{clearTransientError\('chatError'\);importantErrorActive=false;lastTranscriptErr=null;armSkeletonWatchdog\(activeSession\);void loadHistory\(true,true\)\}/,
-    'clear the red bar, forget the stale error, re-arm the ladder, then refetch — in that order',
+    retry,
+    /clearTransientError\('chatError'\);importantErrorActive=false;lastTranscriptErr=null;/,
+    'clear the red bar and forget the stale error first',
   )
+  assert.ok(retry.includes("setChatSyncState('loading')"), 'the overlay returns to loading')
+  assert.ok(retry.includes('armSkeletonWatchdog(activeSession);void loadHistory(true,true)'), 'then re-arm the ladder and refetch')
 
   const { sandbox, timers, box } = buildSlotSandbox({ connectionMode: 'tunnel', lastTranscriptErr: { transport: true } })
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(20000)
-  assert.ok(box.innerHTML.includes(L.tunnelGone))
-  // The tap path: error state cleared, ladder re-armed, then a fresh stage 0.
+  assert.equal(visiblePanel(box), 'stale')
   const fresh = buildSlotSandbox()
   fresh.sandbox.armSkeletonWatchdog('s1')
   fresh.timers.advance(15000)
-  assert.equal(fresh.box.label.textContent, L.slowSyncing, 'the ladder starts over from stage 0 after a reload')
+  assert.equal(visiblePanel(fresh.box), 'slow', 'the ladder starts over from stage 0 after a reload')
 })
 
 test('T4.6 the ladder rides the skeleton watchdog; it no longer has its own timers', () => {

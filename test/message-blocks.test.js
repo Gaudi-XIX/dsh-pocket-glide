@@ -121,7 +121,7 @@ const PAGE_L = JSON.parse(PAGE_JS.match(/^const L=(\{.*\});/m)[1])
 // 遮罩三件套（+ 它们依赖的 esc）从出货壳切真身，**不再整函数替换**：整函数替换正是
 // 2026-11-26 review-loop Blocker 的漏点——替身永远 `hidden=false` 就完事，「注入那一步
 // 到底跑没跑」没有任何断言碰过。切真身之后，替身里发生的就是出货实现会发生的事。
-const SYNC_OVERLAY_FNS = ['esc', 'syncOverlayHtml', 'contentUp', 'showSyncOverlay', 'hideSyncOverlay']
+const SYNC_OVERLAY_FNS = ['esc', 'syncOverlayHtml', 'setChatSyncState', 'contentUp', 'showSyncOverlay', 'hideSyncOverlay']
   .map((name) => extractFunction(PAGE_JS, name))
   .join('\n')
 const RENDER_CONST = `

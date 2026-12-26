@@ -152,10 +152,11 @@ test('满屏即停：screenFull 成立后不再发起预取，请求计数恒为
   assert.equal(h.rpcCalls.length, 1, '一次打开只预取一页，不预取第三页')
 })
 
-test('挂点：openSession 只在首帧尾巴包画完、还没满屏时排这次预取', () => {
-  assert.ok(
-    js.includes("if(typeof primeNextPage==='function'&&poolFull&&!painted&&!sessionBlank)primeNextPage(id,$('messages'));"),
-    '首帧包上屏但未满屏才排预取，挂点在 openSession 里（不是别处另起一轮）',
+test('挂点：openSession 不再进页预取凑屏，更早消息按需加载', () => {
+  assert.equal(
+    js.includes("primeNextPage(id,$('messages'))"),
+    false,
+    '进页不排首屏预取，也不等满屏；更早消息由 olderPage/ensureTranscriptFilled 按需拉取',
   )
   assert.ok(js.includes('requestAnimationFrame(()=>{try{fire()}catch(e){}})'), '请求排在 rAF 里')
   assert.ok(js.includes('olderEvents=mergeEntries(records.concat(olderEvents))'), '落屏只并入既有列表，不新开层')

@@ -709,10 +709,8 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
     !reconnectZh.includes('.primary,#pinSubmit{background:var(--brand)'),
     'the reconnect page no longer ships a dead brand-fill override for its primary buttons',
   )
-  assert.match(reconnectZh, /\.primary\{[^}]*background:var\(--ink\);color:var\(--bg\)/,
-    'the reconnect page primary is the inverted pair')
-  assert.match(reconnectZh, /#pinSubmit\{[^}]*background:var\(--ink\);color:var\(--bg\)/,
-    'and so is the pin submit button')
+  assert.match(reconnectZh, /\.primary,#pinSubmit,#submit\{[^}]*background:var\(--ink\);color:var\(--bg\)/,
+    'the reconnect page primary family (retry + pin submit) is the inverted pair')
 })
 
 test('DM-2 the queue save button falls back to the inverted base, not a brand fill', () => {
