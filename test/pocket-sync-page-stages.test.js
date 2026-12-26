@@ -54,15 +54,19 @@ test('主页卡主位是四行真实阶段；「详情」折叠层与旧五阶�
   const dom = SHIPPED.replace(/<script[\s\S]*?<\/script>/g, '')
   assert.ok(!/<div class="boot-step/.test(dom), '旧五阶梯不再绘于过渡卡')
   assert.ok(!dom.includes('class="bsc"'), '阶梯计数格不再绘制')
-  // 「一眼看清」判据（CSS 断言）：.sy 字号 15px、min-height 46px 舒展、进行中行左侧色条。
+  // 「比例复原 + 可显示范围放大」判据（2026-12-26 驳回订正）：
+  // .sy 回到 13px / padding 6px 0 的原比例（与消息区 .boot-step 同口径，单行不折）；
+  // 放大落在容器：遮罩内距 24→12px、卡 max-width 340→366px、.syn 上缘 26px + 行间 20px。
   const sy = css.match(/\.sy\{[^}]*\}/)
   assert.ok(sy, '.sy 有样式')
-  assert.match(sy[0], /font-size:15px/, '.sy 字号 15px')
-  assert.match(sy[0], /min-height:46px/, '.sy 行带 min-height 舒展')
-  assert.match(sy[0], /padding:11px 0 11px 16px/, '行内距与色条左留位')
-  assert.match(sy[0], /line-height:1\.5/, '行高 1.5')
-  assert.ok(css.includes('.sy.on::before{opacity:1}'), '进行中行（.sy.on）左侧色条亮起')
+  assert.match(sy[0], /font-size:13px/, '.sy 字号回到 13px 原比例')
+  assert.match(sy[0], /padding:6px 0/, '.sy 行内距回到 6px 0，不撑字也不撑行距')
+  assert.doesNotMatch(sy[0], /min-height:|line-height:|display:flex|padding-left/, '.sy 不额外撑高或改行高')
+  assert.ok(!css.includes('.sy.on::before'), '自加的左侧色条已撤除')
   assert.match(css.match(/\.sy\.on\{[^}]*\}/)[0], /font-weight:600/, '进行中行加粗高亮仍在')
+  assert.match(css.match(/\.syn\{[^}]*\}/)[0], /margin:26px auto 0;text-align:left;display:grid;gap:20px/, '.syn 容器放大：上缘 26px + 行间 20px')
+  assert.match(css.match(/\.switch-overlay\{[^}]*\}/)[0], /padding:12px/, '遮罩内距 24→12px 释放横向显示范围')
+  assert.match(css.match(/\.switch-overlay \.card\{[^}]*\}/)[0], /max-width:366px/, '卡宽 340→366px 容纳最长阶段行单行')
   assert.ok(!css.includes('.bd{'), '.bd 样式已撤除')
   assert.equal(TX.syncList, L.sL, '首行文案与页面表同源')
   assert.equal(TX.syncTails, L.sT, '第二行文案与页面表同源')

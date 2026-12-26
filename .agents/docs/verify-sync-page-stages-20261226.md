@@ -272,4 +272,71 @@ node tools/shell-bytes.mjs
 - 派单假设「删详情会减壳字节」与事实不符：详情块在文档 markup 层，壳字节只计 css+js 两个资产；
   本轮壳字节净变化 = css +249 B（拉高增量），js 0 B。
 
+## 十、本轮（驳回订正：比例复原 + 可显示范围放大）视觉实测记录（2026-12-26）
+
+- 日期：2026-12-26 W 08:51:42（东八区）
+- 改前 commit：`e9f9fd53`（本轮开工 HEAD）；上版参照 `fc46423e`（e9f9fd53 前）
+- 用户驳回原话要点：「不是把整个字体和行距放大……第 3 行的字都变成两行了……我让你放大，是把可显示范围放大……参照之前同步的那种形式」
+- 订正口径：`.sy` 恢复原 13px / `padding:6px 0`（与消息区 `.boot-step` 同口径，单行不折、撤自加色条与 min-height）；放大落在容器——遮罩内距 24→12px、卡 `max-width` 340→366px、`.syn` 上缘 26px + `display:grid;gap:20px`。
+
+### 10.1 测量方法（真实几何，不碰本地桥配对）
+
+- 后台无头 Edge（`--headless=new --disable-gpu --hide-scrollbars`，隔离 profile `%TEMP%\pocket-cdp-measure-20261226`，端口 9337，不推前台、不弹窗）。
+- CDP：`Emulation.setDeviceMetricsOverride` 390×844 / DPR 1 / mobile，`Network.setUserAgentOverride` 微讯 UA（Android 12 / NOH-AN00 / MicroMessenger/8.0.50.2700），`Page.setDocumentContent` 装入 `renderMobilePage({locale:'zh',boot:null})` 导出的出货壳 HTML。
+- 壳内业务 `<script>` 剥除（避免连本地桥/要求 cookie），注入静态最长态四行文案测最坏宽度：
+  - list：`正在取会话清单 ✓`
+  - tails：`正在取各对话最新内容（已 84 / 共 84 条）· 约 30 秒`
+  - fill：`正在补齐 84 条对话的整屏内容（第 8 页）· 约 30 秒`
+  - ready：`已就绪`
+- 每档另测静态态（不注入，第三行 `hidden`）。读数来自 `getComputedStyle`、`getBoundingClientRect`、`element.getClientRects()`（元素块数）与 `Range.selectNodeContents(e).getClientRects()`（文字真实行数 `textRectLines`）。元素自身 `getClientRects().length` 恒为 1，判定是否折行必须看文字 Range 行数与 `.sy` 高度。
+- 驱动命令：
+
+```bash
+node tmp/cdp-measure-sync-card.mjs current HEAD fc46423e --shot
+node tools/shell-bytes.mjs
+cmd /c "npm test"
+```
+
+原始 JSON 读数：`tmp/cdp-measure-final.json`；改后截图（一次性产物，不进仓）：`tmp/sync-card-final-20261226.png`（390×844，22,919 B）。
+
+### 10.2 原始读数（390×844，微讯 UA，最长态四行）
+
+| 项 | 改前 `e9f9fd53`（HEAD） | 上版 `fc46423e` | 改后（工作树） |
+|---|---|---|---|
+| 视口 | 390×844 | 390×844 | 390×844 |
+| 遮罩 padding | 24px | 24px | 12px |
+| 卡 max-width / 实测宽 | 340px / 340px | 340px / 340px | 366px / 366px |
+| 卡高 / top–bottom | 384.5px / 229.75–614.25 | 306.5px / 268.75–575.25 | 344.5px / 249.75–594.25 |
+| `.syn` 高 / marginTop / gap | 226px / 26px / normal | 126px / 18px / normal | 186px / 26px / 20px |
+| 静态态 fill `hidden` / display / 卡高 | true / none / 296.5px | true / none / 275px | true / none / 293px |
+| `.sy` font-size / line-height | 15px / 22.5px | 13px / 19.5px | 13px / 19.5px |
+| `.sy` padding / min-height / display | 11px 0 11px 16px / 46px / flex | 6px 0 / 0 / block | 6px 0 / 0 / block |
+| 四行实测高（list/tails/fill/ready） | 46 / 67 / 67 / 46 | 31.5 / 31.5 / 31.5 / 31.5 | 31.5 / 31.5 / 31.5 / 31.5 |
+| 四行 `textRectLines`（文字行数） | 1 / 2 / 2 / 1 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| 四行元素 `getClientRects().length` | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
+| 第 3 行文字宽 / 文字高 | 317.81px / 42.5px（两行） | 292.02px / 17px | 292.02px / 17px |
+| 四行 top–bottom（全部在视口内） | 320.75–546.75 | 351.75–477.75 | 340.75–526.75 |
+
+结论（按实测断言）：
+
+1. 改前 `e9f9fd53` 在最长态下第 2、3 行文字 `textRectLines=2`、行高 67px，复现用户「第 3 行变两行」；改后四行 `textRectLines=1`、元素 rect=1、行高 31.5px，四行 top 340.75 至 bottom 526.75 全在 844 视口内。
+2. 比例复原：字号 15→13px、行高 22.5→19.5px、padding 11px 0 11px 16px→6px 0、min-height 46→0、撤 `.sy.on::before` 色条，与 `.boot-step` 一致。
+3. 可显示范围放大：卡宽 340→366px（横向 +26px）、单行可容纳字数由 (340−16)/15≈21.6 字提升至 366/13≈28.1 字；`.syn` 单行不折口径高 184（`e9f9fd53` 4×46）→186px（4×31.5+3×20），上缘 26px；卡高 344.5px。改前 384.5px 是两行折行撑出来的高度，不是有效显示范围。
+4. 静态态 fill `hidden` 时 `display:none`、`.syn` grid 不留空洞。
+
+### 10.3 改动文件与回归读数
+
+- `lib/pages.js:1342`（CSS 单行内）：`.switch-overlay` padding 24→12px、`.switch-overlay .card` max-width 340→366px、`.syn` 加 `display:grid;gap:20px`、`.sy`/`.sy.on` 恢复 13px / `padding:6px 0` / 加粗并撤色条；`ladderRun` 空行表兜底与 `.bd` 撤除未动。
+- `test/pocket-sync-page-stages.test.js:57-71`：断言由「15px / min-height 46 / 色条」改为「13px / padding 6px 0 / 不撑高 / 无色条 / 容器 12px+366px+gap 20px」。
+- 目标五档（`node --test --test-concurrency=1 test/pocket-sync-page-stages.test.js test/boot-overlay-counts.test.js test/sync-overlay-bounded.test.js test/pocket-open-full-screen.test.js test/mobile-assets.test.js`）：tests 69 / pass 69 / fail 0。
+- 全量 `cmd /c "npm test"`：tests 2714 / pass 2709 / fail 3 / skipped 2；3 条红与第九节基线同签名（两条真 asar 漂移 + `boot-preload-bot-hidden` 判据 8 夹具），无新增红。
+- 壳字节（`node tools/shell-bytes.mjs`）：zh css 49532 + js 282324 = 331856 B（headroom 9144 B）/ en css 49532 + js 282213 = 331745 B（headroom 9255 B），预算 341000 / 硬底 8000 未破。
+
+### 10.4 未覆盖项
+
+- 截图 `tmp/sync-card-final-20261226.png` 留作人走查，未人工判像素；视觉判据以本节 CDP 原始几何读数与文字 Range 行数断言为准。
+- CDP 测量用出货壳 HTML 剥业务脚本 + 最长态文案注入，未走本地桥 cookie / PIN 配对（避免 `retireSessionsOfFingerprint` 顶掉用户当前手机登录）；真机字体渲染可能与 Edge 桌面字库略有差异，故留 74px 单行余量。
+- 不改 `visibleRowsReady`/`tStat` 放行门、`PRODUCT.md` 五条与 `AGENTS.md`；未 push / 未 tag / 不热刷宿主。
+
+
 
