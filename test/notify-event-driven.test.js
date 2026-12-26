@@ -410,12 +410,12 @@ test('跨会话：A 关页后 A 的 idle 应推一次，且 A 的 running 不污
       'B 未被 A 的 running 污染，不推 B'
     )
 
-    // 关页后 A 的 idle：baseline 用 A 真实 running(true)，过 minBusy 后 arm longBusy，
-    // 再收到 idle 即判到长忙停止并推出一次（与 "live→closed" 用例同一拍点）。
-    await emit('api-session/status', ['A', false]) // baseline：用 A 已知 running(true) 起判 → active
-    clock.at += T.minBusyMs
-    await bridge.runNotifyTimers() // 到点 arm longBusy
-    await emit('api-session/status', ['A', false]) // 转 idle：长忙停止，推出一次
+    // 关页后 A 的 idle：A 的真实 running(true) 让这条首事件成为「关页期间结束的
+    // 回合」（2026-12-26 起按翻转结算，不再写成 baseline 已在跑/已通知），安静
+    // 时钟到点后推出一次。
+    await emit('api-session/status', ['A', false]) // 用 A 已知 running(true) 起判 → 翻转
+    clock.at += T.quietMs + 1_000
+    await bridge.runNotifyTimers() // 安静时钟到点：结算并推出一次
     const aSends = sent.filter((u) => u.includes(encodeURIComponent('会话A')))
     assert.equal(aSends.length, 1, 'A 的 idle 应推一次')
     assert.ok(
