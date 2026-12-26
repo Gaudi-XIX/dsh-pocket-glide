@@ -117,6 +117,28 @@ test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与�
     `the revealed overlay must carry the syncing copy (${L.syncingMessages})`,
   )
   assert.match(box.innerHTML, /class="boot-step is-active"/, 'the spinner step must be active')
+  assert.ok(
+    box.innerHTML.includes('<span class="boot-step-label">' + L.bootLatest + '</span>'),
+    'loading row label reuses the task name (同步最新消息), not the panel title',
+  )
+  const railToSlow = box.innerHTML.slice(
+    box.innerHTML.indexOf('<div id="chatSyncRail"'),
+    box.innerHTML.indexOf('<div data-chat-panel="slow"'),
+  )
+  assert.equal(
+    (railToSlow.match(/<div\b/g) || []).length,
+    (railToSlow.match(/<\/div>/g) || []).length,
+    'chatSyncRail must close before the slow panel: slow/error/stale are direct children of .card',
+  )
+  const slowToError = box.innerHTML.slice(
+    box.innerHTML.indexOf('<div data-chat-panel="slow"'),
+    box.innerHTML.indexOf('<div data-chat-panel="error"'),
+  )
+  assert.equal(
+    (slowToError.match(/<div\b/g) || []).length,
+    (slowToError.match(/<\/div>/g) || []).length,
+    'the slow panel must close before the error panel: all three panels are direct children of .card',
+  )
   assert.match(box.innerHTML, /class="card"/, 'the copy must sit in the full-screen card')
   assert.match(box.innerHTML, /class="brand"/, 'the first row is the unified brand')
   assert.match(box.innerHTML, /Curiouser and curiouser!/, 'the second row is the unified quote')

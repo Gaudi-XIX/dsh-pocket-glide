@@ -89,7 +89,7 @@ function runPollBlock(fixtures) {
     document: { querySelectorAll: () => [] },
     syncRowClock: () => {},
     refreshUnreadBadges: () => {},
-    L: { coldReturn: ['one', 'two'], hostStarting: '宿主正在启动，正在同步会话清单…（会自动继续）' },
+    L: { coldReturn: ['one', 'two'], hostStarting: '宿主正在启动，正在同步对话列表…（会自动继续）' },
     $: (id) => (id === 'bootNote' ? fixtures.note : null),
     sink: fixtures.sink,
   }
@@ -185,7 +185,7 @@ test('AC1b a Host that never answers degrades to the visible syncing document', 
     assert.equal(response.status, 200)
     const body = await response.text()
     assert.match(body, /__POCKET_BOOT_STATE__="syncing"/, 'the document names the syncing shape')
-    assert.match(body, /宿主正在启动，正在同步会话清单/, 'the visible syncing copy ships in the document')
+    assert.match(body, /宿主正在启动，正在同步对话列表/, 'the visible syncing copy ships in the document')
     assert.doesNotMatch(body, /<div id="bootOverlay"[^>]*hidden/, '#bootOverlay is NOT hidden')
     assert.ok(body.length < 100000, 'no payload rides this document')
     assert.match(t.logs.map((line) => line.message ?? line).join('\n'), /boot=syncing/, 'the log names the syncing shape')
