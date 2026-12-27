@@ -389,7 +389,7 @@ test('the revive script ships in the package and carries no machine-specific lit
   assert.ok(!pkg.files.includes('!tools/dsh-revive.ps1'), 'the executor must not be excluded from the tarball')
   assert.ok(existsSync(REVIVE_PS1))
   const src = readFileSync(REVIVE_PS1, 'utf8')
-  assert.ok(!src.includes('D:\\DSH\\'), 'the install directory belongs to the caller, not the script')
+  assert.doesNotMatch(src, /(?:^|[^A-Za-z])[A-Za-z]:[\\/]/, 'the install directory belongs to the caller, not the script')
   assert.ok(!src.includes('19387'), 'the GUI port is allocated by the host; there is no constant to pin')
   assert.ok(!src.includes('43127'), 'the bridge port comes from the bridge')
 })

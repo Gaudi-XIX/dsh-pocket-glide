@@ -49,7 +49,7 @@ param(
   [int]$KillWaitSec = 40,
   [int]$UpWaitSec = 180,
   # 可选钩子：在「关掉 DSH 之后、拉起之前」执行。用来做只能趁宿主停止时干的活
-  # （例如改 C:\Users\toast\.dsh\storages\workspace.json 的工作区路径 —— 运行中改
+  # （例如改 %USERPROFILE%\.dsh\storages\workspace.json 的工作区路径 —— 运行中改
   # 会被宿主内存态回写还原，2026-10-19 18:02 实测）。不给就走原行为，一行不变。
   [string]$PostKillScript = '',
   # 宿主自己的 exe 绝对路径：由 Pocket 桥在 arming 时刻经命令行传下来（那一刻宿主

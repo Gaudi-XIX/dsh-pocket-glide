@@ -257,7 +257,7 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 | 内容 | 设了 `DSH_HOME`（隔离跑法） | 没设（真机默认） |
 |---|---|---|
 | 文件日志 `pocket.log` | 只读写 `<DSH_HOME>/pocket/logs/pocket.log` | `~/.dsh/pocket/logs/pocket.log` |
-| bot 工作区缓存 `bot-workspace-cache.json` | 只读写 `<DSH_HOME>/pocket/`（`botWorkspaceCachePath()`，见 `lib/bot-workspace-store.js`） | `F:\AgentData\dsh\data\pocket\` 一类统一根（同 `defaultDataDir()`） |
+| bot 工作区缓存 `bot-workspace-cache.json` | 只读写 `<DSH_HOME>/pocket/`（`botWorkspaceCachePath()`，见 `lib/bot-workspace-store.js`） | `<统一数据根>/pocket/`（按 `defaultDataDir()` 解析；默认在用户数据根下，如 `~/.dsh`） |
 | 长效配对密码 `mobile-pairing-pin.json` | 只读写 `<DSH_HOME>/pocket/` | **写** `%LOCALAPPDATA%\dsh-pocket\`（非 Windows `~/.dsh-pocket/`，见 `legacyDataDir()`）；**读**先机器位、再兜底 `<统一根>/pocket/`（见 `pairingPinReadPaths()`） |
 | cloudflared 懒下载缓存 | 只读写 `<DSH_HOME>/pocket/cloudflared/` | **写** `%LOCALAPPDATA%\dsh-pocket\cloudflared\`（非 Windows `$XDG_CACHE_HOME/dsh-pocket/cloudflared`，见 `preUnificationCacheDir()`）；**只读**沿用统一根与上一代的 `…\dsh-phone-native\cloudflared\`（见 `cloudflaredCacheCandidates()`） |
 
@@ -282,7 +282,7 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 $probe = "import('./lib/constants.js').then(async c=>{const p=await import('./lib/pin-store.js');console.log(JSON.stringify({overridden:c.dshHomeOverridden(),unified:c.pocketDataDir(),logDir:(await import('./lib/file-log.js')).defaultLogDir(),pinWrite:p.defaultDataDir(),pinReads:p.pairingPinReadPaths()},null,1))})"
 
 node --input-type=module -e $probe                                    # 未设 DSH_HOME：写根在机器原位，读候选两条
-$env:DSH_HOME = "F:\defws\tmp\fake-dsh-home"; node --input-type=module -e $probe   # 设了：全部收成隔离那一条
+$env:DSH_HOME = Join-Path $env:TEMP 'fake-dsh-home'; node --input-type=module -e $probe   # 设了：全部收成隔离那一条
 Remove-Item Env:DSH_HOME
 ```
 
@@ -373,6 +373,7 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   两个前缀、dispose 后路由消失、未注册路径仍 404。它**不在 `test/*.test.js` glob 里**（跑它会起真监听），
   所以 `npm test` 不含它；入口是 `npm run test:real-webserver`。它要求官方 payload 的解包件在场，
   路径可用 `DSH_OFFICIAL_MODULES` 覆盖；不在场就 fail-loud 退出并告诉你缺哪个文件。
+- **真实宿主/本机可选项走显式环境门控**：`test/dsh-client-connection-fallback.test.js` 的 asar 同源两条需同时设置 `POCKET_REAL_ASAR`（真实 `app.asar` 文件）与 `POCKET_REAL_PROFILE`（已装 profile 目录）；`test/reconnect-icon.test.js` 的真机图标一条需 `POCKET_REAL_HOST_ICON`。未设置或目标不存在时显式 `t.skip`，默认 `npm test` 只跑合成 asar 与通用断言；设置后仍执行原版本同源、逐文件 sha256 等严校验，不放宽。工具侧 `tools/dsh-session-list-window-patch/test/patch.test.mjs` 的真 asar 只读校验同样只认 `POCKET_REAL_ASAR`，该文件不在 `npm test` glob 内，需要时单跑。
 - 实机 UI 审计（触摸目标/对比度/回流）不在本仓，走工作区 `tmp/phone-e2e/` 那套脚本。
 - **发送的可见反馈必须留在第一个 `await` 之前**（2026-10-16 首次发送延迟修复）：`send()` 的同步段先
   清输入框、画乐观气泡、置 `agentRunning`／`sendBusy`，之后才 `await ensureSession()`（草稿态要走

@@ -4,10 +4,14 @@
 # 工具会 fail-loud 拒绝误打，此时更新本工具白名单/锚点后继续重打，不是放弃补丁。
 # 只有开发者实机确认该补丁已不再需要时，才停止重打并撤掉本工具/接线。
 param(
-    [string]$AsarPath = 'D:\DSH\resources\app.asar'
+    [string]$AsarPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $AsarPath) {
+    $AsarPath = if ($env:DSH_APP_ASAR) { $env:DSH_APP_ASAR } elseif ($env:ProgramFiles) { Join-Path $env:ProgramFiles 'DeepSeek Harness\resources\app.asar' } else { 'C:\Program Files\DeepSeek Harness\resources\app.asar' }
+}
 
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $tool = Join-Path $here 'patch-session-list-window.mjs'

@@ -430,7 +430,7 @@ test('L: the bridge-wide 500 returns a generic body, never the raw error', async
   const t = await startBridge()
   try {
     t.bridge.handle = async () => {
-      throw new Error('secret-internal-detail: C:\\Users\\toast\\.dsh\\profiles\\desktop')
+      throw new Error('secret-internal-detail: C:\\Users\\example\\.dsh\\profiles\\desktop')
     }
     const res = await httpFetch(`${t.base}/api/status`)
     assert.equal(res.status, 500)

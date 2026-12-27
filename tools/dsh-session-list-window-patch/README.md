@@ -34,7 +34,7 @@ Options:
   --check       Read-only state check (missing/applied => exit 0, version-drift/error => exit 2)
   --apply       Apply patch when state is missing (idempotent when applied). Refuses version-drift.
   --status      Print current member offset/size/sha256 + marker count + state
-  --asar <p>    Target asar path (default: D:/DSH/resources/app.asar)
+  --asar <p>    Target asar path (default: $DSH_APP_ASAR or %ProgramFiles%/DeepSeek Harness/resources/app.asar)
   -h, --help    Show this help
 ```
 
@@ -52,7 +52,7 @@ Options:
 输出形如：
 
 ```text
-missing: D:\DSH\resources\app.asar
+missing: <asar>
 index.js offset=17676232 size=149559 sha256=b01d403a... marker=0 match=original
 typert.host.js offset=17825791 size=342677 sha256=e43cec97... marker=0 match=original
 ```
@@ -88,7 +88,7 @@ node tools/dsh-session-list-window-patch/patch-session-list-window.mjs --apply
 - 回滚（Windows PowerShell）：
 
 ```powershell
-Copy-Item -Force "D:\DSH\resources\app.asar.bak-<时间戳>-<pid>" "D:\DSH\resources\app.asar"
+Copy-Item -Force "<asar>.bak-<时间戳>-<pid>" "<asar>"
 ```
 
 回滚后同样必须重启 DSH 才生效。
@@ -113,10 +113,10 @@ DSH 升级会整包替换 `app.asar`，补丁随之消失。升级后自动重�
 `register-upgrade-hook.ps1` 在升级后对现役 asar 跑一遍 `--check` + `--apply` + 复 `--check`（供升级后置流程自动调用；也可手动跑）：
 
 ```powershell
-# 在 Pocket 仓库（dsh-pocket-glide）根目录下执行
+# 在 Pocket 仓库（dsh-pocket-glide）根目录下执行（目标可用 DSH_APP_ASAR 指定，或显式传 -AsarPath；默认取 %ProgramFiles%/DeepSeek Harness/resources/app.asar）
 pwsh -NoProfile -File tools/dsh-session-list-window-patch/register-upgrade-hook.ps1
 # 或指定 asar
-pwsh -NoProfile -File tools/dsh-session-list-window-patch/register-upgrade-hook.ps1 -AsarPath "D:\DSH\resources\app.asar"
+pwsh -NoProfile -File tools/dsh-session-list-window-patch/register-upgrade-hook.ps1 -AsarPath "<asar>"
 ```
 
 脚本行为：先 `--check`；stdout 含 `missing` 才 `--apply`；最后再 `--check` 确认 `applied`。任一步 exit != 0 写错误并返回非零。它只操作本工具与目标 asar。
@@ -124,7 +124,7 @@ pwsh -NoProfile -File tools/dsh-session-list-window-patch/register-upgrade-hook.
 接线说明：应接入 DSH 升级后置流程，在升级完成后自动调用本仓内的脚本（按实际仓库路径调整）：
 
 ```powershell
-& "<Pocket仓库路径>\tools\dsh-session-list-window-patch\register-upgrade-hook.ps1" -AsarPath "D:\DSH\resources\app.asar"
+& "<Pocket仓库路径>\tools\dsh-session-list-window-patch\register-upgrade-hook.ps1" -AsarPath "<asar>"
 ```
 
 两个补丁工具（本工具与 `dsh-loadall-patch`）互不依赖，注册顺序无语义依赖。只有开发者实机确认该补丁已不再需要时，才移除该接线并撤掉本工具。
@@ -135,4 +135,4 @@ pwsh -NoProfile -File tools/dsh-session-list-window-patch/register-upgrade-hook.
 node --test tools/dsh-session-list-window-patch/test/patch.test.mjs
 ```
 
-测试用 `fixtures/index.fixture.js` / `fixtures/typert.host.fixture.js` 合成最小 asar，通过 `createPatcher(members)` 注入 fixture 自己的双档常量；覆盖 7 锚点各改坏/重复、SHA256 漂移、未知版本、applied 幂等、补丁后 `node --check`、头容量超限、写入失败 tmp 自清、三段离线语义断言，以及真实 asar 只读用例（变换结果对白名单常量、跑测试前后 asar SHA256 全等）。真实 asar 不存在时该用例条件 skip。
+测试用 `fixtures/index.fixture.js` / `fixtures/typert.host.fixture.js` 合成最小 asar，通过 `createPatcher(members)` 注入 fixture 自己的双档常量；覆盖 7 锚点各改坏/重复、SHA256 漂移、未知版本、applied 幂等、补丁后 `node --check`、头容量超限、写入失败 tmp 自清、三段离线语义断言，以及真实 asar 只读用例（变换结果对白名单常量、跑测试前后 asar SHA256 全等）。真实 asar 相关用例是显式环境门控的可选集成验证：设置 `POCKET_REAL_ASAR` 指向真实 `app.asar` 才运行，未设置或文件不存在时 skip；默认只跑合成 asar。

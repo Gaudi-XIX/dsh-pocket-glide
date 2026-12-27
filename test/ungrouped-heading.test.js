@@ -50,8 +50,8 @@ const HIDDEN = 'bot-ws'
 // carries a `workspaceId` (0 of 1,087). A fixture that gave rows a workspaceId
 // would let a filter that only reads rows pass here and do nothing on the phone.
 const twoWorkspaces = [
-  { workspaceId: WORKSPACE, title: 'defws', path: 'F:\\workspace', sessionIds: ['a', 'b'] },
-  { workspaceId: HIDDEN, title: 'DS Bot', path: 'F:\\DSBOT', sessionIds: ['bot1', 'bot2'] },
+  { workspaceId: WORKSPACE, title: 'demo', path: 'F:\\workspace\\demo', sessionIds: ['a', 'b'] },
+  { workspaceId: HIDDEN, title: 'DS Bot', path: 'F:\\workspace\\demo-bot', sessionIds: ['bot1', 'bot2'] },
 ]
 
 test('the bridge says a workspace is hidden without shipping its members', async () => {
@@ -270,7 +270,7 @@ function paintPage({ workspaces, sessionSummaries, serverUngroupedIds = null, ar
 
 test('an unclaimed session is still the bucket’s row set, and the claimed ones stay where they are', () => {
   const cards = ungroupedCards({
-    workspaces: [{ workspaceId: WORKSPACE, title: 'defws', sessionIds: ['a'] }],
+    workspaces: [{ workspaceId: WORKSPACE, title: 'demo', sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'orphan1', 'orphan2']),
   })
 
@@ -387,7 +387,7 @@ test('the heading is the desktop\u2019s own wording in both locales', () => {
 // 「隐藏成员不透传」这条负载断言原样保留。
 test('m00030 判据④：未分组桶卡首帧落地、默认折叠，orphan 行不落进工作区卡', () => {
   const html = paintPage({
-    workspaces: [{ workspaceId: WORKSPACE, title: 'defws', path: 'F:\\\\\\\\defws', sessionIds: ['a'] }],
+    workspaces: [{ workspaceId: WORKSPACE, title: 'demo', path: 'F:\\\\\\\\demo', sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'orphan1', 'orphan2']),
     expanded: [WORKSPACE],
   })
@@ -405,14 +405,14 @@ test('m00030 判据④：未分组桶卡首帧落地、默认折叠，orphan 行
     'intent §3.1 D2：折叠卡不画行；工作区卡那 1 行照旧')
   assert.ok(html.includes('<span class="ws-last-time">2</span>'),
     'intent §3.1 D3：折叠可见区只有标题＋一个数量数字 2（= 桶里 orphan1/orphan2）')
-  assert.ok(html.includes('defws'), 'the workspace card itself still renders, header and all')
+  assert.ok(html.includes('demo'), 'the workspace card itself still renders, header and all')
 })
 
-// 同一条判据的另一半：屏蔽对象收窄到 F:\\DSBOT 一个工作区，它自己的行仍不得
+// 同一条判据的另一半：屏蔽对象收窄到 F:\\workspace\\demo-bot 一个工作区，它自己的行仍不得
 // 以「未分组」的名义透传出来——隐藏成员的 id 到场时必须把那些行从桶里剔除。
-test('the F:\\DSBOT workspace stays hidden: its rows never leak in as ungrouped', () => {
+test('the F:\\workspace\\demo-bot workspace stays hidden: its rows never leak in as ungrouped', () => {
   const html = paintPage({
-    workspaces: [{ workspaceId: WORKSPACE, title: 'defws', path: 'F:\\\\\\\\defws', sessionIds: ['a'] }],
+    workspaces: [{ workspaceId: WORKSPACE, title: 'demo', path: 'F:\\\\\\\\demo', sessionIds: ['a'] }],
     sessionSummaries: summaries(['a', 'orphan1', 'bot1']),
     expanded: [WORKSPACE],
     serverUngroupedIds: ['orphan1'],
@@ -429,7 +429,7 @@ test('the F:\\DSBOT workspace stays hidden: its rows never leak in as ungrouped'
   assert.equal(
     (html.match(/bot1/g) || []).length,
     0,
-    'the hidden F:\\DSBOT row is neither shown nor relabelled as ungrouped',
+    'the hidden F:\\workspace\\demo-bot row is neither shown nor relabelled as ungrouped',
   )
 })
 

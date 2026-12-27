@@ -39,7 +39,7 @@ const CACHE_DIR_REL = join('storages', 'session_projcache', 'sessions')
 /**
  * 数据根解析：显式参数 > `DSH_HOME` > `~/.dsh`，与 lib/constants.js 的
  * `defaultDataDir()` 同口径。计划任务（dsh-revive.ps1）继承用户环境变量，
- * 本机 `DSH_HOME=F:\AgentData\dsh\data`，所以正常路径不需要传参。
+ * 计划任务（dsh-revive.ps1）继承用户环境变量；环境里已有 DSH_HOME 时正常路径不需要传参。
  * @param {Record<string, string | undefined>} [env]
  * @returns {string}
  */

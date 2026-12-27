@@ -276,12 +276,12 @@ test('R-T8: interpolation does not pull colour out of transparent pixels', async
   }
 })
 
-test('R-T8: the real host icon still builds, and the square-source output is unchanged', async () => {
-  // The regression the R-T8/R-T7 changes could have caused: the machine's real
-  // app icon is a 1024x1024 square with alpha. Its data URI must still build and
-  // must still be a plausible PNG (baseline before the change: 10554 chars).
-  const hostIcon = 'D:\\DSH\\resources\\icon.png'
-  if (!existsSync(hostIcon)) return
+test('R-T8: a real host icon still builds, and the square-source output is unchanged', async (t) => {
+  // Optional real-host check: set POCKET_REAL_HOST_ICON to a real app icon (a 1024x1024 square with alpha).
+  // Its data URI must still build and must still be a plausible PNG (baseline before the change: 10554 chars).
+  const hostIcon = (process.env.POCKET_REAL_HOST_ICON || '').trim()
+  if (!hostIcon) return t.skip('set POCKET_REAL_HOST_ICON to run the real host icon check')
+  if (!existsSync(hostIcon)) return t.skip('POCKET_REAL_HOST_ICON does not point to a readable file')
   const uri = await buildIconDataUri(hostIcon)
   assert.ok(typeof uri === 'string' && uri.startsWith('data:image/png;base64,'), 'the host icon still yields a data URI')
   const decoded = decodeDataUri(uri)

@@ -154,7 +154,7 @@ function createFakeHost(config) {
   // （lib/bridge.js:12385）；隐藏集合只在这个快照里真有那个工区时才被问
   // （lib/bridge.js:11577 `if (!workspaceId) return undefined` 早退）。
   const workspaceItems = [
-    { workspaceId: 'ws-main', title: 'DEFWS', path: '', sessionIds: mainRows.map((r) => r.sessionId) }
+    { workspaceId: 'ws-main', title: 'Demo', path: '', sessionIds: mainRows.map((r) => r.sessionId) }
   ]
   if (botRows.length > 0) {
     workspaceItems.push({

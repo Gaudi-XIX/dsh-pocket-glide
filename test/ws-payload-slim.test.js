@@ -62,7 +62,7 @@ function makeFixture() {
   bridge.noteSavings = () => {}
   bridge.mobileAssetBodies = () => ({ urls: {} })
   bridge.workspaceSnapshot = {
-    items: [...visibleItems, { workspaceId: HIDDEN_WS, title: 'DS Bot', path: 'F:\\DSBOT', sessionIds: hiddenIds }],
+    items: [...visibleItems, { workspaceId: HIDDEN_WS, title: 'DS Bot', path: 'F:\\workspace\\demo-bot', sessionIds: hiddenIds }],
     pinnedSessionIds: [],
     archivedSessionIds: archived
   }

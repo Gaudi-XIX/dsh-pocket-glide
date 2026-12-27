@@ -1,16 +1,14 @@
 // 重启/升级期补齐 profile 的 @deepseek-ai/dsh-client-connection。
 //
 // 背景（2026-12-02 定案）：profile 里这个包已退役——package.json 不留任何形式的
-// 依赖条目（用户决定，见 D:/DSBOT/docs/profile-client-connection-link-origin-20261202.md:60）。
-// 但它是**宿主启动必需**：解析不到就 `DesktopHostFatalError: dsh: startup failed:
-// 1 required plugin did not activate`（实录见该文档 :64）。退役之后 pnpm 每次
-// install/update 都把它当孤儿移进 node_modules/.ignored（:41），所以「脚本拉起
-// 宿主之前把它补回」是唯一能兜住的地方：这正是本工具的用途。
+// 依赖条目。但它是**宿主启动必需**：解析不到就 `DesktopHostFatalError: dsh: startup failed:
+// 1 required plugin did not activate`。退役之后 pnpm 每次 install/update 都把它当孤儿移进
+// node_modules/.ignored，所以「脚本拉起宿主之前把它补回」是唯一能兜住的地方：这正是本工具的用途。
 //
-// 版本跟随 asar 内官方包（:66）：每次现读 asar 里的 package.json 版本，与已装副本
+// 版本跟随 asar 内官方包：每次现读 asar 里的 package.json 版本，与已装副本
 // 比对——相同不动、缺失则装、不同则整份替换，绝不把某个版本号写死成常量。
 //
-// 为什么自己解析 asar 而不是借宿主二进制：本机实测系统 node 直接读 app.asar 内的
+// 为什么自己解析 asar 而不是借宿主二进制：实测系统 node 直接读 app.asar 内的
 // 成员会 ENOENT，只有 ELECTRON_RUN_AS_NODE=1 的宿主二进制能读；自解析让任何 node
 // 都能跑，也让契约测试能在临时目录里拼一个合成 asar 来验。
 //
@@ -33,8 +31,8 @@ import { pathToFileURL } from 'node:url'
 export const PACKAGE_NAME = '@deepseek-ai/dsh-client-connection'
 /** asar 内包成员的路径前缀（官方安装布局：asar 根下的 dsh/ 子树）。 */
 export const ASAR_PACKAGE_PREFIX = 'dsh/node_modules/'
-/** 宿主默认安装位置：只在没有 --asar / --host-exe 时用来推出 asar 路径。 */
-export const DEFAULT_HOST_EXE = 'D:\\DSH\\DeepSeek Harness.exe'
+/** 宿主可执行文件默认位置：没有 --asar / --host-exe 时用来推出 asar 路径；优先读 DSH_HOST_EXE，否则为通用 Windows 安装目录。 */
+export const DEFAULT_HOST_EXE = process.env.DSH_HOST_EXE?.trim() || join(process.env.ProgramFiles || 'C:\\Program Files', 'DeepSeek Harness', 'DeepSeek Harness.exe')
 /** 整份替换时旧副本的固定落点（覆盖式，不按时间戳堆积）。 */
 export const PREVIOUS_DIR_NAME = '.dsh-client-connection.previous'
 /** 安装中使用的临时目录前缀（成功后改名到位，失败清理）。 */
@@ -65,8 +63,7 @@ export function resolveAsarPath(options = {}) {
 /**
  * 读 asar 的 pickle 头与 JSON 索引。
  *
- * Electron asar 布局（本机 `D:\\DSH\\resources\\app.asar` 实测：209,083,008 字节，
- * jsonSize=5,671,389，dataBase=5,671,408）：
+ * Electron asar 布局（文件头 16 字节后接 JSON 索引，数据区按 4 字节对齐）：
  *   [0..3]  = 4（第一个 pickle 的 size 字段宽度）
  *   [4..7]  = pickleSize（= dataBase - 8）
  *   [8..11] = pickle 载荷长度（= 4 + jsonSize）

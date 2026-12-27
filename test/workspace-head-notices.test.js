@@ -573,7 +573,7 @@ test('a pinned row paints beside every row and reports its state', () => {
   // the single column to 1095 px on a 390 px phone: every row stretched, the 「还有 N 条」
   // pill followed it, and .ws-card{overflow:hidden} clipped the pin button off-screen
   // (user, 2026-10-14: 「对话的显示宽度发生了一些变化…就怕后面的那个置顶按钮也看不到了」;
-  // only workspaces holding such a title showed it, which is why just defws looked broken).
+  // only workspaces holding such a title showed it, which is why just one workspace looked broken).
   assert.match(css, /\.task-line\{[^}]*min-width:0/, 'the grid item may shrink below its min-content')
   assert.match(css, /\.task-pin:disabled\{[^}]*opacity:/, 'disabled pin dims during sync')
 })

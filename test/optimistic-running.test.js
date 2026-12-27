@@ -183,9 +183,9 @@ test('a Bot row never swallows a user session that shares its title', () => {
 test('three parts of one Bot in one folder fold to the newest row only', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    botRow('p1', 'Chief', 'F:\\DSBOT', 100),
-    botRow('p2', 'Chief', 'F:\\DSBOT', 200),
-    botRow('p3', 'Chief', 'F:\\DSBOT', 300),
+    botRow('p1', 'Chief', 'F:\\workspace\\demo-bot', 100),
+    botRow('p2', 'Chief', 'F:\\workspace\\demo-bot', 200),
+    botRow('p3', 'Chief', 'F:\\workspace\\demo-bot', 300),
   ]);
   assert.deepEqual(painted.map((r) => r.sessionId), ['p3']);
 });
@@ -193,8 +193,8 @@ test('three parts of one Bot in one folder fold to the newest row only', () => {
 test('a part in the pre-move default folder folds into the new workspace part', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    botRow('old', 'Chief', 'C:\\Users\\toast\\.dsh\\bot\\workspace', 100),
-    botRow('new', 'Chief', 'F:\\DSBOT', 300),
+    botRow('old', 'Chief', 'C:\\Users\\example\\.dsh\\bot\\workspace', 100),
+    botRow('new', 'Chief', 'F:\\workspace\\demo-bot', 300),
   ]);
   assert.deepEqual(painted.map((r) => r.sessionId), ['new']);
 });
@@ -202,8 +202,8 @@ test('a part in the pre-move default folder folds into the new workspace part', 
 test('two Bots in one folder stay two rows', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    botRow('chief', 'Chief', 'F:\\DSBOT', 300),
-    botRow('verifier', 'Verifier', 'F:\\DSBOT', 100),
+    botRow('chief', 'Chief', 'F:\\workspace\\demo-bot', 300),
+    botRow('verifier', 'Verifier', 'F:\\workspace\\demo-bot', 100),
   ]);
   assert.deepEqual(painted.map((r) => r.sessionId), ['chief', 'verifier']);
 });
@@ -220,7 +220,7 @@ test('same title in unrelated folders stays two rows', () => {
 test('a newer part at an ancestor folder folds the older deeper part', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    botRow('deep', 'Chief', 'F:\\DSBOT', 100),
+    botRow('deep', 'Chief', 'F:\\workspace\\demo-bot', 100),
     botRow('shallow', 'Chief', 'F:\\', 300),
   ]);
   assert.deepEqual(painted.map((r) => r.sessionId), ['shallow']);
@@ -229,9 +229,9 @@ test('a newer part at an ancestor folder folds the older deeper part', () => {
 test('a subagent row between two parts does not stop the fold', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    botRow('p1', 'Chief', 'F:\\DSBOT', 100),
-    botRow('s1', 'child', 'F:\\DSBOT', 200, 'subagent'),
-    botRow('p2', 'Chief', 'F:\\DSBOT', 300),
+    botRow('p1', 'Chief', 'F:\\workspace\\demo-bot', 100),
+    botRow('s1', 'child', 'F:\\workspace\\demo-bot', 200, 'subagent'),
+    botRow('p2', 'Chief', 'F:\\workspace\\demo-bot', 300),
   ]);
   assert.deepEqual(painted.map((r) => r.sessionId), ['p2']);
 });
@@ -239,8 +239,8 @@ test('a subagent row between two parts does not stop the fold', () => {
 test('rows without a title are never folded', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    { sessionId: 'd1', updatedAt: 100, projections: { values: { workingDirectory: 'F:\\DSBOT' } } },
-    { sessionId: 'd2', updatedAt: 300, projections: { values: { workingDirectory: 'F:\\DSBOT' } } },
+    { sessionId: 'd1', updatedAt: 100, projections: { values: { workingDirectory: 'F:\\workspace\\demo-bot' } } },
+    { sessionId: 'd2', updatedAt: 300, projections: { values: { workingDirectory: 'F:\\workspace\\demo-bot' } } },
   ]);
   assert.deepEqual(painted.map((r) => r.sessionId), ['d1', 'd2']);
 });

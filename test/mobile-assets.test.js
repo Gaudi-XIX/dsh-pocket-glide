@@ -1256,7 +1256,7 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   仍差在硬底之外，按撞线处置路径③抬线。
 //   公式 max(zh,en) + 8 192 = 340 191，向上取整到千位 ⇒ 341 000（余量 zh 9 001 / en 9 112，均 ≥ 8 000 硬底）。
 //   审批人＝派单方（本单为「跑到本地 commit 为止」的常设授权）；可回退＝本轮常量与 README 一行 git revert。
-//   提额回执见 .agents/docs/verify-sync-page-stages-20261226.md。
+//   提额回执另行存档。
 //   下一批改动前必须先瘦身，不许再直接抬这一行。
 const ASSET_BUDGET_BYTES = 341_000
 // 余量硬底：新档至少要留这么多才允许合。它不是可调参数，是「下一批改动前必须再瘦身」的

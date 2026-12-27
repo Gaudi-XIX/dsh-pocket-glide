@@ -1,4 +1,4 @@
-// work-session 成员行「被收窄读漏掉后永久消失」的可复跑页面测试（卡 2026-12-23）。
+// demo-workspace 成员行「被收窄读漏掉后永久消失」的可复跑页面测试（卡 2026-12-23）。
 //
 // 断言的是这一条链路（只动 lib/pages.js，不碰 lib/bridge.js）：
 //   1) 收窄读（titleRowsOnScreen 点名的那批）返回的 items 里没有 B 时，
@@ -122,7 +122,7 @@ test('mergeScopedRows 只补上收窄读没有带回的旧行，不重复、不�
 
 // 2) 收窄读不带 B：loadListData 必须保留 B 的 summary（不再整表替换）。
 test('收窄读漏掉 B 时 B 的 summary 保留，不会被下一轮替换成漏掉的行', async () => {
-  const ws = { workspaceId: 'ws1', title: 'work-session', sessionIds: ['A', 'B'], ungrouped: false }
+  const ws = { workspaceId: 'ws1', title: 'demo-workspace', sessionIds: ['A', 'B'], ungrouped: false }
   const api = makePage({
     summaries: [row('A', 1000), row('B', 2000)],
     workspaces: [ws],
@@ -143,7 +143,7 @@ test('收窄读漏掉 B 时 B 的 summary 保留，不会被下一轮替换成�
 // 3) B 从来没有 summary（或上一轮被漏掉）：下一趟 titleRowsOnScreen/loadListData
 //    必须把它带进 session.list ids，回来后它成为真实行（无整表读）。
 test('B 缺 summary 时被纳入收窄读 ids；读回来后 B 是真实行', async () => {
-  const ws = { workspaceId: 'ws1', title: 'work-session', sessionIds: ['A', 'B'], ungrouped: false }
+  const ws = { workspaceId: 'ws1', title: 'demo-workspace', sessionIds: ['A', 'B'], ungrouped: false }
   const answers = [[row('A', 1000)], [row('A', 1000), row('B', 2000)]]
   let call = 0
   const reqs = []
@@ -175,7 +175,7 @@ test('B 缺 summary 时被纳入收窄读 ids；读回来后 B 是真实行', as
 // 4) 排序：非 BOT 卡片按宿主 updatedAt 降序（桌面默认 orderBy='updated'），
 //    置顶在最前；不用手机端 last-message 账本重排。botSection 仍走原 sortAtOf。
 test('工作区卡片按 updatedAt 降序且置顶在最前；botSection 保留时钟排序', () => {
-  const ws = { workspaceId: 'ws1', title: 'work-session', sessionIds: ['old', 'new'], ungrouped: false }
+  const ws = { workspaceId: 'ws1', title: 'demo-workspace', sessionIds: ['old', 'new'], ungrouped: false }
   // old 的手机端 last-message 账本更新（会让旧 sortAtOf 把它排在 new 之前）
   const api = makePage({
     summaries: [row('old', 3000), row('new', 1000)],
@@ -233,7 +233,7 @@ test('收窄读回包较旧时只补缺，不用旧行时间戳/投影覆盖较�
 })
 
 test('loadListData(true) 收到旧收窄回包：列表不缩、已较新的行保留', async () => {
-  const ws = { workspaceId: 'ws1', title: 'work-session', sessionIds: ['A', 'B'], ungrouped: false }
+  const ws = { workspaceId: 'ws1', title: 'demo-workspace', sessionIds: ['A', 'B'], ungrouped: false }
   const freshA = { sessionId: 'A', updatedAt: 2200, projections: { values: { title: 'new' }, asOfSeq: 110 } }
   const freshB = { sessionId: 'B', updatedAt: 2500, projections: { values: { title: 'newB' }, asOfSeq: 120 } }
   const api = makePage({

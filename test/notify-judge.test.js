@@ -188,7 +188,7 @@ test('turnReachedUser：无 clientTimeZone 的程序化续投/派单提示也不
         type: 'user/message',
         data: {
           source: { kind: 'user', rpcId: '4eb9bd2e-2d44-4cff-b069-b1bee7484280' },
-          content: [{ type: 'text', text: '开工第一步按 D:\\DSBOT\\docs\\ops-dispatch.md 审交接物' }],
+          content: [{ type: 'text', text: '开工第一步按 F:\\workspace\\demo\\docs\\ops-dispatch.md 审交接物' }],
         },
       },
     },

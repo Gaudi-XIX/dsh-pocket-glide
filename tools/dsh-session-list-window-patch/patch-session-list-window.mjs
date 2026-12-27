@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const INDEX_PATH = 'dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js';
 const TYPERT_PATH = 'dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js';
-const DEFAULT_ASAR = 'D:/DSH/resources/app.asar';
+const DEFAULT_ASAR = process.env.DSH_APP_ASAR?.trim() || path.join(process.env.ProgramFiles || 'C:\\Program Files', 'DeepSeek Harness', 'resources', 'app.asar');
 const MARKER = '// dsh-session-list-window-patch:v1';
 
 const PRODUCTION_MEMBERS = Object.freeze([
@@ -682,7 +682,7 @@ function helpText() {
     '  --check       Read-only state check (missing/applied => exit 0, version-drift/error => exit 2)',
     '  --apply       Apply patch when state is missing (idempotent when applied). Refuses version-drift.',
     '  --status      Print current member offset/size/sha256 + marker count + state',
-    '  --asar <p>    Target asar path (default: D:/DSH/resources/app.asar)',
+    '  --asar <p>    Target asar path (default: $DSH_APP_ASAR or %ProgramFiles%/DeepSeek Harness/resources/app.asar)',
     '  -h, --help    Show this help',
     '',
     'States:',

@@ -169,7 +169,10 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
   const extractTailSource = lineAt(html, 'function extractTail(events)')
   const tailPackSource = lineAt(html, 'function tailPack(events)')
   const applyBootTailsSource = lineAt(html, 'function applyBootTails(tails)')
-  const absorbTailSource = lineAt(html, 'function absorbTail(id,hit)')
+  const absorbStart = html.indexOf('function absorbTail(id,hit)')
+  const absorbEnd = html.indexOf('function applyBootTails(tails)', absorbStart)
+  assert.ok(absorbStart >= 0 && absorbEnd > absorbStart, 'generated page script must expose one complete absorbTail before applyBootTails')
+  const absorbTailSource = html.slice(absorbStart, absorbEnd).trimEnd()
   const paintStart = html.indexOf('function paintInstantSession(){')
   assert.ok(paintStart >= 0, 'generated page script missing paintInstantSession')
   const paintEnd = html.indexOf('return false}', paintStart)
@@ -192,6 +195,9 @@ test('判据 8：预载尾巴进 paintInstantSession 读取的 tailCache 同一 
     const tailCache = new Map()
     const tailArmedAt = {}
     const tailReadyAt = {}
+    const tailDom = {}
+    let tHold = false, tGate = false
+    function tStat() { return { x: 0 } }
     const tailFailed = {}
     const tailSettled = {}
     const tailCover = new Set()

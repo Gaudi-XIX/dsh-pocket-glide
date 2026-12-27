@@ -297,7 +297,7 @@ test('nothing the tool touched reaches the phone — arguments and results stay 
   for (const leak of ['salary-ledger.ts', 'secret', 'ledger body', 'file_path', 'diff-line', 'tool-raw', '查看技术详情']) {
     assert.ok(!html.includes(leak), `the ${leak} never reaches the phone screen`)
   }
-  const command = renderBlock(tool('bash', 'done', { command: 'rm -rf /Users/toast/private' }, 'removed'), false, 'k2')
+  const command = renderBlock(tool('bash', 'done', { command: 'rm -rf /Users/example/private' }, 'removed'), false, 'k2')
   assert.ok(command.includes('执行了命令'), 'the category names the action')
   assert.ok(!command.includes('rm -rf'), 'the command itself is not painted')
   assert.ok(!command.includes('private'), 'neither is what it pointed at')

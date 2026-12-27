@@ -20,8 +20,8 @@ const FIXTURES = path.resolve(HERE, '../fixtures');
 const INDEX_FIXTURE = path.join(FIXTURES, 'index.fixture.js');
 const TYPERT_FIXTURE = path.join(FIXTURES, 'typert.host.fixture.js');
 
-const REAL_ASAR = 'D:/DSH/resources/app.asar';
-const REAL_ASAR_EXISTS = fs.existsSync(REAL_ASAR);
+const REAL_ASAR = (process.env.POCKET_REAL_ASAR || '').trim();
+const REAL_ASAR_EXISTS = !!REAL_ASAR && fs.existsSync(REAL_ASAR);
 
 const REAL_INDEX_ORIGINAL = {
   size: 149559,
@@ -674,15 +674,15 @@ test('CLI --check reports missing on fixture asar and applied after fixture appl
   assert.equal(applied.state, 'applied');
   const after = checkState(asar, FIXTURE_PATCHER);
   assert.equal(after.state, 'applied');
-  // CLI against real asar (read-only) must print missing + exit 0
-  const r = spawnSync(process.execPath, [script, '--check', '--asar', REAL_ASAR], { encoding: 'utf8' });
+  // CLI against real asar (read-only) must print missing + exit 0 when explicitly enabled
   if (REAL_ASAR_EXISTS) {
+    const r = spawnSync(process.execPath, [script, '--check', '--asar', REAL_ASAR], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     assert.match(r.stdout, /^missing:/m);
   }
 });
 
-test('CLI --status prints index.js and typert.host.js lines with size= and sha256= (real asar)', { skip: !REAL_ASAR_EXISTS ? 'D:/DSH/resources/app.asar not found' : false }, () => {
+test('CLI --status prints index.js and typert.host.js lines with size= and sha256= (real asar)', { skip: !REAL_ASAR_EXISTS ? 'POCKET_REAL_ASAR not set or file missing' : false }, () => {
   const script = path.resolve(HERE, '../patch-session-list-window.mjs');
   const r = spawnSync(process.execPath, [script, '--status', '--asar', REAL_ASAR], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
@@ -700,7 +700,7 @@ test('CLI --status prints index.js and typert.host.js lines with size= and sha25
 
 // I: real asar read-only verification (no --apply)
 
-test('I1 real asar: transform matches design constants, node --check passes, and asar sha256 unchanged', { skip: !REAL_ASAR_EXISTS ? 'D:/DSH/resources/app.asar not found' : false }, () => {
+test('I1 real asar: transform matches design constants, node --check passes, and asar sha256 unchanged', { skip: !REAL_ASAR_EXISTS ? 'POCKET_REAL_ASAR not set or file missing' : false }, () => {
   const before = hashFile(REAL_ASAR);
   assert.equal(before, REAL_ASAR_SHA256);
 

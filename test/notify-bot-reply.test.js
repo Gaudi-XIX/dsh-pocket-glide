@@ -609,7 +609,7 @@ test('没被任何可见工作区认领的行不推（已归档也一样）', as
 // 旧实现 `{ ...base, ...window }` 缺 request 包裹，宿主一律回 gateway/arguments-invalid；
 // 且 anyReadSuccess 在 ok 检查之前就置真，导致全部读失败时误判成 false，重启后每次都
 // 记 `notify skipped (bot turn did not reach the user)`，所有 Bot 完成通知被跳过
-// （D:\AgentData\dsh\data\pocket\logs\pocket.log 2026-12-23T11:45:51 起）。
+// （pocket 日志自 2026-12-23T11:45:51 起可见该现象）。
 // ---------------------------------------------------------------------------
 test('botTurnReachedUser：session/page 请求必须带 request 包裹、首请求为整轮窗形状', async () => {
   const sent = []
