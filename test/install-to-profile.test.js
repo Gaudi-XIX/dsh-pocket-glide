@@ -4,17 +4,19 @@
 // own location, so a clone (or worktree) at any path must target itself.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
+const REPO_ROOT = realpathSync(resolve(fileURLToPath(new URL('..', import.meta.url))))
 const TOOL = join(REPO_ROOT, 'tools', 'install-to-profile.mjs')
 const REQUIRED_SOURCE_FILES = ['package.json', 'lib/index.js', 'client/client.js', 'cordis.patch.yml']
 
-const toLink = (root) => `link:${root.replace(/\\/g, '/')}`
+// Canonicalize the expectation the same way Node resolves the entry module: on hosts
+// where tmpdir is a symlink (e.g. macOS /var -> /private/var) the raw mkdtemp path differs.
+const toLink = (root) => `link:${realpathSync(root).replace(/\\/g, '/')}`
 
 function makeTempDir(t, prefix = 'pocket-install-profile-') {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -57,6 +59,7 @@ test('--dry-run derives link: from this clone and leaves an isolated profile unt
   const res = runTool(TOOL, home, ['--dry-run'])
   assert.equal(res.status, 0, res.stderr || res.stdout)
   const expected = toLink(REPO_ROOT)
+  assert.equal(expected, `link:${realpathSync(REPO_ROOT).replace(/\\/g, '/')}`, 'expected link must use the canonical repo root')
   assert.ok(res.stdout.includes(`dependencies: would add dsh-pocket-glide = ${expected}`), 'dry-run must show the actual derived link: target')
   assert.ok(res.stdout.includes(`"dsh-pocket-glide": "${expected}"`), 'preview JSON must carry the same link: target')
   assert.match(res.stdout, /dry-run: would write/)
@@ -71,6 +74,7 @@ test('a clone at another path targets itself, not the original checkout', (t) =>
   const res = runTool(join(clone, 'tools', 'install-to-profile.mjs'), home, ['--dry-run'], clone)
   assert.equal(res.status, 0, res.stderr || res.stdout)
   const expected = toLink(clone)
+  assert.equal(expected, `link:${realpathSync(clone).replace(/\\/g, '/')}`, 'expected clone link must use the canonical clone root')
   assert.notEqual(expected, toLink(REPO_ROOT))
   assert.ok(res.stdout.includes(`dependencies: would add dsh-pocket-glide = ${expected}`), 'copied clone must target its own root')
   assert.ok(!res.stdout.includes(toLink(REPO_ROOT)), 'a different clone must not be pointed back at this checkout')

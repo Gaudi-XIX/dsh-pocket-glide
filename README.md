@@ -129,7 +129,7 @@ node tools/install-to-profile.mjs --dry-run
 node tools/install-to-profile.mjs
 ```
 
-它只改 DSH profile 的 `package.json` 两处（依赖用 `link:` 指向当前这份仓库、`dsh.profile.bundles` 加一条），改前自动备份；加 `--install` 会顺带跑 `pnpm install`。装完重启 DSH 生效。
+它只改 DSH profile 的 `package.json` 两处（依赖用 `link:` 指向当前这份仓库、`dsh.profile.bundles` 加一条），改前自动备份；加 `--install` 会顺带跑 `pnpm install`。装完重启 DSH 生效。该脚本随 npm 包一并发布。
 
 ### 扫码配对
 

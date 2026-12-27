@@ -52,7 +52,6 @@
     "test",
     "tools",
     "!tools/**/*.bak*",
-    "!tools/install-to-profile.mjs",
     "!tools/sync-step-process.mjs",
     "!tools/probe-updatequeue.mjs",
     "!tools/render-stub.mjs",

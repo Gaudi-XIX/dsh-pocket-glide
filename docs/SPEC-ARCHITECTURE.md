@@ -404,6 +404,7 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
 - `package.json files` = `lib/**/*.js`、`client/**/*.js`、`test`、`tools`、`cordis.patch.yml`、`README.md`、
   `LICENSE`、`CHANGELOG.md`。本机装机是 `link:` **junction**，白名单只对发布态（`npm pack`/publish）生效，不影响装机态；
   列全 `test`/`tools` 的意义是：发布件里 `npm test` 与 README 承诺的工具面真能跑。
+- 源码调试安装工具 `tools/install-to-profile.mjs` 不排除，随 `tools/` 一起出货；随包的 `test/install-to-profile.test.js` 与 repo-hygiene 会读取/复制它，发布件内可直接运行测试。发布件不含 `.git` 时另有 5 条仓库专用用例显式 skip：4 条前置提交回归基线（提交不在随包历史）与 1 条 git 追踪的 `.md` 卫生检查；仓库检出的完整套件仍执行它们。
 - 许可 MIT，正文见 `LICENSE`。
 - 版本策略：现值 `0.4.62`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
   更细的逐笔施工账在 `git log` 与 flow change 卡里。从 `0.2.0` 起本仓维护这份 CHANGELOG，

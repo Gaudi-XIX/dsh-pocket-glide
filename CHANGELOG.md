@@ -54,7 +54,7 @@
 - 随包工具 `tools/dsh-client-connection-fallback.mjs`、`tools/dsh-session-list-window-patch/patch-session-list-window.mjs` 与升级钩子 `register-upgrade-hook.ps1` 不再内置特定机器的 DSH 安装路径；默认值改为通用 Windows 安装目录 `%ProgramFiles%\DeepSeek Harness\...`。
 - 未显式传参时，`dsh-client-connection-fallback.mjs` 优先读取 `DSH_HOST_EXE`，否则回落到 `%ProgramFiles%\DeepSeek Harness\DeepSeek Harness.exe`；`patch-session-list-window.mjs` 与 `register-upgrade-hook.ps1` 优先读取 `DSH_APP_ASAR`，否则回落到 `%ProgramFiles%\DeepSeek Harness\resources\app.asar`。
 - 命令行显式传 `--asar` / `--host-exe` / `-AsarPath` 仍优先。DSH 装在自定义目录时，请设置对应环境变量或显式传入路径。
-- 源码调试工具 `tools/install-to-profile.mjs` 按脚本自身所在的当前仓库路径生成 `link:` 依赖并规范化为正斜杠，不再写死某个克隆目录；从任意目录或 worktree 克隆后，先 `--dry-run` 再执行即可。仍先备份 profile 的 `package.json`，源树不像本插件或 profile 不存在时拒绝写入。
+- 源码调试工具 `tools/install-to-profile.mjs` 按脚本自身所在的当前仓库路径生成 `link:` 依赖并规范化为正斜杠，不再写死某个克隆目录；从任意目录或 worktree 克隆后，先 `--dry-run` 再执行即可。仍先备份 profile 的 `package.json`，源树不像本插件或 profile 不存在时拒绝写入。该工具随 npm 包发布，随包测试可直接运行。
 
 ## 0.4.61 — 2026-12-20
 

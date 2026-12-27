@@ -82,15 +82,23 @@ test('③ install-to-profile 只可能装现役包，且不合格拒写', () => 
   assert.doesNotMatch(src, /@defws\/dsh-phone-native/, '退役包名不得再作为身份出现在脚本里')
   const declared = /const PACKAGE_NAME = '([^']+)'/.exec(src)?.[1]
   assert.equal(declared, pkg.name, '脚本里的包名必须等于 package.json name（一致性钉，不是现值钉）')
-  assert.ok(src.includes("const sourceRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))"), '源树根必须从脚本自身位置推导')
-  const linkLine = src.split(/\r?\n/).find((line) => line.startsWith('const LINK_PATH ='))
-  assert.ok(linkLine, 'LINK_PATH 必须仍以 link: 形态声明（junction 桥接是本仓的装机方式）')
-  assert.ok(linkLine.includes('`link:${sourceRoot.replace('), 'LINK_PATH 必须由 sourceRoot 生成，不得写死目录')
-  assert.ok(linkLine.includes("g, '/')}`"), 'sourceRoot 必须规范化为正斜杠后再拼进 link:')
-  assert.doesNotMatch(linkLine, /link:[A-Za-z]:/, 'LINK_PATH 声明不得携带盘符硬编码路径')
-  assert.ok(!src.includes('sourceLink !== LINK_PATH'), 'preflight 不得再拿硬编码 LINK_PATH 与自身位置比较')
-  assert.match(src, /REQUIRED_SOURCE_FILES/, '源树 preflight（缺件即拒写）是这颗地雷的正解，删它=复雷')
-  assert.ok(src.includes('if (!existsSync(PROFILE_PKG))'), 'profile package.json 不存在必须拒绝写入')
+  assert.ok(!pkg.files.includes('!tools/install-to-profile.mjs'), '该工具必须随包出货：随包测试会读取并复制它')
+  // 不变量：link 目标由脚本自身位置推导，不写死盘符或某个目录；具体写法由隔离行为测试覆盖。
+  assert.match(src, /import\.meta\.url/, 'link 目标必须从脚本自身位置推导')
+  const linkLine = src.split(/\r?\n/).find((line) => /^\s*const\s+LINK_PATH\s*=/.test(line))
+  assert.ok(linkLine, 'LINK_PATH 必须声明（junction 桥接是本仓的装机方式）')
+  assert.match(linkLine, /\blink:/, 'LINK_PATH 必须是 link: 形态')
+  assert.match(linkLine, /\bsourceRoot\b/, 'LINK_PATH 必须引用 sourceRoot，不得写死目录')
+  assert.doesNotMatch(linkLine, /link:[A-Za-z]:/, 'LINK_PATH 声明不得写死盘符')
+  assert.doesNotMatch(linkLine, /link:\//, 'LINK_PATH 声明不得写死绝对目录')
+  // preflight 只做源树/目标体检，不再拿硬编码 LINK_PATH 比较；行为由隔离测试覆盖。
+  const preflightStart = src.indexOf('function preflight()')
+  const preflightEnd = src.indexOf('function runPnpm', preflightStart)
+  assert.ok(preflightStart > 0 && preflightEnd > preflightStart, 'preflight 与 runPnpm 必须存在')
+  const preflight = src.slice(preflightStart, preflightEnd)
+  assert.doesNotMatch(preflight, /\bLINK_PATH\b/, 'preflight 不得拿硬编码 LINK_PATH 与自身位置比较')
+  assert.match(preflight, /REQUIRED_SOURCE_FILES/, 'preflight 必须核对源树必需文件（缺件即拒写）')
+  assert.match(preflight, /PROFILE_PKG/, 'preflight 必须核对目标 profile')
   assert.match(src, /--no-backup is not supported/, '备份是回滚路径，不许提供「不备份」的出口')
   const backupAt = src.indexOf('copyFileSync(PROFILE_PKG, backupPath)')
   const writeAt = src.indexOf("writeFileSync(PROFILE_PKG, out, 'utf8')")
@@ -264,13 +272,20 @@ test('⑨ CHANGELOG.md 在场、最新一节跟着 version 走，且 README 不�
 // 实证；谁引入谁同时改这条的钉注释）。白名单只放 \t(09) \n(0A) \r(0D)：markdown 正文里
 // 合法的控制字节仅此三个；误伤更宽的字节（如 \f）时按红名放宽，放宽须本注释与断言成对改。
 // 枚举走 `git ls-files`：tracked 面才是会随 commit 发布的面，工作区杂散文件不读进来。
-test('⑩ 追踪的每个 .md 都严格 UTF-8 且零杂散控制字节', () => {
+test('⑩ 追踪的每个 .md 都严格 UTF-8 且零杂散控制字节', (t) => {
   // `-c core.quotepath=off` 是必需的，不是风格：默认 quotepath=on 会把带非 ASCII 的路径
   // 原样加引号转义输出（`"docs\HANDOFF-\346\211\213…"`），这一档就照着那个带引号的字符串
   // 去 readFileSync ⇒ ENOENT。本仓第一份**被追踪**的中文名 .md 出现时（2026-10-11
   // `docs/HANDOFF-手机8问取证与修法-20261010.md`）正是它把这条潜伏的枚举 bug 打红的——
   // 在此之前追踪面全是 ASCII 名，这条测试从未真正覆盖过非 ASCII 文件名。
   const ls = spawnSync('git', ['-c', 'core.quotepath=off', 'ls-files', '--', '*.md'], { cwd: root, encoding: 'utf8' })
+  // Repository-only check: tracked-markdown hygiene needs git metadata. The npm
+  // tarball ships test/ without .git; there this one check skips explicitly, while
+  // a real checkout (has .git) must still run it or fail loudly.
+  if (!existsSync(join(root, '.git')) && (ls.error || ls.status !== 0)) {
+    t.skip('repository-only: git metadata is not shipped in the npm tarball; tracked-markdown hygiene runs in the git checkout')
+    return
+  }
   assert.equal(ls.status, 0, `git ls-files 失败：${ls.stderr?.trim()}`)
   const files = (ls.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)
   assert(files.length >= 2, `追踪 .md 至少应有 README 与 CHANGELOG 两件，实际 ${files.length}`)
