@@ -67,6 +67,7 @@ function gateSandbox({ rows, lastTimes = {}, bootTails }) {
     tailHelpers(SHIPPED),
   ].join('\n')
   return new Function('sessionSummaries', 'saveTailBase', 'seedLastTimes', 'boot', `
+    let bootListPartial=false;const ovPendIds=[];
     const TAIL_CACHE_MAX=${cacheMaxOf()}
     const TAIL_TEXT_LIMIT=${textLimitOf()}
     const TAIL_PACK_MAX=${packMaxOf()}
@@ -195,6 +196,7 @@ function pullSandbox({ rows, visible, tails = {}, bootTails, lastTimes = {}, sto
     tailHelpers(SHIPPED),
   ].join('\n')
   const make = new Function('doc', 'sessionSummaries', 'saveTailBase', 'rpc', 'asked', 'seedLastTimes', 'store', 'boot', 'seedActiveSession', `
+    let bootListPartial=false;const ovPendIds=[];
     const TAIL_CACHE_MAX=${cacheMaxOf()}
     const TAIL_TEXT_LIMIT=${textLimitOf()}
     const TAIL_PACK_MAX=${packMaxOf()}

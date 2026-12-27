@@ -283,7 +283,7 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
   const helperS = (name) => extractFunction(SHIPPED, name)
   const body = [
     'var ovPendIds=[],tHold=false,tSeq=0,lr=-1;',
-    'function tStat(){return {v:0,f:0,e:0,m:0,x:0,tunnel:false}}function tMode(){}function tReset(){}function tHoldOn(){}',
+    'function tStat(){return {v:0,f:0,e:0,m:0,x:0,tunnel:false}}function tSyncNow(){return {s:tStat(),listed:true,all:visibleRowsReady()}}function tMode(){}function tReset(){}function tHoldOn(){}',
     "const tJobs=new Set(),tTerm=e=>e==='no-cursor'||e==='subagent'||e==='unknown';function tFail(){}function tIdle(){return Promise.resolve()}",
     'function ensureLandingRows(){return false}',
     'const latestKeys=new Map();const tailSettled={};const noSyncIds=new Set();',
@@ -294,9 +294,8 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     helperS('bootLatestN'),
     helperS('bootReceived'),
     tSaySrc,
-    ladderSource(),
     cardSource({ keepFallback }),
-    'return {ovFail,tS,ovLadder,bootMark,tSay}',
+    'return {ovFail,tS,bootMark,tSay}',
   ].join('\n')
   const make = new Function(
     '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries',
@@ -333,7 +332,6 @@ test('T6.2b messages=null 留卡等待：第六格缺真数不进摘要腿，卡
   })
   try {
     assert.equal(h.overlay.hidden, false, 'messages 为 null ⇒ 卡留场等待，不藏卡')
-    assert.equal(h.ovLadder, null, '门不过不起阶梯')
     assert.equal(h.bootNote.textContent, pageLabels().hostStarting, '等待腿写宿主启动中文案')
     assert.equal(h.rows.length, 2, '主位是两行同步卡')
   } finally {
@@ -347,7 +345,6 @@ test('T6.2b non-shell 文档 messages 为 number 时出卡：两行同步卡在�
   })
   try {
     assert.equal(h.overlay.hidden, false, '六格齐 ⇒ 露卡')
-    assert.equal(h.ovLadder, null, '两行卡不再建四行阶梯')
     assert.ok(h.tS.on, 'tS 已进入同步态')
     assert.equal(h.rows.length, 2, '主位是两行同步卡')
     assert.equal(h.bootNote.textContent, '', '摘要腿不写等待文案（走 gL）')
@@ -362,7 +359,6 @@ test('T6.2b 实测 0 条照样出卡：0 是真读数，不是留白', () => {
   })
   try {
     assert.equal(h.overlay.hidden, false, 'typeof 0 === "number" ⇒ 门放行')
-    assert.equal(h.ovLadder, null)
     assert.equal(h.rows.length, 2)
     assert.equal(h.bootNote.textContent, '', '走摘要腿而不是等待腿')
   } finally {
@@ -381,7 +377,6 @@ test('T6.2b __fB 后路不是本趟产物：剥 BOT、不出完成卡、不写�
   try {
     const h = harness({ bootPayload: null, keepFallback: true })
     try {
-      assert.equal(h.ovLadder, null, '__fB 的摘要不许起阶梯')
       assert.equal(h.overlay.hidden, false, '卡仍出生可见（走等待腿）')
       assert.equal(h.rows.length, 2, '主位只有两行同步卡')
       assert.equal(h.bootNote.textContent, pageLabels().hostStarting, '被剥 BOT 后摘要不齐 ⇒ 等待腿 hostStarting')

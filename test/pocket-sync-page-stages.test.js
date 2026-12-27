@@ -26,6 +26,23 @@ function extractFunction(source, name) {
   throw new Error('unbalanced ' + name)
 }
 
+function fakeClock() {
+  let now = 0, seq = 0
+  const timers = new Map()
+  const set = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id }
+  const clear = (id) => timers.delete(id)
+  const tick = (ms) => {
+    const end = now + (ms || 0)
+    for (let guard = 0; guard < 1000; guard += 1) {
+      let next = null
+      for (const [id, t] of timers) if (t.at <= end && (next === null || t.at < timers.get(next).at)) next = id
+      if (next === null) break
+      const t = timers.get(next); timers.delete(next); now = Math.max(now, t.at); t.fn()
+    }
+    now = end
+  }
+  return { set, clear, tick }
+}
 // 两行卡的渲染沙箱：注入发货页真实的 bootVisibleIds / bootLatestReady / bootLatestN / bootReceived / tSay，
 // 只把「世界」（可见行、新鲜集合、tailSettled、latestKeys）与 DOM 换成替身，跑真源码。
 function cardSandbox() {
@@ -62,11 +79,14 @@ function cardSandbox() {
     extractFunction(js, 'bootLatestReady'),
     extractFunction(js, 'bootLatestN'),
     extractFunction(js, 'bootReceived'),
+    'const tailFailed={};let connectionMode="lan",tNet=false,bwp=false,bootListPartial=false,tListDeferred=false,tHold=false,tGate=true;const ovPendIds=[];',
+    extractFunction(js, 'tStat'), extractFunction(js, 'tSyncNow'),
     extractFunction(js, 'tSay'),
     'return { tS, tSay, setLr:(v)=>{lr=v} }',
   ].join('\n')
-  const api = new Function('document', 'world', body)({ getElementById: (id) => (id === 'bootOverlay' ? overlay : null) }, world)
-  return { ...api, rows, world }
+  const clock = fakeClock()
+  const api = new Function('document', 'world', 'setTimeout', 'clearTimeout', body)({ getElementById: (id) => (id === 'bootOverlay' ? overlay : null) }, world, clock.set, clock.clear)
+  return { ...api, rows, world, tick: clock.tick }
 }
 
 test('主页卡固定两行真实阶段：与行表同源、首帧两行都在、无术语、旧分类与 .syn/.sy/.bd/bootDetail 零残留', () => {
@@ -119,7 +139,7 @@ test('读数口径钉死：N=latestKeys 之和（bootLatestN），行1「已取�
   assert.equal(js.indexOf("note.textContent=L.syncingMessages+' '+String(oProg.num)"), -1, 'bootNote 不再写第二个分母')
 })
 
-test('tSay 行为：行2 完成认 tFresh 或 tailSettled（不要求 full），N 只增并冻结', () => {
+test('tSay 行为：行2 完成认 tFresh 或 tailSettled（不要求 full），稳定 350ms 定稿，N 只增并冻结', () => {
   const s = cardSandbox()
   s.world.sessions.push({ sessionId: 'a', stamp: 5 }, { sessionId: 'b', stamp: 5 })
   s.world.latestKeys.set('a', new Set(['a:u:1']))
@@ -135,7 +155,9 @@ test('tSay 行为：行2 完成认 tFresh 或 tailSettled（不要求 full），
   assert.equal(s.rows[1].row._done, false, 'tFresh 只覆盖 a，b 还没到')
   s.world.settled.b = 5
   s.tSay()
-  assert.equal(s.rows[1].row._done, true, 'tFresh 或 tailSettled 同盖行戳都算就绪')
+  assert.equal(s.rows[1].row._done, false, '刚齐先稳定 350ms，不立即完成')
+  s.tick(350)
+  assert.equal(s.rows[1].row._done, true, 'tFresh 或 tailSettled 同盖行戳都算就绪，稳定后定稿')
   assert.equal(s.rows[1].tail.textContent, '已取回 3 条消息', '完成后 N 冻结')
 })
 
@@ -155,26 +177,32 @@ test('两行卡不再走四行阶梯：卡面只有两行，boot 分支不装配
   assert.equal(card.indexOf('bootLock('), -1, '不再用四行阶梯的锁')
 })
 
-test('放行只认 visibleRowsReady（gR）：gP 不等阶梯、不等 fill，直接 halt 后 gD；bootFull 已撤', () => {
+
+test('放行统一判据：两行真实完成（稳定定稿）才 dwell 350ms；gD 到点复核当前门，不再有阶梯/bootFull 旁路', () => {
   assert.equal(js.indexOf('bootFull'), -1, '不再有 bootFull 记账门')
-  assert.ok(js.indexOf('const gR=()=>!tHold&&visibleRowsReady();') >= 0, '放行门是 gR=visibleRowsReady')
+  assert.ok(js.indexOf('const gR=()=>visibleRowsReady();') >= 0, '放行门是 gR=visibleRowsReady')
   const gP = js.match(/const gP=[^\n]+/)[0]
-  assert.match(gP, /if\(tHold\|\|!bootOv\|\|bootOv\.hidden\|\|ovPendBlk\(\)\|\|!gR\(\)\)return;/, 'gP 只认 gR（与 gD 同屏蔽条件）')
-  assert.ok(gP.indexOf('tSay()') >= 0, '放行帧先 tSay 写两行')
+  assert.match(gP, /if\(!bootOv\|\|bootOv\.hidden\|\|!tS\.row2Done\|\|!visibleRowsReady\(\)\)return;/, 'gP 只认当前真实全成且行2已定稿')
+  assert.ok(gP.indexOf('tSay()') >= 0, '放行前确保完成帧')
   assert.equal(gP.indexOf('tS.ready'), -1, '不再写第四行 0/1')
   assert.equal(gP.indexOf('fillTotal'), -1, '不再收满补齐行')
-  assert.ok(gP.indexOf('ovLadder.halt()') >= 0, '直接 halt 阶梯（若存在）')
+  assert.equal(gP.indexOf('ovLadder'), -1, '阶梯旁路已撤')
   assert.ok(gP.indexOf("gD(ovTG||'settle')") >= 0, '直接收卡')
   assert.match(gP, /\},350\)/, '完成后约 350ms dwell 再收')
+  assert.ok(gP.indexOf('!tS.row2Done||!visibleRowsReady()') >= 0, '到点复核，回退不收卡')
   assert.equal(gP.indexOf('settleLast'), -1, '不再等阶梯 settleLast 收尾')
   assert.equal(gP.indexOf('bootFull'), -1, 'gP 不再要求 bootFull')
-  assert.ok(js.indexOf('if(gR()){gP();return}') >= 0, 'gL/gKick 见 gR 即 gP')
+  assert.ok(js.indexOf('if(gR()){gP();return}') >= 0, 'gL 见 gR 即 gP')
+  assert.ok(js.indexOf('if(gR()){tSay();gP();return}') >= 0, 'gKick 见 gR 先 tSay 再 gP')
   assert.ok(js.indexOf('while(tJobs.size&&!gR()&&bootOv&&!bootOv.hidden&&!tHold)await Promise.race([tIdle(),new Promise(r=>setTimeout(r,120))]);') >= 0, 'fill 在飞时只在 gR 未成立时等，不再死等 tIdle')
   assert.equal(js.indexOf('await tIdle();'), -1, '不再无条件 await tIdle 等 fill 全部结束')
   assert.ok(js.indexOf('if(warm&&gR()){gP()}else{void gL()}') >= 0, '暖开同样走 gP 写满再收')
-  assert.ok(js.indexOf('function visibleRowsReady(){if(lr<0||bwp)return false;const s=tStat();return s.m===0&&(lr>0||s.v===0)}') >= 0, 'visibleRowsReady 判定未放宽')
+  assert.ok(js.indexOf('function visibleRowsReady(){return tSyncNow().all}') >= 0, 'visibleRowsReady 直接读同一份门判据')
+  assert.ok(js.indexOf('const gD=trigger=>{if(!bootOv||bootOv.hidden||!tS.row2Done||!visibleRowsReady())return;') >= 0, 'gD 收卡前复核')
   assert.ok(js.indexOf("if(typeof tS!=='undefined')tS.on=0;bootOv.hidden=true;") >= 0, 'gD 保留原 tS.on 清理')
 })
+
+
 
 test('取数修复保留：多批并发上限 2，第一批回来立刻补下一批', async () => {
   const rows = Array.from({ length: 25 }, (_, i) => ({ sessionId: 's' + i, updatedAt: 10, projections: { asOfSeq: 100 + i } }))

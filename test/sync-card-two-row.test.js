@@ -103,6 +103,23 @@ test('跨会话同 seq 不撞键：两个对话各一条 seq=1 用户消息，�
 })
 
 // ── §三 1/3：tSay 两行渲染与 N 冻结（只增不减） ─────────────────────────────
+function fakeClock() {
+  let now = 0, seq = 0
+  const timers = new Map()
+  const set = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id }
+  const clear = (id) => timers.delete(id)
+  const tick = (ms) => {
+    const end = now + (ms || 0)
+    for (let guard = 0; guard < 1000; guard += 1) {
+      let next = null
+      for (const [id, t] of timers) if (t.at <= end && (next === null || t.at < timers.get(next).at)) next = id
+      if (next === null) break
+      const t = timers.get(next); timers.delete(next); now = Math.max(now, t.at); t.fn()
+    }
+    now = end
+  }
+  return { set, clear, tick }
+}
 function renderSandbox() {
   const tSdecl = JS.match(/const tS=(\{[^;]*\});/)[1]
   const body = [
@@ -124,6 +141,8 @@ function renderSandbox() {
     extractFunction(JS, 'bootLatestN'),
     extractFunction(JS, 'bootReceived'),
     extractFunction(JS, 'seedLatestKeys'),
+    'const tailFailed={};let connectionMode="lan",tNet=false,bwp=false,bootListPartial=false,tListDeferred=false,tHold=false,tGate=true;const ovPendIds=[];',
+    extractFunction(JS, 'tStat'), extractFunction(JS, 'tSyncNow'),
     extractFunction(JS, 'tSay'),
     'return { tS, tSay, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys };',
   ].join('\n')
@@ -138,8 +157,9 @@ function renderSandbox() {
   const ov = { querySelectorAll: (sel) => (sel === '.boot-step' ? [r1, r2] : []) }
   const $ = (id) => (id === 'bootOverlay' ? ov : null)
   const rows = [{ sessionId: 'a', updatedAt: 1, projections: { asOfSeq: 10 } }]
-  const api = new Function('$', 'ROWS', 'LBL', body)($, rows, L)
-  return { api, r1, r2, rows }
+  const clock = fakeClock()
+  const api = new Function('$', 'ROWS', 'LBL', 'setTimeout', 'clearTimeout', body)($, rows, L, clock.set, clock.clear)
+  return { api, r1, r2, rows, tick: clock.tick }
 }
 
 test('tSay：行1「已取回」、行2「已取回 N 条消息」，N 只增、行2定稿后冻结；同刻最多一行 active', () => {
@@ -153,15 +173,22 @@ test('tSay：行1「已取回」、行2「已取回 N 条消息」，N 只增、
   assert.equal(s.r2.done, false)
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '行2 显示已取回 3 条消息')
   assert.ok(!(s.r1.active && s.r2.active), '同刻最多一行 active')
-  // 最新批到达 → 行2 定稿
+  // 最新批到达：先连续稳定 350ms 才把行2定稿（不稳定中间读数不当完成承诺）
   s.api.tailCache.set('a', { filled: true })
   s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
   s.api.tSay()
-  assert.equal(s.r2.done, true, '最新批到手行2定稿')
+  assert.equal(s.r2.done, false, '刚齐还未稳定，不立即划完成')
+  assert.equal(s.r2.active, true, '确认期间仍是同一条 active 行')
+  s.tick(349)
+  assert.equal(s.r2.done, false, '349ms 未满不稳')
+  s.tick(1)
+  assert.equal(s.r2.done, true, '稳定 350ms 后行2定稿')
   assert.equal(s.r2.active, false, '定稿后不再 active')
-  // 定稿后迟到消息不改变 N
+  // 定稿后迟到消息不改变 N、不回 active
   for (const k of ['k4', 'k5']) s.api.latestKeys.get('a').add(k)
   s.api.tSay()
+  assert.equal(s.r2.done, true, '定稿后不回 active')
+  assert.equal(s.r2.active, false)
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), 'N 冻结，迟到消息不涨')
 })
 
@@ -186,7 +213,7 @@ function absorbSandbox() {
     extractFunction(JS, 'visibleMessages'), extractFunction(JS, 'orderUserBubblesByTime'), extractFunction(JS, 'isMessageRow'), extractFunction(JS, 'messageKeys'),
     'const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=40;',
     'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailFailed={},tailSettled={};let latestKeys=new Map();',
-    'const sessionSummaries=ROWS;const trimTo=p=>p;const saveTailBase=()=>{};const tailBaseHas=()=>false;const noteSessionMessageAt=()=>{};const syncRowClock=()=>{};const refreshUnreadBadges=()=>{};',
+    'let tHold=false,tGate=false;const sessionSummaries=ROWS;const trimTo=p=>p;const saveTailBase=()=>{};const tailBaseHas=()=>false;const noteSessionMessageAt=()=>{};const syncRowClock=()=>{};const refreshUnreadBadges=()=>{};',
     extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'seedLatestKeys'), extractFunction(JS, 'absorbTail'),
     'return { absorbTail, tailCache, tailArmedAt, tailReadyAt, latestKeys };',
   ].join('\n')
@@ -260,10 +287,12 @@ test('重试：清空 latestKeys/行状态，两行回到 —、行1重新点亮
   assert.equal(s.r1.done, true, '行1 再次完成')
   assert.equal(s.r2.active, true, '行2 重新点亮')
   assert.equal(s.r2._tail.textContent, '—', '尚无新消息时行2 仍 —')
-  // 新一批到达：N 从 0 重新累计
+  // 新一批到达：N 从 0 重新累计；稳定 350ms 后定稿
   s.api.latestKeys.set('a', new Set(['n1']))
   s.api.tailCache.set('a', { filled: true }); s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
   s.api.tSay()
+  assert.equal(s.r2.done, false, '新一批刚到未稳定')
+  s.tick(350)
   assert.equal(s.r2.done, true)
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '1'), '重试后 N 从 0 重新累计')
 })
@@ -285,6 +314,8 @@ function hydrationSandbox(cached) {
     'const sessionSummaries=ROWS;const noSyncIds=new Set();const titleRowsOnScreen=(bot)=>bot?[]:ROWS;const localStorage=LS;',
     extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'tFresh'), extractFunction(JS, 'tCan'), extractFunction(JS, 'bootVisibleIds'), extractFunction(JS, 'bootLatestReady'), extractFunction(JS, 'bootLatestN'), extractFunction(JS, 'bootReceived'), extractFunction(JS, 'seedLatestKeys'),
     'const tS=' + tSdecl + ';',
+    'const tailFailed={};let connectionMode="lan",tNet=false,bwp=false,bootListPartial=false,tListDeferred=false,tHold=false,tGate=true;const ovPendIds=[];',
+    extractFunction(JS, 'tStat'), extractFunction(JS, 'tSyncNow'),
     extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'loadTailBase'), extractFunction(JS, 'tSay'),
     'return { loadTailBase, tSay, bootLatestN, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys, tS };',
   ].join('\n')
@@ -298,8 +329,9 @@ function hydrationSandbox(cached) {
   const r1 = mkRow(), r2 = mkRow()
   const ov = { querySelectorAll: (sel) => (sel === '.boot-step' ? [r1, r2] : []) }
   const $ = (id) => (id === 'bootOverlay' ? ov : null)
-  const api = new Function('$', 'ROWS', 'LS', body)($, rows, ls)
-  return { api, r1, r2, rows }
+  const clock = fakeClock()
+  const api = new Function('$', 'ROWS', 'LS', 'setTimeout', 'clearTimeout', body)($, rows, ls, clock.set, clock.clear)
+  return { api, r1, r2, rows, tick: clock.tick }
 }
 
 test('全缓存水合、零网络回包：N 等于缓存包里的消息行数（不是 0），两行直接完成', () => {
@@ -316,8 +348,9 @@ test('全缓存水合、零网络回包：N 等于缓存包里的消息行数（
   assert.equal(s.api.latestKeys.get('b').size, 1, '水合时 b 并入 1 条消息键')
   s.api.tS.on = 1
   s.api.tSay()
+  s.tick(350)
   assert.equal(s.r1.done, true)
-  assert.equal(s.r2.done, true, '全缓存水合即两行完成（不需要网络的 full 证明）')
+  assert.equal(s.r2.done, true, '全缓存水合、稳定后两行完成（不需要网络的 full 证明）')
   const n = s.api.bootLatestN(['a', 'b'])
   assert.equal(n, 3, 'N = 2 + 1 = 3')
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '显示「已取回 3 条消息」，不是 0')
@@ -333,6 +366,7 @@ test('已有新鲜尾巴（非水合路径）也在 tSay 时并入 latestKeys', 
   s.api.tailCache.set('a', { filled: true, pack: [user(1, 'a'), tstart('t1', 1), amsg('t1', 1, [{ type: 'text', text: 'b' }])] })
   s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
   s.api.tSay()
+  s.tick(350)
   assert.equal(s.api.latestKeys.get('a').size, 2, '新鲜尾巴里的两条消息行进 latestKeys')
   assert.equal(s.r2.done, true)
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '2'), '行2 写已取回 2 条消息')

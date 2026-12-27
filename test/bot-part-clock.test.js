@@ -36,6 +36,8 @@ function buildTailSandbox() {
     const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailFailed={},tailSettled={},tailCover=new Set()
     const sessionSummaries=[]
     const TAIL_CACHE_MAX=64, calls=[]
+    let tHold=false,tGate=false
+    const tStat=()=>({x:0})
     function tailPack(ev){return Array.isArray(ev)?ev:[]}
     function extractTail(ev){return {text:'tail',time:0,pack:ev}}
     const trimTo=(pack)=>pack

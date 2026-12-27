@@ -78,6 +78,7 @@ function buildSandbox(opts = {}) {
     streamSnapshotReady: Promise.resolve(opts.streamSnapshotReady !== false),
     agentRunning: false, turnRunningOpen: false,
     subagentRowsByParent: new Map(),
+    tHold: false, tGate: false, tStat: () => ({ x: 0 }),
     kr: 0, streamRevision: 0, streamProjections: {}, SESSION_CACHE_FRESH_MS: 1500,
     L: { untitled: 'Untitled', subagentReadonly: '', syncingMessages: 'syncing' },
     history: { pushState: noop, replaceState: noop },

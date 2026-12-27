@@ -105,7 +105,7 @@ test('T1 the chat error banner is a positioned card, not a bottom-of-flex orphan
   // hardcoded 84px in 2026-10-07-fix-pocket-banner-dismiss-and-ttl: the band is
   // measured (syncComposerHeight), so a textarea grown to its 150px ceiling no
   // longer leaves the banner pinned over the input.
-  assert.match(rule, /calc\(var\(--composer-h\) \+ var\(--todo-h\) \+ var\(--queue-h\) \+ var\(--tunnel-warn-h\)\)/,
+  assert.match(rule, /calc\(var\(--composer-h\) \+ var\(--todo-h\) \+ var\(--queue-h\) \+ var\(--t1\)\)/,
     'the bottom anchor must reuse the composer clearance stack (measured band, todo dock included)')
   // Readable card, not bare danger text floating over content.
   assert.match(rule, /background:/, 'the banner must carry a readable backdrop')
@@ -130,7 +130,7 @@ test('T1 (r2-W2) the banner stack and the standalone base tier share one --todo-
 })
 
 test('T1 the shared .error class is untouched (listError keeps document flow)', () => {
-  assert.ok(css.includes('.error{color:var(--danger);font-size:13px;margin:8px 0}'),
+  assert.ok(css.includes('.error{color:var(--g1);font-size:13px;margin:8px 0}'),
     'the .error rule must stay byte-identical (D1: only the id selector moves)')
 })
 
@@ -167,7 +167,7 @@ test('T2 the queue edit box outranks .composer textarea by specificity', () => {
   assert.ok(rule, 'the edit box rule must be scoped under .composer (red at baseline)')
   assert.match(rule, /min-height:64px/)
   assert.match(rule, /font-size:13px/)
-  assert.match(rule, /border:1px solid var\(--line\)/)
+  assert.match(rule, /border:1px solid var\(--w\)/)
   assert.match(rule, /resize:vertical/, 'vertical resize must be back in effect')
   // No orphan (0,1,0) rule may survive alongside the scoped one.
   assert.doesNotMatch(css, /(^|[;}])\.queue-edit-box\{/,
@@ -669,19 +669,19 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
     }
   }
   const darkBlock = css.slice(darkBlockStart, darkBlockEnd)
-  assert.doesNotMatch(darkBlock, /background:var\(--brand\)[^}]*color:#fff/,
+  assert.doesNotMatch(darkBlock, /background:var\(--z\)[^}]*color:#fff/,
     'no dark rule may fill with the brand and write white on it')
 
   // 发送按钮启用时走反色（--ink 底 / --paper 箭头），禁用时走 surface + muted：深色 16.89:1。
   assert.ok(!darkBlock.includes('.composer .primary:not(:disabled)'),
     'dark mode adds no brand-fill override on the enabled send button — it inherits --ink/--paper')
-  assert.match(darkBlock, /\.composer \.primary:disabled\{background:var\(--surface\);border-color:var\(--line\);color:var\(--muted\);box-shadow:none\}/,
+  assert.match(darkBlock, /\.composer \.primary:disabled\{background:var\(--s1\);border-color:var\(--w\);color:var\(--y\);box-shadow:none\}/,
     'dark-mode disabled send button avoids white glare with muted surface')
   // 停止生成按钮走暗底危险色
-  assert.match(darkBlock, /\.primary\.cancel\{background:color-mix\(in srgb,var\(--danger\) 16%,var\(--card\)\)/,
+  assert.match(darkBlock, /\.primary\.cancel\{background:color-mix\(in srgb,var\(--g1\) 16%,var\(--c1\)\)/,
     'dark-mode cancel/stop button uses dark card tinted with danger red')
   // 会话设置展开态避免白球
-  assert.match(darkBlock, /\.settings-trigger\[aria-expanded=true\]\{border-color:var\(--brand\);background:var\(--hover\);color:var\(--brand\)\}/,
+  assert.match(darkBlock, /\.settings-trigger\[aria-expanded=true\]\{border-color:var\(--z\);background:var\(--v\);color:var\(--z\)\}/,
     'dark-mode settings trigger expanded state avoids solid white')
   // 提问弹窗主提交按钮与选项选中态：深色块里不再覆盖，反色由基础规则给出。
   for (const selector of ['.question-actions .submit-answer', '.question-option.selected .option-control']) {
@@ -692,7 +692,7 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
   assert.match(css, /\.question-option\.selected \.option-control\{border-color:var\(--ink\);background:var\(--ink\);color:var\(--paper\)\}/,
     'the selected option control is the inverted pair')
   // 浮层提示 toast 走深灰微光
-  assert.match(darkBlock, /\.toast\{background:#232428;color:var\(--ink\);border:1px solid var\(--line\)/,
+  assert.match(darkBlock, /\.toast\{background:#232428;color:var\(--ink\);border:1px solid var\(--w\)/,
     'dark-mode toast uses dark elevated pill instead of stark white capsule')
 
   // 2. 白天模式基准保持不变，保证白天高对比度与易读性
@@ -717,11 +717,11 @@ test('DM-2 the queue save button falls back to the inverted base, not a brand fi
   // 2026-10-28 单 1（F:\_retire\20261119-flow-overflow\dsh-pocket-glide\.agents\docs\ui-pocket-fix-batch-20261028.md）：`.queue-edit-btn.is-primary`
   // 把保存按钮写成 #fff on var(--brand)，浅色 4.33:1 / 深色 3.22:1，两侧都不到 4.5 的正文门槛。
   // 删掉这条覆盖后回落到 .queue-edit-btn 的 --surface 底 + --ink 字：浅色 16.39:1 / 深色 14.91:1。
-  assert.doesNotMatch(css, /\.queue-edit-btn\.is-primary\{[^}]*background:var\(--brand\)/,
+  assert.doesNotMatch(css, /\.queue-edit-btn\.is-primary\{[^}]*background:var\(--z\)/,
     'the queue save button must not fill with the brand and write white on it')
   const base = cssRule(css, '.queue-edit-btn')
   assert.ok(base, 'the queue edit buttons keep their shared base rule')
-  assert.match(base, /background:var\(--surface\)/, 'the fallback base is the surface fill')
+  assert.match(base, /background:var\(--s1\)/, 'the fallback base is the surface fill')
   assert.match(base, /color:var\(--ink\)/, 'and the ink text, so both modes clear 4.5:1')
 })
 

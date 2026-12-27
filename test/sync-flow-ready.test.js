@@ -34,6 +34,7 @@ function cardSource() {
 }
 const ev = (id, row) => ({ event: { type: 'user/message', seq: row.projections.asOfSeq, time: row.updatedAt, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'msg-' + id }] } } } })
 const hitOf = (row) => ({ updatedAt: row.updatedAt, seq: row.projections.asOfSeq, events: [ev(row.sessionId, row)], lastMessageAt: row.updatedAt })
+const hitN = (row, n) => ({ updatedAt: row.updatedAt, seq: row.projections.asOfSeq, events: Array.from({ length: n }, (_, i) => ({ event: { type: 'user/message', seq: row.projections.asOfSeq - n + 1 + i, time: row.updatedAt, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'msg-' + i }] } } } })), lastMessageAt: row.updatedAt })
 const makeRows = (n = 84) => Array.from({ length: n }, (_, i) => ({ sessionId: 's' + i, updatedAt: 1000 + i, projections: { values: { title: '会话 ' + i }, asOfSeq: 100 + i }, blank: false }))
 
 function makePage(options = {}) {
@@ -54,9 +55,10 @@ function makePage(options = {}) {
   }
   // 假 DOM：两行固定卡 + 可冒泡点击 + 失败块按钮
   const specs = bootPocketRows(true)
+  const bootTails = []
   const steps = specs.map((spec) => {
-    const cell = { textContent: '—' }
-    const row = { _active: false, _done: false, querySelector: (s) => (s === '.boot-tail' ? cell : null), classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on }, contains: (n) => (n === 'is-active' ? row._active : row._done) } }
+    const cell = { _v: '—', get textContent() { return this._v }, set textContent(v) { this._v = String(v); bootTails.push({ key: spec.key, v: this._v }) } }
+    const row = { _active: spec.key === 'list', _done: false, _opacity: spec.key === 'list' ? 1 : 0.4, querySelector: (s) => (s === '.boot-tail' ? cell : null), classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on; row._opacity = row._active ? 1 : row._done ? 0.6 : 0.4 }, contains: (n) => (n === 'is-active' ? row._active : row._done) } }
     cell.parentNode = row
     return { spec, row, cell }
   })
@@ -98,7 +100,7 @@ function makePage(options = {}) {
   const sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} }
   const preloaded = new Set(options.preloadIds || rows.slice(0, 10).map((r) => r.sessionId))
   const preloadTails = {}
-  for (const id of preloaded) preloadTails[id] = hitOf(rows.find((r) => r.sessionId === id))
+  for (const id of preloaded) preloadTails[id] = (options.preloadHits && options.preloadHits[id]) || hitOf(rows.find((r) => r.sessionId === id))
   const calls = []
   const tailHandler = options.tailHandler || (async (method, payload) => {
     const tails = {}
@@ -115,7 +117,7 @@ function makePage(options = {}) {
   const summary = options.stageSummary || { ready: true, syncReady: true, workspaces: 3, sessions: rows.length, messages: 10, bots: 2, botSessions: 4, rooms: 1 }
   const boot = options.bootPayload === undefined ? { ws: { items: [] }, sess: { items: rows, partial: false, pendingIds: [] }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: summary } : options.bootPayload
   const fnBody = [
-    "var ovPendIds=[];",
+    "var ovPendIds=[],bootListPartial=false;const jr=new Set();",
     `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
     `let connectionMode=${JSON.stringify(options.connectionMode || 'lan')};`,
     `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},sessionSummaries=SUMMARY_ROWS,lastMessageAt={};`,
@@ -129,10 +131,9 @@ function makePage(options = {}) {
     extractFunction(SHIPPED, 'extractTail'), extractFunction(SHIPPED, 'tailPack'), extractFunction(SHIPPED, 'tailHave'),
     extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
     tailHelpers(SHIPPED),
-    extractFunction(SHIPPED, 'ladderRun'),
     `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;`,
     cardSource(),
-    `return {ovFail,tS,get ovLadder(){return ovLadder},ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
+    `return {ovFail,tS,ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
   ].join('\n')
   const make = new Function(
     'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
@@ -146,7 +147,7 @@ function makePage(options = {}) {
     12000, startListPoll, L, async () => ({ ok: true, json: async () => ({ ws: { items: [] }, sess: { items: rows }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: options.fastSummary || summary }) }),
     () => {}, () => {}, () => {}, rpc
   )
-  return { ...api, api, tick, timers, stop: () => timers.clear(), rows, calls, beacons, overlay, bootNote, listError, steps, card, messagesEl, bootFail, releaseFrames, get pollArms() { return pollArms }, get failureDiv() { return bootFail.hidden ? null : bootFail }, dispatchClick(target) { let node = target; while (node) { for (const fn of node.listeners || []) fn({ target }); node = node.parentNode } } }
+  return { ...api, api, tick, timers, stop: () => timers.clear(), rows, calls, beacons, overlay, bootNote, listError, steps, card, messagesEl, bootFail, releaseFrames, bootTails, get pollArms() { return pollArms }, get failureDiv() { return bootFail.hidden ? null : bootFail }, dispatchClick(target) { let node = target; while (node) { for (const fn of node.listeners || []) fn({ target }); node = node.parentNode } } }
 }
 
 const micro = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)) }
@@ -183,7 +184,10 @@ test('冷开 84 行：两行固定首帧都在；10 预载不够，补 60+14 全
     assert.deepEqual(h.tStat(), { v: 84, f: 84, e: 0, m: 0, x: 0, tunnel: false, bot: { v: 0, f: 0, e: 0, m: 0 }, ws: { v: 84, f: 84, e: 0, m: 0 } }, '全部新鲜 → m=0')
     assert.equal(h.overlay.hidden, false, '完成后先留约 350ms dwell，不立即收卡')
     h.tick(350)
-    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.equal(h.overlay.hidden, false, '稳定 350ms 定稿，再留 350ms dwell 尚未收卡')
+    assert.equal(h.steps.every((s) => s.row._done), true, '稳定定稿时两行都已完成')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
     assert.equal(h.releaseFrames.length, 1, '只放行一次')
     assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行同格式、无 active')
     assert.equal(h.steps.every((s) => s.row._done), true, '两行都 is-done（旧版删除线，无对勾）')
@@ -215,7 +219,9 @@ test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样补到 
     assert.equal(h.tStat().m, 0)
     assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
     h.tick(350)
-    assert.equal(h.overlay.hidden, true, '全新鲜后 dwell 收卡')
+    assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 350ms dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, '全新鲜并稳定后 dwell 收卡')
     assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '暖开放行帧同样两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'inhand', '统一门保留暖开来源作为诊断触发出口')
@@ -259,7 +265,9 @@ test('逐行非终态失败累计 3 次：卡内出现唯一 #bootFail 失败块
     assert.equal(h.tailSettled.s7, undefined)
     assert.equal(h.tStat().m, 0, '重试成功后才凑齐')
     h.tick(350)
-    assert.equal(h.overlay.hidden, true, '84 行就绪 → dwell 后收卡')
+    assert.equal(h.overlay.hidden, false, '重试后先稳定定稿')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, '84 行就绪并稳定 → dwell 后收卡')
     assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '重试放行帧两行')
     assert.equal(h.failureDiv, null, '离开失败态后失败块被移除，按钮不可再命中')
     h.tick(1000)
@@ -320,7 +328,9 @@ test('小数据集真同步完：首帧即收卡（不等阶梯拍子），不�
     assert.equal(h.calls.length, 0, '全部预载就绪时门不补拉')
     assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
     h.tick(350)
-    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
     assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '3')], active: 0 }, '放行帧两行同格式')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true, '无后续重开')
@@ -337,7 +347,9 @@ test('夹具：84 行全预载即全部新鲜 → gR 成立、350ms dwell 收卡
     await micro(20)
     assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
     h.tick(350)
-    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
     assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'ladder')
@@ -358,7 +370,9 @@ test('夹具（门循环路径）：10 预载 → 补完 74 行即收卡，不�
     assert.equal(h.tStat().m, 0)
     assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
     h.tick(350)
-    assert.equal(h.overlay.hidden, true, 'gR 成立 → dwell 后收卡')
+    assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
     assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
     h.tick(5000)
     assert.equal(h.overlay.hidden, true)
@@ -387,6 +401,8 @@ test('落地后行戳前进：后台 requestVisibleTails 刷新到新戳；在�
     await micro(20)
     assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
     h.tick(350)
+    assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
+    h.tick(350)
     assert.equal(h.overlay.hidden, true)
     rows[0].updatedAt = 5000
     rows[0].projections.asOfSeq = 600
@@ -402,5 +418,96 @@ test('落地后行戳前进：后台 requestVisibleTails 刷新到新戳；在�
     assert.equal(h.overlay.hidden, true, '后台刷新不重开主页卡')
     assert.equal(h.tailReadyAt.s0, 600, '完成后盖上新行戳')
     assert.equal(h.visibleRowsReady(), true)
+  } finally { h.stop() }
+})
+
+
+test('行2 全生命周期：出生→点亮→N 9→11→稳定定稿→收卡；只前进一次，无回退、无二次点亮、无二次划线、无重复定稿读数', async () => {
+  const rows = makeRows(3)
+  let releaseS2
+  const s2hold = new Promise((r) => { releaseS2 = r })
+  const tailHandler = async (method, payload) => {
+    const tails = {}
+    for (const id of payload.sessions) {
+      if (id === 's2') await s2hold
+      const row = rows.find((r) => r.sessionId === id)
+      tails[id] = hitN(row, id === 's0' ? 6 : id === 's1' ? 3 : 2)
+    }
+    return { tails }
+  }
+  const h = makePage({ rows, preloadIds: ['s0', 's1'], preloadHits: { s0: hitN(rows[0], 6), s1: hitN(rows[1], 3) }, tailHandler })
+  const snap = () => h.steps.map((s) => ({ cls: s.row._active ? 'is-active' : s.row._done ? 'is-done' : 'idle', text: s.cell.textContent, opacity: s.row._opacity }))
+  const rowLine = (sn) => ({ cls: sn[1].cls, text: sn[1].text, opacity: sn[1].opacity })
+  const elsAtBirth = h.steps.map((s) => ({ row: s.row, cell: s.cell }))
+  const snaps = []
+  const record = (tag) => { const sn = snap(); snaps.push({ tag, row1: { ...sn[0] }, row2: { ...sn[1] }, hidden: h.overlay.hidden }); return sn }
+  try {
+    // 静态首帧（行1 is-active、行2 暗占位）由既有首帧测试钉住；这里记录脚本初始化后、首轮尾巴落定前的运行态出生点。
+    assert.deepEqual(snap(), [{ cls: 'is-done', text: '已取回', opacity: 0.6 }, { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }], '运行态出生：第一批预载 9 条已到，行1 已取回，行2 首次点亮写 9')
+    record('birth')
+    await start(h)
+    await micro(40)
+    let sn = record('first-batch-9')
+    assert.deepEqual(sn[0], { cls: 'is-done', text: '已取回', opacity: 0.6 }, '行1 保持完成')
+    assert.deepEqual(rowLine(sn), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '第一批到：仍是同一条 active 行，N 从 — 变 9')
+    assert.equal(h.overlay.hidden, false, 's2 未到，不全成不收卡')
+    for (const ms of [300, 300, 300, 5000]) h.tick(ms)
+    sn = record('held-at-9')
+    assert.deepEqual(rowLine(sn), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '拿着 9 等 s2：不回暗、不预先划完成、不冻结半截读数')
+    assert.equal(h.overlay.hidden, false, '多轮计时也不把半齐当全成')
+    assert.equal(h.releaseFrames.length, 0)
+    releaseS2()
+    await micro(80)
+    sn = record('second-batch-11')
+    assert.deepEqual(rowLine(sn), { cls: 'is-active', text: '已取回 11 条消息', opacity: 1 }, '第二批 s2 到：同一 active 行原地把 N 9→11')
+    assert.equal(h.overlay.hidden, false, '刚齐不立即划完成')
+    h.tick(349)
+    sn = record('confirm-349')
+    assert.deepEqual(rowLine(sn), { cls: 'is-active', text: '已取回 11 条消息', opacity: 1 }, '349ms 稳确认期间仍是同一条 active')
+    assert.equal(h.overlay.hidden, false)
+    h.tick(1)
+    sn = record('confirmed-350')
+    assert.deepEqual(rowLine(sn), { cls: 'is-done', text: '已取回 11 条消息', opacity: 0.6 }, '稳定 350ms 后行2 定稿一次')
+    assert.equal(h.overlay.hidden, false, '定稿后仍有收卡前 dwell')
+    h.tick(349)
+    sn = record('dwell-349')
+    assert.deepEqual(rowLine(sn), { cls: 'is-done', text: '已取回 11 条消息', opacity: 0.6 }, 'dwell 期间不回 active、不再划线')
+    assert.equal(h.overlay.hidden, false)
+    h.tick(1)
+    sn = record('hidden-700')
+    assert.deepEqual(rowLine(sn), { cls: 'is-done', text: '已取回 11 条消息', opacity: 0.6 }, '收卡帧仍是定稿完成态')
+    assert.deepEqual(sn[0], { cls: 'is-done', text: '已取回', opacity: 0.6 })
+    assert.equal(h.overlay.hidden, true, '稳定定稿 + dwell 合计 700ms 后收卡')
+    assert.equal(h.releaseFrames.length, 1)
+    assert.deepEqual(h.releaseFrames[0], { rows: ['已取回', '已取回 11 条消息'], active: 0 }, '放行帧唯一：两行完成、零 active')
+    h.tick(5000)
+    sn = record('after-release')
+    assert.deepEqual(rowLine(sn), { cls: 'is-done', text: '已取回 11 条消息', opacity: 0.6 }, '收卡后不再写、不再动状态')
+    assert.equal(h.releaseFrames.length, 1)
+    // 行元素自出生到收卡始终是同一对节点，绝不重建行。
+    assert.deepEqual(h.steps.map((s) => ({ row: s.row, cell: s.cell })), elsAtBirth, '行/文本节点身份不变')
+    // 行2 运行轨迹：只点亮一次并连续 active（N —→9→11），再 done 连续到终；done 后再无 active。
+    const r2 = snaps.map((x) => x.row2)
+    const classes = r2.map((x) => x.cls)
+    assert.deepEqual([...new Set(classes)].join('>'), 'is-active>is-done', '行2 类别只走一遍')
+    assert.equal(classes.filter((c) => c === 'is-idle' || c === 'idle').length, 0, '运行态出生即点亮，不先暗一下再亮')
+    const firstActive = classes.indexOf('is-active'), firstDone = classes.indexOf('is-done')
+    assert.ok(firstActive === 0 && firstDone > firstActive, '从出生起就亮，先点亮后定稿，无二次点亮')
+    assert.ok(classes.slice(firstActive, firstDone).every((c) => c === 'is-active'), '点亮期间连续 active，无中途熄灭')
+    assert.ok(classes.slice(firstDone).every((c) => c === 'is-done'), '定稿后永远是 done，不回 active')
+    assert.deepEqual(r2.map((x) => x.opacity), [1, 1, 1, 1, 1, 0.6, 0.6, 0.6, 0.6], '不透明度只前进：1→.6，一次变化后来回闪')
+    // N 读数：active 时先 9 后 11，定稿冻结 11；完成读数只落一次，11 不重复写。
+    const numeric = r2.map((x) => Number((x.text.match(/(\d+)/) || [])[1] || 0)).filter((n) => n > 0)
+    assert.deepEqual(numeric, [9, 9, 9, 11, 11, 11, 11, 11, 11], 'N 只增：9→11→冻结 11，无回落')
+    assert.equal(h.api.tS.latestN, 11)
+    assert.equal(h.api.tS.frozenN, 11)
+    const writes = h.bootTails.filter((e) => e.key === 'latest').map((e) => e.v)
+    assert.deepEqual(writes, ['已取回 9 条消息', '已取回 11 条消息'], '行2 文本仅两次写入：9 到 11；完成/收卡不重复改写')
+    // 行1 运行态出生已完成（静态首帧亮态见首帧测试），此后始终完成不回头。
+    const r1 = snaps.map((x) => x.row1)
+    assert.deepEqual(r1.map((x) => x.cls), ['is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done'])
+    assert.deepEqual(r1.map((x) => x.opacity), [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6])
+    assert.equal(snaps.findIndex((x) => x.hidden), snaps.length - 2, '直到收卡帧才首次 hidden，之前全程可见')
+    assert.equal(snaps[snaps.length - 1].hidden, true)
   } finally { h.stop() }
 })

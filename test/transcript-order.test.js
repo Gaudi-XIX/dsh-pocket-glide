@@ -339,7 +339,7 @@ test('the list follows the finger and springs back without the old ring', () => 
   assert.ok(js.includes("hintText(ready?'armed':'idle')"), 'the hint flips at the threshold, not before')
   assert.ok(js.includes("hintText('loading');void loadOlder()"), 'and it stays talking while the page is in flight')
   assert.ok(html.includes('#pullHint.visible{opacity:1'), 'the hint only paints while the drag owns it')
-  assert.ok(html.includes('#pullHint.armed{color:var(--brand)}'), 'armed reads as armed, not as the idle sentence')
+  assert.ok(html.includes('#pullHint.armed{color:var(--z)}'), 'armed reads as armed, not as the idle sentence')
   // One indicator per event (live report 2026-10-10): while the drag owns the hint, the
   // row inside the list must go quiet — it followed the finger while the sentence above
   // it did not, so the reader saw the same line twice, one moving and one still.

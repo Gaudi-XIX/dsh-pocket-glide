@@ -27,6 +27,23 @@ function extractFunction(source, name) {
   throw new Error('unbalanced ' + name)
 }
 
+function fakeClock() {
+  let now = 0, seq = 0
+  const timers = new Map()
+  const set = (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id }
+  const clear = (id) => timers.delete(id)
+  const tick = (ms) => {
+    const end = now + (ms || 0)
+    for (let guard = 0; guard < 1000; guard += 1) {
+      let next = null
+      for (const [id, t] of timers) if (t.at <= end && (next === null || t.at < timers.get(next).at)) next = id
+      if (next === null) break
+      const t = timers.get(next); timers.delete(next); now = Math.max(now, t.at); t.fn()
+    }
+    now = end
+  }
+  return { set, clear, tick }
+}
 // 两行同步卡的渲染沙箱：注入发货页真实的 bootVisibleIds / bootLatestReady / bootLatestN / bootReceived / tSay，
 // 只把「世界」（可见行、新鲜集合、tailSettled、latestKeys）与 DOM 换成替身，跑真源码。
 function cardSandbox() {
@@ -63,11 +80,14 @@ function cardSandbox() {
     extractFunction(js, 'bootLatestReady'),
     extractFunction(js, 'bootLatestN'),
     extractFunction(js, 'bootReceived'),
+    'const tailFailed={};let connectionMode="lan",tNet=false,bwp=false,bootListPartial=false,tListDeferred=false,tHold=false,tGate=true;const ovPendIds=[];',
+    extractFunction(js, 'tStat'), extractFunction(js, 'tSyncNow'),
     extractFunction(js, 'tSay'),
     'return { tS, tSay, setLr:(v)=>{lr=v} }',
   ].join('\n')
-  const api = new Function('document', 'world', body)({ getElementById: (id) => (id === 'bootOverlay' ? overlay : null) }, world)
-  return { ...api, rows, world }
+  const clock = fakeClock()
+  const api = new Function('document', 'world', 'setTimeout', 'clearTimeout', body)({ getElementById: (id) => (id === 'bootOverlay' ? overlay : null) }, world, clock.set, clock.clear)
+  return { ...api, rows, world, tick: clock.tick }
 }
 
 test('主页卡固定两行：首帧两行都在、都写 —、行1亮、无 n/m、无 .bsc/data-prog、旧分类与 .syn/.sy/.bd/bootDetail 零残留', () => {
@@ -101,7 +121,7 @@ test('主页卡固定两行：首帧两行都在、都写 —、行1亮、无 n/
   assert.match(css.match(/\.boot-tail\{[^}]*}/)[0], /tabular-nums/, '.boot-tail 用等宽数字')
 })
 
-test('行2 计数：N=各可见会话 latestKeys 之和，只增不减；两行都就绪后行2完成、N 冻结', () => {
+test('行2 计数：N=各可见会话 latestKeys 之和，只增不减；两行都就绪稳定后行2完成、N 冻结', () => {
   const s = cardSandbox()
   s.world.sessions.push({ sessionId: 'a', stamp: 1 }, { sessionId: 'b', stamp: 1 })
   s.world.latestKeys.set('a', new Set(['a:u:1', 'a:u:2']))
@@ -127,33 +147,42 @@ test('行2 计数：N=各可见会话 latestKeys 之和，只增不减；两行�
   s.world.fresh.add('a')
   s.world.settled.b = 1
   s.tSay()
-  assert.equal(s.rows[1].row._done, true, '每个可见行就绪后行2完成')
+  assert.equal(s.rows[1].row._done, false, '刚齐不稳定不立即承诺完成')
+  assert.equal(s.rows[1].row._active, true, '确认窗口内仍是同一条 active 行')
+  s.tick(349)
+  assert.equal(s.rows[1].row._done, false, '349ms 仍未定稿')
+  s.tick(1)
+  assert.equal(s.rows[1].row._done, true, '每个可见行就绪稳定 350ms 后行2完成')
+  assert.equal(s.rows[1].row._active, false, '完成即离 active，不重播转圈')
   assert.equal(s.rows[1].tail.textContent, '已取回 4 条消息', '完成时 N 冻结')
   s.world.latestKeys.get('a').add('a:u:3')
   s.tSay()
-  assert.equal(s.rows[1].tail.textContent, '已取回 4 条消息', '完成后 N 不再变')
+  assert.equal(s.rows[1].row._done, true, '完成后不回 active')
   assert.equal(s.rows[1].row._active, false)
+  assert.equal(s.rows[1].tail.textContent, '已取回 4 条消息', '完成后 N 不再变')
 })
 
-test('放行只认 visibleRowsReady（gR）：gP 直接 tSay→halt→gD（350ms dwell），不等阶梯 settleLast、不等 fill 收完；bootFull 已撤', () => {
+test('放行统一判据：两行真实完成（稳定定稿）才 dwell 350ms；gD 到点复核当前门，不再有阶梯/bootFull 旁路', () => {
   assert.equal(js.indexOf('bootFull'), -1, 'bootFull 记账门已撤')
-  assert.ok(js.indexOf('const gR=()=>!tHold&&visibleRowsReady();') >= 0, 'gR 就是唯一放行门')
+  assert.ok(js.indexOf('const gR=()=>visibleRowsReady();') >= 0, 'gR 就是统一就绪判据')
+  assert.ok(js.indexOf('function visibleRowsReady(){return tSyncNow().all}') >= 0, 'visibleRowsReady 直接读同一份 tSyncNow().all')
   const gP = js.match(/const gP=[^\n]+/)[0]
-  assert.match(gP, /\|\|!gR\(\)\)return;/, 'gP 只认 gR')
+  assert.match(gP, /if\(!bootOv\|\|bootOv\.hidden\|\|!tS\.row2Done\|\|!visibleRowsReady\(\)\)return;/, 'gP 只认当前真实全成且行2已定稿')
   assert.equal(gP.indexOf('bootFull'), -1, 'gP 不再要求行内记账满')
-  assert.ok(gP.indexOf('tSay()') >= 0, '放行帧先 tSay 写两行')
-  assert.ok(gP.indexOf('ovLadder.halt()') >= 0, 'halt 阶梯（若存在）')
+  assert.ok(gP.indexOf('tSay()') >= 0, '放行前 tSay 确保完成帧')
   assert.ok(gP.indexOf("gD(ovTG||'settle')") >= 0, '收尾走统一 gD')
   assert.match(gP, /\},350\)/, '完成后约 350ms dwell 再收')
+  assert.ok(gP.indexOf('!tS.row2Done||!visibleRowsReady()') >= 0, '350ms 到点先复核，回退则 tSay 且不收卡')
   assert.equal(gP.indexOf('settleLast'), -1, '不再等阶梯末行')
-  assert.equal(gP.indexOf('tS.ready'), -1, '不再写第四行 0/1 记账')
-  assert.equal(gP.indexOf('fillTotal'), -1, '不再收满补齐行')
-  for (const fn of ['gL', 'gKick']) assert.ok(js.indexOf('if(gR()){gP();return}') >= 0, fn + ' 见 gR 即 gP')
+  assert.equal(gP.indexOf('ovLadder'), -1, '阶梯旁路已撤')
+  assert.ok(js.indexOf('const gD=trigger=>{if(!bootOv||bootOv.hidden||!tS.row2Done||!visibleRowsReady())return;') >= 0, 'gD 收卡前以当前真实门复核')
+  assert.equal(js.indexOf('ovLadder'), -1, '整个冷启动卡不再引用 ladder')
+  assert.ok(js.indexOf('if(gR()){gP();return}') >= 0, 'gL 见 gR 即 gP')
+  assert.ok(js.indexOf('if(gR()){tSay();gP();return}') >= 0, 'gKick 见 gR 先 tSay 再 gP')
   assert.ok(js.indexOf('while(tJobs.size&&!gR()&&bootOv&&!bootOv.hidden&&!tHold)await Promise.race([tIdle(),new Promise(r=>setTimeout(r,120))]);') >= 0, 'fill 在飞只在 gR 未成立时短拍等')
   assert.equal(js.indexOf('await tIdle();'), -1, '不再无条件等 fill 全结束')
   assert.ok(js.indexOf('if(warm&&gR()){gP()}else{void gL()}') >= 0, '暖开也走 gP')
-  assert.ok(js.indexOf('function visibleRowsReady(){if(lr<0||bwp)return false;const s=tStat();return s.m===0&&(lr>0||s.v===0)}') >= 0, 'visibleRowsReady 判定未放宽')
-  assert.ok(js.indexOf("if(typeof tS!=='undefined')tS.on=0;bootOv.hidden=true;") >= 0, 'gD 收卡清 tS.on')
+  assert.ok(js.indexOf('if(typeof tS!==\'undefined\')tS.on=0;bootOv.hidden=true;') >= 0, 'gD 收卡清 tS.on')
 })
 
 test('bootNote 只留中性一句，不再写第二个分母', () => {
@@ -240,12 +269,12 @@ function bootHarness() {
   const $ = (id) => documentStub.getElementById(id)
   const tSDecl = js.match(/const tS=(\{[^;]*\});/)[1]
   const tSaySrc = extractFunction(js, 'tSay')
-  const ladderSrc = extractFunction(ladderScript(), 'ladderRun')
   const body = [
     'var ovPendIds=[],tHold=false,tSeq=0,tGate=false,lr=-1;',
     'function tMode(){}function tReset(){}function tFail(){}function tHoldOn(){}function tTerm(){return false}',
     'const tJobs=new Set();function tIdle(){return Promise.resolve()}',
     'function tStat(){return {v:0,f:0,e:0,m:1,x:0,tunnel:false}}function ensureLandingRows(){return false}',
+    'function tSyncNow(){return {s:tStat(),listed:false,all:false}}',
     'const latestKeys=new Map();const tailSettled={};const noSyncIds=new Set();',
     'function titleRowsOnScreen(){return []}function rowStampOf(){return 0}function tFresh(){return null}',
     'var navigator={sendBeacon(){return true}};',
@@ -255,9 +284,8 @@ function bootHarness() {
     extractFunction(js, 'bootLatestN'),
     extractFunction(js, 'bootReceived'),
     tSaySrc + ';',
-    ladderSrc + ';',
     cardSource(),
-    'return {ovFail,ovLadder,ovSettle,gKick,gD,tS,tSay}',
+    'return {ovFail,ovSettle,gKick,gD,tS,tSay}',
   ].join('\n')
   const make = new Function('$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'workspaces', 'sessionSummaries', 'window', 'takeHandoffBoot', 'cachedBoot', 'requestVisibleTails', 'showError', 'RPC_TIMEOUT_MS', 'startListPoll', 'L', 'visibleRowsReady', 'bootListPartial', 'handoffBoot', 'fillListFromServer', body)
   const api = make($, setTimeoutStub, clearTimeoutStub, sessionStorage, documentStub, new Array(4).fill({}), new Array(4).fill({ botName: 'x' }), { __POCKET_BOOT__: { stageSummary: SUMMARY }, addEventListener() {} }, () => null, null, () => new Promise(() => {}), (id, err) => { const el = documentStub.getElementById(id); if (el) el.textContent = String((err && err.message) || '') }, Number((SHIPPED.match(/RPC_TIMEOUT_MS=(\d+)/) || [])[1]) || 12000, () => {}, pageLabels(), () => false, false, null, () => Promise.resolve())
@@ -317,7 +345,10 @@ test('两行逐行点亮：行1完成才点亮行2，同一刻最多一行 is-ac
   assert.equal(snaps[0].latest, false, '行1没完成前行2不亮')
   assert.equal(snaps[1].listDone, true, '行1完成后定稿')
   assert.equal(snaps[1].latest, true, '行1完成才点亮行2')
-  assert.equal(snaps[2].latestDone, true, '两会话都就绪后行2完成')
-  assert.equal(snaps[2].latest, false, '完成后不再亮')
+  assert.equal(snaps[2].latestDone, false, '刚齐不立即承诺完成')
+  s.tick(350); s.tSay(); snap()
+  assert.equal(snaps[3].latestDone, true, '两会话都就绪并稳定后行2完成')
+  assert.equal(snaps[3].latest, false, '完成后不再亮')
+  assert.equal(snaps[3].listDone, true, '行1保持完成')
   for (const st of snaps) assert.ok(!(st.list && st.latest), '同一刻最多一行 is-active')
 })

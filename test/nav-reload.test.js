@@ -230,7 +230,7 @@ test('REQ3 a completed refill clears the partial flag so the notice stops', () =
   const fill = js.slice(js.indexOf('async function fillListFromServer(opts)'), js.indexOf('async function fillListFromServer(opts)') + 700)
   // Card 2026-12-06-fix-pocket-listing-titles-on-demand: this leg now titles the rows it
   // is about to paint, so the repaint is the same paint with titles already in hand.
-  assert.match(fill, /bootListPartial=false;await pt\(\)/, 'the full table replaces the short one, so the「正在重试」notice must go with it')
+  assert.match(fill, /bootListPartial=false;tListDeferred=false;await pt\(\)/, 'the full table replaces the short one, so the「正在重试」notice must go with it')
   assert.ok(js.includes('const pt=async()=>{await titlesWithin(titleRowsOnScreen());renderWorkspaces()}'), 'pt still titles before the repaint')
 })
 

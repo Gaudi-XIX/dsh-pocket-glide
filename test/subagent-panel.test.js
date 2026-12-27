@@ -382,7 +382,7 @@ test('openSession normalizes the subagent opt and the page hides the write surfa
   assert.ok(css.includes('.subagent-bar{position:fixed'), 'the capsule floats instead of owning a row')
   assert.ok(css.includes('grid-template-columns:minmax(0,1fr)'), 'subagent-rows locks track width so long titles do not blow out the row')
   assert.ok(css.includes('.subagent-row{display:flex;align-items:center;gap:8px;width:100%;min-width:0;max-width:100%'), 'subagent-row clamps width to container')
-  assert.ok(css.includes('.subagent-row time{flex:none;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}'), 'subagent-row time stays pinned to right and never cut off')
+  assert.ok(css.includes('.subagent-row time{flex:none;color:var(--y);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}'), 'subagent-row time stays pinned to right and never cut off')
   assert.ok(!css.includes('.goal-bar[hidden]+.subagent-bar'), 'the goal-bar spacer for the old row is retired')
   assert.ok(!css.includes('body.subagent-open .subagent-note{margin-top:44px}'), 'the note spacer for the old row is retired')
   assert.ok(js.includes('subagentNote.textContent=subagentView?L.subagentReadonly'), 'the read-only note names the mode')

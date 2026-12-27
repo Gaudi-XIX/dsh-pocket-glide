@@ -71,7 +71,7 @@ test('the split document is small and keeps the per-open data inline', () => {
   assert.doesNotMatch(split, /<style>/)
   assert.match(split, /window\.__POCKET_BOOT__=/, 'the boot payload still travels with the document')
   assert.match(split, /__pocketAppReady!==true/, 'the bootstrap must check the script really ran')
-  assert.match(split, /--brand/, 'the bootstrap must check the stylesheet really applied')
+  assert.match(split, /--z/, 'the bootstrap must check the stylesheet really applied')
   assert.match(split, /&fresh=/, 'a bad copy must be refetched with a cache-busting query')
 })
 
@@ -489,10 +489,10 @@ test('AC-UI2 the light palette reaches AA, and both themes own their error red',
   assert.ok(contrast('#c62f3c', '#202023') < 4.5, 'the light red is unreadable on the dark panel')
 
   const light = css.slice(css.indexOf(':root{color-scheme:light'), css.indexOf('}', css.indexOf(':root{color-scheme:light')))
-  assert.ok(light.includes('--muted:#6b7076'), 'the light muted token is the measured value')
-  assert.ok(light.includes('--danger:#c62f3c'), 'error copy reads a token, not a literal')
+  assert.ok(light.includes('--y:#6b7076'), 'the light muted token is the measured value')
+  assert.ok(light.includes('--g1:#c62f3c'), 'error copy reads a token, not a literal')
   const dark = css.slice(css.indexOf(':root{color-scheme:dark'))
-  assert.ok(dark.includes('--danger:#ff9ba1'), 'the dark theme carries its own red')
+  assert.ok(dark.includes('--g1:#ff9ba1'), 'the dark theme carries its own red')
 
   // No text rule may paint the old red directly. The lookbehind matters:
   // 'border-color:#e34d59' contains the substring 'color:#e34d59'.
@@ -500,7 +500,7 @@ test('AC-UI2 the light palette reaches AA, and both themes own their error red',
     !/[;{]color:#e34d59/.test(css),
     'no text rule still paints the old red, which fails AA on every light surface',
   )
-  assert.ok(css.includes('color:var(--danger)'), 'the error copy uses the token')
+  assert.ok(css.includes('color:var(--g1)'), 'the error copy uses the token')
 })
 
 test('AC-UI3 neither phone page forbids pinch zoom any more', () => {
@@ -666,7 +666,7 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
   assert.ok(!/\.setting-pick\[aria-expanded=true\] i\{[^}]*rotate\(45deg\)/.test(css), 'and it is not left pointing down in the open state')
   assert.match(css, /\.setting-list\{[^}]*overflow-y:auto/, 'the opened list is this page own scroll box')
   assert.match(css, /\.setting-opt\{[^}]*min-height:44px[^}]*font-size:15px/, 'rows are finger-sized and typed like the sheet')
-  assert.match(css, /\.setting-opt\.is-on\{color:var\(--brand\)/, 'the current choice is marked by colour plus the ✓ in ::after')
+  assert.match(css, /\.setting-opt\.is-on\{color:var\(--z\)/, 'the current choice is marked by colour plus the ✓ in ::after')
   assert.match(css, /\.setting-group\{[^}]*font-size:11px/, 'providers read as headings, not as options')
   assert.ok(js.includes('class="setting-opt'), 'the rows are built by this page, not by the OS')
 

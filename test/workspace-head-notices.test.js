@@ -562,8 +562,8 @@ test('a pinned row paints beside every row and reports its state', () => {
   // still read as unpinned at 13 px on a phone (user, 2026-10-14: 「这个置顶的图标，点击与否没有差异」).
   // 2026-10-15 REQ1: 用户复报「差异性有点小了」——换成实心填充 + 品牌底色块（不是只换
   // 描边色），并给整行加 is-pinned-row 底色与左边框，让「置顶」在一屏里一眼可见。
-  assert.match(css, /\.task-pin\{[^}]*color:var\(--muted\)/, 'the resting pin is the muted outline glyph')
-  assert.match(css, /\.task-pin\.is-pinned\{[^}]*background:var\(--brand\)/, 'a pinned pin is a filled brand chip, not a recoloured outline')
+  assert.match(css, /\.task-pin\{[^}]*color:var\(--y\)/, 'the resting pin is the muted outline glyph')
+  assert.match(css, /\.task-pin\.is-pinned\{[^}]*background:var\(--z\)/, 'a pinned pin is a filled brand chip, not a recoloured outline')
   assert.match(css, /\.task-pin\.is-pinned svg path\{fill:currentColor/, 'and the glyph fills from the same currentColor')
   assert.match(css, /\.task-row\.is-pinned-row\{[^}]*background:var\(--pinRowBg\)/, 'the whole pinned row carries a tint, so the pin reads from the row too')
   assert.match(markup, /class="task-row is-[a-z]+(?: is-unread)? is-pinned-row"/, 'the pinned row is marked in the markup')

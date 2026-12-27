@@ -104,7 +104,7 @@ test('the page hands the fingerprint forward and keeps the projection on notModi
   // A redraw of the subagent capsule follows on purpose: the boot rows are the only
   // child-row source before the first refresh, so a chat opened from a cold boot has
   // nothing to show until this lands (m00002, 2026-10-18).
-  assert.match(source, /bootListPartial=sessInput\.partial===true;if\(activeSession&&!subagentView\)renderSubagentBar\(\)\};/)
+  assert.match(source, /bootListPartial=sessInput\.partial===true;tListDeferred=idDefer;if\(activeSession&&!subagentView\)renderSubagentBar\(\)\};/)
   assert.match(source, /,listFingerprint=''/, 'the stamp is page state, like the rest')
   // 指纹必须跨文档活着（用户 2026-10-27：「从 BOT 返回到 Pocket 页面的时候要等很久」）：
   // 切回 Pocket 是一次全新文档导航，内存里的 listFingerprint 归零 ⇒ 首拉不带指纹 ⇒

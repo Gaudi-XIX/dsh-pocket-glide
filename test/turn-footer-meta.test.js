@@ -231,10 +231,10 @@ test('the footer row and the right-aligned user row are styled', () => {
 test('the footer styling borrows the page palette in both themes', () => {
   const rules = [cssRule('.msg-tail'), cssRule('.message.user .msg-tail')]
   const used = rules.flatMap((rule) => [...rule.matchAll(/var\((--[\w-]+)\)/g)].map((match) => match[1]))
-  assert.ok(used.includes('--muted'))
+  assert.ok(used.includes('--y'))
   for (const name of used) assert.ok(assets.zh.css.includes(`${name}:`), `${name} must be defined by the page`)
-  const themes = [...assets.zh.css.matchAll(/--muted:\s*([^;}]+)/g)].map((match) => match[1].trim())
-  assert.ok(themes.length >= 2, 'light and dark themes must both define --muted')
+  const themes = [...assets.zh.css.matchAll(/--y:\s*([^;}]+)/g)].map((match) => match[1].trim())
+  assert.ok(themes.length >= 2, 'light and dark themes must both define --y (muted)')
 })
 
 // ------------------------------------------------------------- where it lives

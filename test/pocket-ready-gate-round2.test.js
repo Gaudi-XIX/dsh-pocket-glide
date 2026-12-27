@@ -140,7 +140,7 @@ function makeHarness(options = {}) {
   const makeBootSlot = (key) => {
     const tail = { _v: '—', parentNode: null }
     Object.defineProperty(tail, 'textContent', { get() { return this._v }, set(v) { this._v = String(v); bootTails.push({ key, v: String(v) }) } })
-    const row = { _active: false, _done: false, querySelector: (sel) => (sel === '.boot-tail' ? tail : null), classList: { toggle: (name, on) => { if (name === 'is-active') row._active = !!on; else if (name === 'is-done') row._done = !!on }, contains: (name) => (name === 'is-active' ? row._active : row._done) } }
+    const row = { _active: false, _done: false, _opacity: 0.4, querySelector: (sel) => (sel === '.boot-tail' ? tail : null), classList: { toggle: (name, on) => { if (name === 'is-active') row._active = !!on; else if (name === 'is-done') row._done = !!on; row._opacity = row._active ? 1 : row._done ? 0.6 : 0.4 }, contains: (name) => (name === 'is-active' ? row._active : row._done) } }
     tail.parentNode = row
     return { key, row, tail }
   }
@@ -408,7 +408,7 @@ function makeHarness(options = {}) {
     ...names.map((name) => (name === 'fillScreen' || name === 'openSession' ? 'async ' : '') + extractFunction(js, name)),
     tailHelpers(),
     bootGateSource,
-    `return { applyBootData, botStage, titleRowsOnScreen, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, measureRows, qj, trimTo, absorbTail, tailCache, tailArmedAt, tailReadyAt, tailFailed, expandedWsIds, noSyncIds, gK, gR, gP, gD, gL, gKick, tSay, bootVisibleIds, tCan, cardTasks, tS, tFresh, applyHistory, openSession, showSessionList, paints, overlayCalls:()=>({show:overlayShows,hide:overlayHides}), sources:()=>FakeEventSource.instances, resetPaints:()=>{paints.length=0}, setPainted:(n)=>{lr=n}, getState:()=>state }`,
+    `return { setBlocker:(k,v)=>{if(k==='bwp')bwp=v;else if(k==='tHold')tHold=v;else if(k==='bootListPartial')bootListPartial=v;else if(k==='tListDeferred')tListDeferred=v;else if(k==='ovPendIds'){ovPendIds.length=0;ovPendIds.push(...v)}return v}, applyBootData, botStage, titleRowsOnScreen, renderWorkspaces, tStat, visibleRowsReady, requestVisibleTails, measureRows, qj, trimTo, absorbTail, tailCache, tailArmedAt, tailReadyAt, tailFailed, expandedWsIds, noSyncIds, gK, gR, gP, gD, gL, gKick, tSay, bootVisibleIds, tCan, cardTasks, tS, tFresh, applyHistory, openSession, showSessionList, paints, overlayCalls:()=>({show:overlayShows,hide:overlayHides}), sources:()=>FakeEventSource.instances, resetPaints:()=>{paints.length=0}, setPainted:(n)=>{lr=n}, getState:()=>state }`,
   ].join('\n')
   const proxy = new Proxy(state, {
     has: () => true,
@@ -610,23 +610,34 @@ test('真机回归：2 真实行 + 5 无戳占位行，真实行到齐即放行�
   assert.equal(st.m, 0)
   assert.equal(api.visibleRowsReady(), true, '占位行不再挡门')
   assert.equal(h.bootRows[0].row._done, true, '行1完成')
-  assert.equal(h.bootRows[1].row._done, true, '行2完成')
-  assert.equal(h.bootRows[1].tail.textContent, '已取回 11 条消息', '行2完成态为已取回 11 条消息')
-  assert.equal(api.tS.row2Done, true)
+  assert.equal(h.bootRows[1].row._done, false, '行2刚齐还未稳定，不立即承诺完成')
+  assert.equal(h.bootRows[1].row._active, true, '行2仍是同一条 active 行')
+  assert.equal(h.bootRows[1].tail.textContent, '已取回 11 条消息', '进行中实时读数已到 11')
+  assert.equal(api.tS.row2Done, false)
   assert.equal(api.tS.latestN, 11)
-  assert.equal(api.tS.frozenN, 11)
+  assert.equal(api.tS.frozenN, null)
   const latestHistory = h.bootTails.filter((e) => e.key === 'latest').map((e) => e.v)
-  assert.ok(latestHistory.includes('已取回 9 条消息'), '第一份真实批到账先报 9 条（现场闪一次的读数）')
-  assert.ok(latestHistory.includes('已取回 11 条消息'), '第二份到齐后冻结 11 条')
+  assert.ok(latestHistory.includes('已取回 9 条消息'), '第一份真实批到账先报 9 条')
+  assert.ok(latestHistory.includes('已取回 11 条消息'), '第二份到齐后报 11 条')
 
-  // 真 boot 门：gL 见 gR 成立 → gP 先 tSay → 350ms 停留 → gD 收卡并 gK 发 bootRelease。
+  // 真 boot 门：gL 见 gR 成立；行2 先稳定定稿 350ms，再 dwell 350ms → gD 复核收卡并 gK 发 bootRelease。
   await api.gL()
-  assert.equal(state.bootOv.hidden, false, '行2完成后先停留 350ms')
+  assert.equal(state.bootOv.hidden, false, '行2未定稿不收卡')
+  h.tick(349)
+  assert.equal(api.tS.row2Done, false, '349ms 仍未定稿')
+  assert.equal(state.bootOv.hidden, false)
+  h.tick(1)
+  assert.equal(api.tS.row2Done, true, '稳定 350ms 后行2定稿')
+  assert.equal(h.bootRows[1].row._done, true, '行2完成态写回 DOM')
+  assert.equal(h.bootRows[1].row._active, false, '定稿后离开 active')
+  assert.equal(api.tS.frozenN, 11)
+  assert.equal(h.bootRows[1].tail.textContent, '已取回 11 条消息', '完成态读数为 11')
+  assert.equal(state.bootOv.hidden, false, '定稿后再停留 350ms dwell')
   assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 0, '停留期间还没发 bootRelease')
   h.tick(349)
-  assert.equal(state.bootOv.hidden, false, '349ms 仍停留')
+  assert.equal(state.bootOv.hidden, false, 'dwell 349ms 仍停留')
   h.tick(1)
-  assert.equal(state.bootOv.hidden, true, '350ms 停留后收卡')
+  assert.equal(state.bootOv.hidden, true, 'dwell 满 350ms 复核后收卡')
   const rel = beacons.filter((b) => b && b.tag === 'bootRelease')
   assert.equal(rel.length, 1, '收卡触发一次 bootRelease')
   assert.equal(rel[0].detail.trigger, 'settle')
@@ -706,7 +717,8 @@ test('paintInstantSession 新鲜路径不再画旧包：包确认时刻早于行
   const h = makeHarness({ botCount: 0, normalCount: 1 })
   const { api, state } = h
   const STAMP = 12305
-  const OLD = NOW - 4 * 3600 * 1000
+  // 旧回复只比新行戳早 10 分钟：桥仍给新 updatedAt，靠「包未盖到行戳且最新消息距行戳超过 1 分钟」判旧。
+  const OLD = NOW - 10 * 60 * 1000
   const oldPack = [userMsg('旧-1', 1, OLD), userMsg('旧-2', 2, OLD + 1000)]
   const row = h.rows[0]
   assert.ok(row && row.sessionId === 'n0', 'normalCount=1 的真实行存在')
@@ -795,4 +807,115 @@ test('回主页重进（stream snapshot 补到）：补到进缓存，重进首�
   assert.ok(h.api.tFresh('n0', STAMP), '回写后 tFresh 认新鲜')
   assert.ok(h.messagesBox.__last.some((m) => msgText(m).includes(LATEST_TEXT)), 'stream 到账后对话已显示最新消息')
   await leaveAndReopen(h, STAMP)
+})
+// ── 单一不变量：同步页列出的两个任务＝放行门等的全部条件；任何隐藏阻塞必须在行上显形 ──
+const rowSnap = (h, i) => ({ cls: h.bootRows[i].row._active ? 'is-active' : h.bootRows[i].row._done ? 'is-done' : 'idle', text: h.bootRows[i].tail.textContent, opacity: h.bootRows[i].row._opacity })
+async function syncingHarness(blockers = {}) {
+  const h = makeHarness({ botCount: 0, normalCount: 2 })
+  const { api, state } = h
+  api.applyBootData({ ...h.fastBoot, tails: {} })
+  for (const [k, v] of Object.entries(blockers)) api.setBlocker(k, v)
+  state.tailsFor = (id) => h.tailHit(id, id === 'n0' ? 6 : 3)
+  api.tS.on = 1
+  state.bootOv.hidden = false
+  api.renderWorkspaces()
+  await settle()
+  return h
+}
+
+test('同步页不变量：BOT 资料 bwp 未落定 → 行1 不划完成，不以双完成卡在门外；解除后稳定定稿再 dwell 收卡', async () => {
+  const h = await syncingHarness({ bwp: true })
+  const { api, state, beacons } = h
+  assert.deepEqual(api.tStat().ws, { v: 2, f: 2, e: 0, m: 0 }, '尾巴其实都到齐了')
+  assert.equal(api.visibleRowsReady(), false, 'bwp 未落定时真实门不放行')
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-active', text: '—', opacity: 1 }, '行1 未完成、亮着，不划杠')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'idle', text: '—', opacity: 0.4 }, '行2 尚未点亮')
+  assert.equal(api.tS.row2Done, false, '不得宣称行2完成')
+  h.tick(10000)
+  assert.equal(state.bootOv.hidden, false, '双完成外观不存在，也没有假放行')
+  assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 0, '门外不触发 bootRelease')
+  api.setBlocker('bwp', false)
+  api.renderWorkspaces()
+  await settle()
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已取回', opacity: 0.6 }, '资料落定后行1 完成')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '行2 此刻才点亮，同刻只有一行亮')
+  assert.equal(state.bootOv.hidden, false, '刚全成先稳定，不立即收卡')
+  h.tick(349)
+  assert.equal(api.tS.row2Done, false, '349ms 未定稿')
+  h.tick(1)
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-done', text: '已取回 9 条消息', opacity: 0.6 }, '稳定 350ms 后行2 定稿')
+  assert.equal(api.tS.frozenN, 9)
+  assert.equal(state.bootOv.hidden, false, '定稿后仍有 350ms dwell')
+  h.tick(349)
+  assert.equal(state.bootOv.hidden, false, 'dwell 未满不收')
+  h.tick(1)
+  assert.equal(state.bootOv.hidden, true, '复核当前门后收卡')
+  const rel = beacons.filter((b) => b && b.tag === 'bootRelease')
+  assert.equal(rel.length, 1)
+  assert.equal(rel[0].detail.trigger, 'settle')
+  assert.deepEqual({ visible: rel[0].detail.visible, fresh: rel[0].detail.fresh, terminal: rel[0].detail.terminal, missing: rel[0].detail.missing }, { visible: 2, fresh: 2, terminal: 0, missing: 0 })
+})
+
+test('同步页不变量：待创建会话未现身、名单仅部分到达 → 行1 未完成不冒充；补齐两件后才放行', async () => {
+  const h = await syncingHarness({ ovPendIds: ['p-new'], bootListPartial: true })
+  const { api, state, beacons } = h
+  assert.equal(api.tStat().m, 0, '尾巴已齐，门只等名单')
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-active', text: '—', opacity: 1 }, '待创建会话未现身→行1 仍亮着')
+  assert.equal(rowSnap(h, 1).cls, 'idle', '行2 不预跳')
+  api.setBlocker('ovPendIds', [])
+  api.tSay()
+  await settle()
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-active', text: '—', opacity: 1 }, '仅解除待创建会话、名单仍部分→行1 仍未完成')
+  h.tick(5000)
+  assert.equal(state.bootOv.hidden, false)
+  assert.equal(api.tS.row2Done, false)
+  api.setBlocker('bootListPartial', false)
+  api.tSay()
+  await settle()
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已取回', opacity: 0.6 }, '名单补齐后行1 才完成')
+  assert.equal(rowSnap(h, 1).cls, 'is-active', '行2 接力点亮')
+  h.tick(350)
+  assert.equal(api.tS.row2Done, true)
+  h.tick(350)
+  assert.equal(state.bootOv.hidden, true)
+  assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 1)
+})
+
+test('同步页不变量：失败 hold 显示为行2 未完成；两行已定稿并排好收卡后条件回退→撤回完成并取消收卡，再稳定才收', async () => {
+  const h = await syncingHarness()
+  const { api, state, beacons } = h
+  assert.equal(api.tStat().m, 0, '尾巴其实齐了')
+  // 失败 hold 是运行中条件：到齐后一旦 hold 亮起，不得继续显示完成态/悄悄收卡。
+  api.setBlocker('tHold', true)
+  api.tSay()
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已取回', opacity: 0.6 }, '行1 完成')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '失败 hold 不藏在完成杠后：行2 仍亮着写实时 N')
+  assert.equal(api.visibleRowsReady(), false)
+  h.tick(10000)
+  assert.equal(state.bootOv.hidden, false, 'hold 未解除绝不假放行')
+  assert.equal(api.tS.row2Done, false)
+  api.setBlocker('tHold', false)
+  api.tSay()
+  h.tick(350)
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-done', text: '已取回 9 条消息', opacity: 0.6 }, '解除 hold 并稳定 350ms 后行2 定稿')
+  assert.equal(api.tS.row2Done, true)
+  assert.equal(state.bootOv.hidden, false, '已排好 350ms dwell')
+  // 刚排收卡但还没到点，隐藏条件回退：到点的收卡器必须复核并撤手。
+  api.setBlocker('tHold', true)
+  h.tick(350)
+  assert.equal(state.bootOv.hidden, false, '条件回退后到点不收卡')
+  assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 0, 'bootRelease 零次')
+  assert.equal(api.tS.row2Done, false, '完成承诺撤回')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '行2 回到未完成亮态，不冒充双完成')
+  assert.equal(rowSnap(h, 0).cls, 'is-done')
+  api.setBlocker('tHold', false)
+  api.tSay()
+  h.tick(350)
+  assert.equal(api.tS.row2Done, true, '再次稳定才重新定稿')
+  assert.equal(state.bootOv.hidden, false)
+  h.tick(349)
+  assert.equal(state.bootOv.hidden, false)
+  h.tick(1)
+  assert.equal(state.bootOv.hidden, true, '恢复稳定后才收卡')
+  assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 1, '只放行一次')
 })
