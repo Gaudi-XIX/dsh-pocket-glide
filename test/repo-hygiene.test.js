@@ -25,8 +25,8 @@
 //     「工具 ↔ 运行时」，红的时候两边都归仓库面读者管，且 tunnel 侧当前无人改写。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -278,14 +278,31 @@ test('⑩ 追踪的每个 .md 都严格 UTF-8 且零杂散控制字节', (t) => 
   // 去 readFileSync ⇒ ENOENT。本仓第一份**被追踪**的中文名 .md 出现时（2026-10-11
   // `docs/HANDOFF-手机8问取证与修法-20261010.md`）正是它把这条潜伏的枚举 bug 打红的——
   // 在此之前追踪面全是 ASCII 名，这条测试从未真正覆盖过非 ASCII 文件名。
-  const ls = spawnSync('git', ['-c', 'core.quotepath=off', 'ls-files', '--', '*.md'], { cwd: root, encoding: 'utf8' })
-  // Repository-only check: tracked-markdown hygiene needs git metadata. The npm
-  // tarball ships test/ without .git; there this one check skips explicitly, while
-  // a real checkout (has .git) must still run it or fail loudly.
-  if (!existsSync(join(root, '.git')) && (ls.error || ls.status !== 0)) {
-    t.skip('repository-only: git metadata is not shipped in the npm tarball; tracked-markdown hygiene runs in the git checkout')
+  // Repository-only check: tracked-markdown hygiene may run only when this package
+  // root is itself the git checkout top-level. A packed/installed copy has no .git,
+  // but can still sit inside another git repo (e.g. an ignored tmp/ subdirectory):
+  // there plain `git ls-files` succeeds against the parent repo and returns an empty
+  // set. Ask git for its actual toplevel and compare normalized paths (Windows is
+  // case-insensitive; realpath resolves junctions/symlinks) before enumerating.
+  const normPath = (p) => {
+    let full = p
+    try { full = realpathSync(p) } catch { full = resolve(p) }
+    full = full.replace(/\\/g, '/').replace(/\/+$/, '')
+    return process.platform === 'win32' ? full.toLowerCase() : full
+  }
+  const showPath = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8', windowsHide: true })
+  const topPath = (top.stdout || '').trim()
+  let notRepo = ''
+  if (top.error) notRepo = `git unavailable (${top.error.code || top.error.message})`
+  else if (top.status !== 0) notRepo = 'git rev-parse --show-toplevel failed (not inside a git work tree)'
+  else if (!topPath) notRepo = 'git rev-parse --show-toplevel returned empty'
+  else if (normPath(topPath) !== normPath(root)) notRepo = `git toplevel ${showPath(topPath)} is not this package root ${showPath(root)}`
+  if (notRepo) {
+    t.skip(`repository-only: ${notRepo}; tracked-markdown hygiene runs only when the package root is itself the git checkout top-level`)
     return
   }
+  const ls = spawnSync('git', ['-c', 'core.quotepath=off', 'ls-files', '--', '*.md'], { cwd: root, encoding: 'utf8', windowsHide: true })
   assert.equal(ls.status, 0, `git ls-files 失败：${ls.stderr?.trim()}`)
   const files = (ls.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean)
   assert(files.length >= 2, `追踪 .md 至少应有 README 与 CHANGELOG 两件，实际 ${files.length}`)
