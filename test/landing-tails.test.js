@@ -182,7 +182,7 @@ const listSandbox = ({ state = {}, rpcImpl }) => {
     const TAIL_BATCH_MAX=${batchMaxOf()}
     const TAIL_ROUNDS_MAX=${roundsMaxOf()}
     const TAIL_REQUEUE_MAX=${requeueMaxOf()}
-    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
+    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
     // 屏尺另有专测（test/screen-fill-window.test.js）；这一档只验缓存与预载形状，落包不裁。
     const trimTo=(pack)=>pack
     let activeSession=${JSON.stringify(state.activeSession ?? null)}
@@ -513,7 +513,7 @@ test('applyBootTails populates tailCache and marks tailArmedAt from boot payload
   ].join('\n')
   const fn = new Function(
     'tails',
-    `const tailCache = new Map(), tailArmedAt = {}, tailReadyAt = {}, tailFailed = {}, tailSettled = {}, tailCover = new Set(), sessionSummaries = [], TAIL_PACK_MAX = ${packMaxOf()}, TAIL_CACHE_MAX = ${cacheMaxOf()}, TAIL_TEXT_LIMIT = ${limitOf()};
+    `const tailCache = new Map(), tailArmedAt = {}, tailReadyAt = {}, tailDom = {}, tailFailed = {}, tailSettled = {}, tailCover = new Set(), sessionSummaries = [], TAIL_PACK_MAX = ${packMaxOf()}, TAIL_CACHE_MAX = ${cacheMaxOf()}, TAIL_TEXT_LIMIT = ${limitOf()};
      function noteSessionMessageAt(id, time) {}
      function saveTailBase() {}
      const trimTo=(pack)=>pack

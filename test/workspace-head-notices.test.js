@@ -75,7 +75,7 @@ const listRuntime = ({ summaries = [], ledger = {}, activeSession = null, lastMs
     let pinnedSessionIds=${JSON.stringify(pinned)}
     let pinBusy=new Set()
     const $=(id)=>container
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}

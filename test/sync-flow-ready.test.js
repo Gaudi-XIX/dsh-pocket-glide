@@ -131,7 +131,7 @@ function makePage(options = {}) {
     "var ovPendIds=[],bootListPartial=false;const jr=new Set();",
     `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
     `let connectionMode=${JSON.stringify(options.connectionMode || 'lan')};`,
-    `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},lastMessageAt={};let sessionSummaries=SUMMARY_ROWS;`,
+    `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailPending=new Set(),tailFailed={},tailSettled={},lastMessageAt={};let sessionSummaries=SUMMARY_ROWS;`,
     `let activeSession=null,tailRound=Promise.resolve(),workspaces=[{workspaceId:'w',sessionIds:SUMMARY_ROWS.map(r=>r.sessionId)}],serverUngroupedIds=null;const noSyncIds=new Set(),expandedWsIds=new Set(['w']),revealedLists=new Map();const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length;`,
     extractFunction(SHIPPED, 'titleRowsOnScreen'),
     `const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at},saveTailBase=()=>{},tailBaseHas=()=>false,trimTo=p=>p;`,
@@ -145,7 +145,7 @@ function makePage(options = {}) {
     options.realApply ? realApplySupport() : '',
     `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;`,
     cardSource(),
-    `return {ovFail,tS,ovSettle,bootMark,gKick,gD,applyBootData,tSay,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat,listState:()=>({rows:sessionSummaries.length,partial:bootListPartial,deferred:tListDeferred,full:listFull,bwp,pend:ovPendIds.length,team:teamState,workspaces:workspaces.length})};`,
+    `return {ovFail,tS,ovSettle,bootMark,gKick,gD,applyBootData,tSay,absorbTail,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat,listState:()=>({rows:sessionSummaries.length,partial:bootListPartial,deferred:tListDeferred,full:listFull,bwp,pend:ovPendIds.length,team:teamState,workspaces:workspaces.length})};`,
   ].join('\n')
   const make = new Function(
     'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
@@ -683,5 +683,84 @@ test('race-4 旧行戳尾巴请求回的终态/失败不得记到新行戳上（
     assert.equal(h.api.tailSettled.s10, undefined, '旧请求的 no-cursor 不能把新行戳标成已到顶')
     assert.equal(h.api.tailCache.has('s10'), false, '旧终态不产包')
     assert.ok(h.api.tStat().m > 0, '新行戳仍缺新鲜尾巴，门不因此误放行')
+  } finally { h.stop() }
+})
+
+// ---------------------------------------------------------------------------
+// round8／e95a410f 公网新回归：尾巴水位跨域比较。
+// 现场 e95a410f-innet-10：首帧行还没有 asOfSeq，初始尾巴把 armed/ready 写成 updatedAt（时间戳域）；
+// 完整列表落地后行有了 asOfSeq，rowStampOf/tFresh 改看序号。旧守卫直接拿新 seq 与旧时间戳比大小，
+// 把桥返回的 delta:[]、base.s=当前 asOfSeq、seq=当前 asOfSeq 全部当旧包拒绝；tStat 恒 f1 m6 / f0 m7，
+// 同一 have 每 ~410ms 重发，行2永不定稿。修复后域切换必须允许重绑到新序号，同域旧 seq 仍拒。
+// ---------------------------------------------------------------------------
+const TAIL_SEQS = [13362, 4317, 3957, 952, 234, 2208, 1742]
+const stampEv = (id, seq, time) => ({ event: { type: 'user/message', seq, time, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'msg-' + id }] } } } })
+
+test('race-5 时间戳域 armed 遇行升级为 asOfSeq：delta:[] base.s=当前序号 允许重绑，tFresh 成立并只收卡一次；同域旧 seq 仍拒', async () => {
+  const T0 = 1798333395278
+  const rows = TAIL_SEQS.map((seq, i) => ({
+    sessionId: 'r' + i, updatedAt: T0 + i * 1000000 + i, blank: false,
+    projections: { values: { title: '会话 ' + i } }, // 首帧尚无 asOfSeq
+  }))
+  const lmAt = rows.map((r) => r.updatedAt + 500)
+  const preloadHits = Object.fromEntries(rows.map((r, i) => [r.sessionId, {
+    updatedAt: r.updatedAt, seq: TAIL_SEQS[i], lastMessageAt: lmAt[i], hasMore: true,
+    events: [stampEv(r.sessionId, TAIL_SEQS[i], lmAt[i])],
+  }]))
+  const calls = []
+  const h = makePage({
+    rows, preloadHits,
+    tailHandler: (method, payload) => {
+      calls.push(payload.sessions.slice())
+      if (calls.length > 6) return new Promise(() => {}) // 旧守卫死循环时止住，避免测试挂死
+      const tails = {}
+      for (const id of payload.sessions) {
+        const i = rows.findIndex((r) => r.sessionId === id)
+        // 现场回包带顶层 seq；第一行故意只给 base.s 当前序号，验证桥确认的两种字段都能重绑。
+        tails[id] = { updatedAt: rows[i].updatedAt, ...(i === 0 ? {} : { seq: TAIL_SEQS[i] }), lastMessageAt: lmAt[i], delta: [], hasMore: true, base: { s: TAIL_SEQS[i], n: 1, f: TAIL_SEQS[i] } }
+      }
+      return Promise.resolve({ tails })
+    },
+  })
+  try {
+    // 1) 首帧：行没有 asOfSeq，预载尾巴吸收后 armed/ready 落在时间戳域，初始读数全新鲜。
+    assert.deepEqual(rows.map((r) => h.tailArmedAt[r.sessionId]), rows.map((r) => r.updatedAt), '初始 armed = updatedAt（时间戳域）')
+    assert.deepEqual(rows.map((r) => h.tailReadyAt[r.sessionId]), rows.map((r) => r.updatedAt))
+    assert.deepEqual({ v: h.tStat().v, f: h.tStat().f, m: h.tStat().m }, { v: 7, f: 7, m: 0 })
+    // 2) 完整列表落地：同一批行现在带 asOfSeq（序号域），旧时间戳 armed 不再等于 rowStampOf。
+    rows.forEach((r, i) => { r.projections.asOfSeq = TAIL_SEQS[i] })
+    assert.deepEqual({ v: h.tStat().v, f: h.tStat().f, m: h.tStat().m }, { v: 7, f: 0, m: 7 }, '行戳换域后必须重新取尾巴，旧包不能冒充新鲜')
+    // 3) 门补一轮：桥确认客户端已持当前 asOfSeq（seq=当前值、delta=[]、base.s=当前值）。
+    await start(h)
+    await micro(120)
+    assert.ok(calls.length >= 1)
+    assert.deepEqual(calls[0].slice().sort(), rows.map((r) => r.sessionId).sort(), '一轮取齐 7 行')
+    assert.deepEqual(rows.map((r) => h.tailArmedAt[r.sessionId]), TAIL_SEQS, 'armed 重绑为 asOfSeq 序号域')
+    assert.deepEqual(rows.map((r) => h.tailReadyAt[r.sessionId]), TAIL_SEQS, 'ready 同域重绑')
+    assert.deepEqual({ v: h.tStat().v, f: h.tStat().f, m: h.tStat().m }, { v: 7, f: 7, m: 0 }, '桥确认已持当前序号后 f=m=7')
+    assert.equal(h.tStat().x, 0)
+    assert.deepEqual(rows.map((r) => h.api.tailCache.get(r.sessionId).at), rows.map((r) => r.updatedAt), 'at 来自桥回包 hit.updatedAt，且等于当前行 updatedAt，不靠放宽 at 守卫')
+    assert.deepEqual(rows.map((r) => h.api.tailCache.get(r.sessionId).lmAt), lmAt, 'lastMessageAt 随桥确认更新')
+    assert.ok(h.tStat().m === 0, '旧消息的 at<row.updatedAt 仍会被 tFresh 拒绝（守卫未放宽）')
+    assert.deepEqual(calls.map((b) => b.length), [7], '收到桥确认后本轮即全新鲜，不再重复发同一 have')
+    // 4) 行2 稳定 350ms 定稿并冻结 N，随后 350ms dwell 只收卡一次。
+    h.tick(350)
+    assert.equal(h.api.tS.row1Done, true)
+    assert.equal(h.api.tS.row2Done, true, '行2定稿，不因水位域切换卡死')
+    assert.equal(h.api.tS.frozenN, 7)
+    assert.equal(h.overlay.hidden, false)
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true)
+    assert.equal(h.releaseFrames.length, 1, '恰好一次放行')
+    assert.equal(h.beacons.filter((b) => b.tag === 'bootRelease').length, 1, '恰好一次 bootRelease')
+    // 5) 同一序号域内，较旧的 seq 迟到包仍必须被拒，缓存对象/armed/ready/门都不回退。
+    const fresh = h.api.tailCache.get('r0')
+    const beforeArmed = h.tailArmedAt.r0
+    const applied = h.api.absorbTail('r0', { updatedAt: rows[0].updatedAt, seq: TAIL_SEQS[0] - 1, lastMessageAt: lmAt[0], events: [stampEv('r0', TAIL_SEQS[0] - 1, lmAt[0])] })
+    assert.equal(applied, 0, '同域旧 seq 仍拒')
+    assert.equal(h.api.tailCache.get('r0'), fresh, '新鲜缓存对象不被旧包覆盖')
+    assert.equal(h.tailArmedAt.r0, beforeArmed)
+    assert.equal(h.tailReadyAt.r0, TAIL_SEQS[0])
+    assert.deepEqual({ v: h.tStat().v, f: h.tStat().f, m: h.tStat().m }, { v: 7, f: 7, m: 0 }, '守卫生效后仍保持真实就绪')
   } finally { h.stop() }
 })

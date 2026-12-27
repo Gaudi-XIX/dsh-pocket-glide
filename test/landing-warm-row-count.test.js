@@ -186,7 +186,7 @@ const PAGE_TRAILER = [
   "const expandedWsIds=new Set(fixture.workspaces.map((w)=>w.ungrouped?'':String(w.workspaceId??'')).concat(['']))",
   'const revealedLists=new Map()',
   'const $=()=>container',
-  'const tailCache=new Map(),tailArmedAt={},tailPending=new Set()',
+  'const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()',
   // 尾巴预取是网络器官：空缓存 + 空转，就是「首页什么都没预取」的状态。
   'function requestVisibleTails(){}',
   'function requestTailBootRound(){}',

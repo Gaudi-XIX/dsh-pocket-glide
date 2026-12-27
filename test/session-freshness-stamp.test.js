@@ -70,7 +70,7 @@ const tailSandbox = ({ state = {}, rpcImpl, historyImpl }) => {
     'const TAIL_BATCH_MAX=' + numberAt(/const TAIL_BATCH_MAX=(\d+);/, 'TAIL_BATCH_MAX'),
     'const TAIL_ROUNDS_MAX=' + numberAt(/const TAIL_ROUNDS_MAX=(\d+);/, 'TAIL_ROUNDS_MAX'),
     'const TAIL_REQUEUE_MAX=' + numberAt(/const TAIL_REQUEUE_MAX=(\d+);/, 'TAIL_REQUEUE_MAX'),
-    'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()',
+    'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()',
     'let activeSession=' + JSON.stringify(state.activeSession ?? null),
     'let tailRound=Promise.resolve()',
     'const sessionSummaries=' + JSON.stringify(state.rows ?? []),

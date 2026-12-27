@@ -255,7 +255,7 @@ function buildRenderSandbox({ workspaces = [], summaries = [], expanded = null, 
     // T5 tails: the renderer paints a tail line from the prefetch cache and hands
     // the visible rows to requestVisibleTails. This sandbox never fetches — an
     // empty cache and a no-op pull match a landing with nothing prefetched yet.
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}

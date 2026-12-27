@@ -622,7 +622,7 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
     const LAST_MESSAGE_KEY=${JSON.stringify(js.match(/LAST_MESSAGE_KEY='([^']+)'/)[1])}
     // T5 tails: the landing paints a tail line only from the prefetch cache, and
     // the sandbox never fetches — an empty cache means no line, matching the page.
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     const $=(id)=>container

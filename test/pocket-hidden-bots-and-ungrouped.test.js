@@ -105,7 +105,7 @@ function paint({ workspaces, summaries, expanded = [], hiddenExpanded = false })
     const pinBusy=new Set()
     let openedAtLedgerReady=true
     const $=()=>container
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     const store={}

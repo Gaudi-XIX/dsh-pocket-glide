@@ -73,7 +73,7 @@ function gateSandbox({ rows, lastTimes = {}, bootTails }) {
     const TAIL_PACK_MAX=${packMaxOf()}
     const TAIL_RETRY_MAX=${retryMaxOf()}
     const trimTo=(pack)=>pack
-    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={}
+    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailPending=new Set(),tailFailed={},tailSettled={}
     const lastMessageAt={...seedLastTimes}
     const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at}
     const syncRowClock=()=>{}
@@ -208,7 +208,7 @@ function pullSandbox({ rows, visible, tails = {}, bootTails, lastTimes = {}, sto
     const TAIL_BASE_KEY=${JSON.stringify(tailBaseKeyOf())}
     const trimTo=(pack)=>pack
     const localStorage=store
-    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={}
+    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailPending=new Set(),tailFailed={},tailSettled={}
     const lastMessageAt={...seedLastTimes}
     const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at}
     const syncRowClock=()=>{}
@@ -379,4 +379,19 @@ test('迟到旧尾巴响应不回退已新鲜行：低 seq 回包不覆盖缓存
   assert.equal(box.tailReadyAt.a, 11)
   assert.equal(box.ready(), true, '仍为真实就绪，不被旧包打回未完成')
   assert.equal(box.stat().m, 0)
+})
+
+test('旧版持久化水位没有域标记时：行已在序号域，首个桥确认回包允许重绑而不是永久拒收', () => {
+  const rows = [row('a', 13362, 1798333395278)]
+  const box = gateSandbox({ rows })
+  // 模拟 e95a410f 失败现场写进 localStorage/内存的历史态：armed/ready 是旧时间戳，没有域记录。
+  box.tailArmedAt.a = 1798333395278
+  box.tailReadyAt.a = 1798333395278
+  box.tailCache.set('a', { filled: true, pack: [userMsg('old', 1, 13362)], text: 'old', time: 1798334610000, at: 1798333395278, lmAt: 1798334610000 })
+  assert.equal(box.ready(), false, '旧时间戳不等于行 asOfSeq，旧包不算新鲜')
+  const applied = box.absorbTail('a', { updatedAt: 1798333395278, seq: 13362, lastMessageAt: 1798334613347, delta: [], base: { s: 13362, n: 1, f: 13362 } })
+  assert.equal(applied, 1, '无域标记的历史水位允许被桥确认的当前序号重绑')
+  assert.equal(box.tailArmedAt.a, 13362)
+  assert.equal(box.tailReadyAt.a, 13362)
+  assert.equal(box.ready(), true)
 })

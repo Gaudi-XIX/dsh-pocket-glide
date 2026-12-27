@@ -85,7 +85,7 @@ const tailSandbox = ({ state = {}, rpcImpl }) => {
     const TAIL_ROUNDS_MAX=${roundsMaxOf()}
     const TAIL_REQUEUE_MAX=${requeueMaxOf()}
     const trimTo=(pack)=>pack
-    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
+    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailPending=new Set(),tailFailed={},tailSettled={},tailCover=new Set()
     let activeSession=${JSON.stringify(state.activeSession ?? null)}
     let tailRound=Promise.resolve()
     const sessionSummaries=${JSON.stringify(state.rows ?? [])}

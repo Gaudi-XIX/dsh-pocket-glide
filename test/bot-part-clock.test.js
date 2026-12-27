@@ -33,7 +33,7 @@ function buildTailSandbox() {
   const body = extractFunction(assets.zh.js, 'absorbTail')
   return new Function(`
     const partClock=new Map()
-    const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailFailed={},tailSettled={},tailCover=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailFailed={},tailSettled={},tailCover=new Set()
     const sessionSummaries=[]
     const TAIL_CACHE_MAX=64, calls=[]
     let tHold=false,tGate=false

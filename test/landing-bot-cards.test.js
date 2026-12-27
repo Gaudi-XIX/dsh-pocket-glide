@@ -183,7 +183,7 @@ function paintLanding({ team, workspaces: baseCards, summaries, expanded = [] })
     let openedAtLedgerReady=true
     const $=()=>container
     // 尾包预取是网络器官：空缓存 + no-op 拉取正是「没预取到任何东西」的落地态。
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     // 未分组桶由 ungroupedCards() 定义；本文件只管 BOT 卡与工作区卡，那一桶有自己的文件

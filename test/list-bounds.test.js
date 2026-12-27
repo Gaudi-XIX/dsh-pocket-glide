@@ -199,7 +199,7 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
     const $=()=>container
     // The tail prefetch is a network organ; the landing calls it after every paint.
     // Empty cache + no-op pull is exactly the landing-with-nothing-prefetched state.
-    const tailCache=new Map(),tailArmedAt={},tailPending=new Set()
+    const tS={on:false};const tailCache=new Map(),tailArmedAt={},tailDom={},tailPending=new Set()
     function requestVisibleTails(){}
     function requestTailBootRound(){}
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
