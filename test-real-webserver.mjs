@@ -1,5 +1,5 @@
 /**
- * Integration probe: load @defws/dsh-pocket onto the REAL dsh-host-webserver that
+ * Integration probe: load dsh-pocket-glide onto the REAL dsh-host-webserver that
  * ships inside the official DSH payload.
  *
  * What the unit suite already covers: everything the plugin does on its own —
@@ -31,10 +31,10 @@
  *
  * Requirements:
  *   - an unpacked official payload. Default root:
- *     F:\\defws\\tmp\\20260926-official-dsh-desktop\\official-files\\dsh\\node_modules
+ *     <this repo>/tmp/official-files/dsh/node_modules
  *     Override with DSH_OFFICIAL_MODULES. If the entry files are missing the probe
  *     exits non-zero naming the path it wanted — it never fakes a pass.
- *   - that root sits under tmp/ by workspace convention: re-creatable, not kept
+ *   - that root sits under this repo's tmp/ by convention: re-creatable, not kept
  *     forever, so a red run here may simply mean the payload extraction is gone.
  *
  * Side effect worth knowing: loading lib/index.js builds the file logger, which
@@ -55,7 +55,7 @@ const libDir = path.join(pluginRoot, 'lib')
 // The official payload this probe reads the webserver source from.
 const OFFICIAL_ROOT =
   process.env.DSH_OFFICIAL_MODULES?.trim() ||
-  'F:\\defws\\tmp\\20260926-official-dsh-desktop\\official-files\\dsh\\node_modules'
+  path.join(pluginRoot, 'tmp', 'official-files', 'dsh', 'node_modules')
 const WEBSERVER_ENTRY = path.join(OFFICIAL_ROOT, '@deepseek-ai', 'dsh-host-webserver', 'lib', 'index.js')
 const CORDIS_ENTRY = path.join(OFFICIAL_ROOT, '@deepseek-ai', 'cordis', 'lib', 'index.js')
 

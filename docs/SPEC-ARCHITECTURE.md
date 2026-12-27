@@ -1,4 +1,4 @@
-# @defws/dsh-pocket
+# dsh-pocket-glide
 
 手机远程 DSH 桥（phone remote selfbuild）。**跑在宿主进程里的 DSH 插件**：桌面端侧栏「pocket」打开配对面板，
 手机浏览器用二维码/连接密码配对后，经桥访问本机 DSH 会话——会话列表、历史、发送、流式回复、模型/preset 设置、
@@ -375,6 +375,7 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   路径可用 `DSH_OFFICIAL_MODULES` 覆盖；不在场就 fail-loud 退出并告诉你缺哪个文件。
 - **真实宿主/本机可选项走环境门控**：`test/dsh-client-connection-fallback.test.js` 的 asar 同源两条需同时设置 `POCKET_REAL_ASAR`（真实 `app.asar` 文件）与 `POCKET_REAL_PROFILE`（已装 profile 目录）；`test/reconnect-icon.test.js` 的真机图标一条需 `POCKET_REAL_HOST_ICON`。未设置或目标不存在时显式 `t.skip`，默认 `npm test` 只跑合成 asar 与通用断言；设置后仍执行版本同源、逐文件 sha256 等严校验，不放宽。工具侧 `tools/dsh-session-list-window-patch/test/patch.test.mjs` 的真 asar 只读校验同样只认 `POCKET_REAL_ASAR`，该文件不在 `npm test` glob 内，需要时单跑。
 - **随包开发/运维工具的宿主路径**：`tools/dsh-client-connection-fallback.mjs` 未显式传 `--asar` / `--host-exe` 时优先读 `DSH_HOST_EXE`，否则回落 `%ProgramFiles%\DeepSeek Harness\DeepSeek Harness.exe`；`tools/dsh-session-list-window-patch/patch-session-list-window.mjs` 与 `register-upgrade-hook.ps1` 未显式传 `--asar` / `-AsarPath` 时优先读 `DSH_APP_ASAR`，否则回落 `%ProgramFiles%\DeepSeek Harness\resources\app.asar`。显式命令行参数仍优先；DSH 装在自定义目录时请设置对应环境变量或传参。
+- **源码调试安装工具**：`tools/install-to-profile.mjs` 从脚本自身位置（`import.meta.url`）推导本仓绝对路径并规范化为 `link:<path-to-repo>`（正斜杠），不写死克隆目录；源树缺必需文件或目标 profile 不存在时拒绝写入，写入前自动备份 profile 的 `package.json`。
 - 实机 UI 审计（触摸目标/对比度/回流）不在本仓，走工作区 `tmp/phone-e2e/` 那套脚本。
 - **发送的可见反馈必须留在第一个 `await` 之前**（2026-10-16 首次发送延迟修复）：`send()` 的同步段先
   清输入框、画乐观气泡、置 `agentRunning`／`sendBusy`，之后才 `await ensureSession()`（草稿态要走
@@ -394,7 +395,7 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   服务 `lib/pages.js` 真实渲染资产+罐头 RPC/SSE 桩数据，起服务后浏览器（手机视口 390×844）目验，免宿主
   重启；桩数据/端口/pendingQuestion 桩态在文件头 CONFIG 对象，换场景改那里。probe-updatequeue 打 live 桥
   实测（产品默认端口 43127；token 从 mobile-sessions.json 读、只进 Cookie 不打印）。**桥无会话 delete 通道：
-  每次探针在 defws 工作区残留一条不可删除的会话**——探针会话标题统一带 `[pocket-probe]` 前缀（实机核验：宿主派生标题剥掉方括号），清理由用户
+  每次探针在当前工作区残留一条不可删除的会话**——探针会话标题统一带 `[pocket-probe]` 前缀（实机核验：宿主派生标题剥掉方括号），清理由用户
   在 DSH 主界面按标记词 `pocket-probe` 筛选后手动删除（探针前先向用户披露残留）。red-check 是断言强化的红形态验证器
   （extractFunction 抽真函数+沙盒+回归模拟），可作同类验证的模板。
 

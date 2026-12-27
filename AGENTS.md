@@ -79,7 +79,7 @@ Git-bash 下 `test/tunnel.test.js` 会出 2 条假红（MSYS 把 `C:\...` 当远
 `node --test --test-concurrency=1 test/*.test.js`，作用域锁死在 `test/`。仓根裸 `node --test` 会递归
 扫进仓内副本的 `test/`（当前是 `_wt/` 下的 worktree 副本，另加 `tmp/r14base` 里还留着的仓副本；2026-12-12 首轮时是 `tmp/r14base`、
 `tmp/w2a`、`tmp/base` 三份）——那次首轮实测过 **89 条**与本仓无关的假红（该数非现值，副本一变条数
-就漂；出处 `F:/defws/.agents/flow/changes/archive/2026-12-12-merge-code-pocket-first-frame-cache/reflux.md:88`）；
+就漂；出处 `<workspace>/.agents/flow/changes/archive/2026-12-12-merge-code-pocket-first-frame-cache/reflux.md:88`）；
 判「本仓测试绿」只认 `npm test` 的 `ℹ tests` / `ℹ pass` / `ℹ fail` 三行。
 
 ---

@@ -25,8 +25,8 @@
 //     「工具 ↔ 运行时」，红的时候两边都归仓库面读者管，且 tunnel 侧当前无人改写。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -73,58 +73,28 @@ test('② 声明 MIT ⇒ LICENSE 正文在场、随包发布、不是未填模�
 })
 
 // ③（tasks.md AC-R 第③条）
-// 钉的是哪句语义：tasks.md R1 的判语——照旧脚本跑一次 = 往**在役** desktop profile 注入
-// 无法解析的 `link:` 依赖 + bundles 行，`pnpm install` 失败、profile 半改态（地雷）。
-// 钉三件：① 退役包名 `@defws/dsh-phone-native` 作为**身份字面**不许回来；② 脚本声明的包名
-// 必须等于本仓 `package.json name`（两处各写各的时候，脚本就变成了「装另一个东西」——
-// 这正是原地雷的成因）；③ 写之前的源树体检（缺件拒写）与「备份先于改动」仍在，
-// 因为地雷的正解不是改名，是「不合格一个字节都不写」。
-// ⚠️ 口径：钉的是**包名** `@defws/dsh-phone-native`，不是 `phone-native` 这个子串——脚本头注
-// 故意留了一句「它曾指向一个已不存在的 dsh-phone-native 目录」当事故说明。那是历史，
-// 不是回归；把它读成回归再去删注释，就把事故的唯一痕迹抹掉了。
+// 钉的是：install-to-profile 只可能装本仓；退役包名不作为身份；包名 == package.json name；
+// `link:` 目标必须由脚本自身位置（import.meta.url）推导并规范化为正斜杠，不写死某台机器或某个目录；
+// preflight 的源树缺件拒写、profile 缺失拒写与「备份先于改动」保留。
+// 行为面（任意克隆路径的 --dry-run、拒写、备份与写入）由 test/install-to-profile.test.js 在隔离临时目录验证。
 test('③ install-to-profile 只可能装现役包，且不合格拒写', () => {
   const src = read(join('tools', 'install-to-profile.mjs'))
   assert.doesNotMatch(src, /@defws\/dsh-phone-native/, '退役包名不得再作为身份出现在脚本里')
   const declared = /const PACKAGE_NAME = '([^']+)'/.exec(src)?.[1]
   assert.equal(declared, pkg.name, '脚本里的包名必须等于 package.json name（一致性钉，不是现值钉）')
-  const link = /const LINK_PATH = '([^']+)'/.exec(src)?.[1]
-  assert.match(link ?? '', /^link:/, 'link 声明必须仍是 link: 形态（junction 桥接是本仓的装机方式）')
-  // 钉「指向自己」而不是某个写死的名字：2026-10-26 改名到 dsh-pocket-glide 时这里曾被写成
-  // /\/dsh-pocket-glide$/，但磁盘上的目录名仍是 dsh-pocket，于是断言与实时自检（脚本 L74
-  // 拿自身位置比对 LINK_PATH）互相打架、装机直接拒写。目录名当判据还有第二层假红：
-  // `git worktree` 出来的树叫 `_wt-xxx`，而 LINK_PATH 仍指主检出，比目录名在每个并行工作树
-  // 里都恒红、与改动内容无关。改判「同一棵树」只能问 git：`--git-common-dir` 的父目录就是
-  // 这棵树在主检出上的根，工作树与主检出算出同一个，指向别的树（历史地雷是脚本指着
-  // dsh-phone-native）则不同；盘符与目录名都不再参与判定。
-  const linkTarget = (link ?? '').replace(/^link:/, '')
-  const common = spawnSync('git', ['-C', root, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' })
-  if (common.error || common.status !== 0) {
-    assert.fail(
-      `git rev-parse --git-common-dir 失败，无法判定 ${linkTarget} 是否本仓：` +
-        `${common.error?.message || (common.stderr || '').trim() || `exit ${common.status}`}`,
-    )
-  }
-  const commonDir = common.stdout.trim()
-  if (!commonDir) assert.fail('git rev-parse --git-common-dir 返回空，本仓根无从判定')
-  let repoRoot
-  try {
-    repoRoot = realpathSync(resolve(root, commonDir, '..'))
-  } catch (err) {
-    assert.fail(`本仓根不可解析（git common dir = ${commonDir}）：${err.message}`)
-  }
-  let linkReal
-  try {
-    linkReal = realpathSync(linkTarget)
-  } catch (err) {
-    assert.fail(`LINK_PATH 指向的目录不可解析（${linkTarget}）：${err.message}`)
-  }
-  assert.equal(
-    linkReal,
-    repoRoot,
-    'link 目标必须指向本仓：按 git 公共目录判定，工作树与主检出算同一棵树，别的树算不同',
-  )
+  assert.ok(src.includes("const sourceRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))"), '源树根必须从脚本自身位置推导')
+  const linkLine = src.split(/\r?\n/).find((line) => line.startsWith('const LINK_PATH ='))
+  assert.ok(linkLine, 'LINK_PATH 必须仍以 link: 形态声明（junction 桥接是本仓的装机方式）')
+  assert.ok(linkLine.includes('`link:${sourceRoot.replace('), 'LINK_PATH 必须由 sourceRoot 生成，不得写死目录')
+  assert.ok(linkLine.includes("g, '/')}`"), 'sourceRoot 必须规范化为正斜杠后再拼进 link:')
+  assert.doesNotMatch(linkLine, /link:[A-Za-z]:/, 'LINK_PATH 声明不得携带盘符硬编码路径')
+  assert.ok(!src.includes('sourceLink !== LINK_PATH'), 'preflight 不得再拿硬编码 LINK_PATH 与自身位置比较')
   assert.match(src, /REQUIRED_SOURCE_FILES/, '源树 preflight（缺件即拒写）是这颗地雷的正解，删它=复雷')
+  assert.ok(src.includes('if (!existsSync(PROFILE_PKG))'), 'profile package.json 不存在必须拒绝写入')
   assert.match(src, /--no-backup is not supported/, '备份是回滚路径，不许提供「不备份」的出口')
+  const backupAt = src.indexOf('copyFileSync(PROFILE_PKG, backupPath)')
+  const writeAt = src.indexOf("writeFileSync(PROFILE_PKG, out, 'utf8')")
+  assert.ok(backupAt > 0 && writeAt > backupAt, '必须先备份再改 profile')
   assert.match(src, /const withInstall = argv\.includes\('--install'\)/, "pnpm install 必须保持显式 opt-in：登记了却没装成就是半改态")
 })
 

@@ -6,10 +6,22 @@
 // message of its own.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { mobilePageAssets } from '../lib/pages.js'
 
-const { js } = mobilePageAssets({ locale: 'zh' })
+const { css, js } = mobilePageAssets({ locale: 'zh' })
+// Read the live budget/floor from the shell-assets guard and weigh the current
+// zh shell, so this skip reason cannot drift into stale historical totals.
+const budgetSource = readFileSync(new URL('./mobile-assets.test.js', import.meta.url), 'utf8')
+const budget = Number(/const ASSET_BUDGET_BYTES = ([\d_]+)/.exec(budgetSource)?.[1].replace(/_/g, ''))
+const floor = Number(/const ASSET_MIN_HEADROOM_BYTES = ([\d_]+)/.exec(budgetSource)?.[1].replace(/_/g, ''))
+if (!Number.isFinite(budget) || !Number.isFinite(floor)) throw new Error('could not read shell budget constants from test/mobile-assets.test.js')
+const zhShellBytes = Buffer.byteLength(css) + Buffer.byteLength(js)
+const zhHeadroom = budget - zhShellBytes
+const headroomAboveFloor = zhHeadroom - floor
+// Measured shipped-asset increment of the relay capsule (design.md L3 decision).
+const CAPSULE_BYTES = 684
 
 function extractFunction(source, name) {
   const start = source.indexOf('function ' + name + '(')
@@ -52,12 +64,16 @@ test('B12 the divider escapes the name it is handed', () => {
 
 test('B14 the relay capsule stays deferred (L3 byte gate)', (t) => {
   // The capsule (a .subagent-row per relaying bot, labelled by the sender and
-  // opening bots[].sessionId) measured ~684 B of shipped assets. With the lean
-  // fix at 300998 B (zh) against an effective 301000 B gate, another 684 B is not
-  // available, so design.md's L3 fallback applies: the divider ships, the
-  // capsule waits for the budget decision. Nothing here is asserted as done.
+  // opening bots[].sessionId) was measured at ~684 B of shipped assets. Whether
+  // it fits is computed from the current zh shell and the live budget/floor
+  // constants read above; with the current shell the headroom above the floor
+  // is far below ~684 B, so design.md's L3 fallback applies: the divider ships,
+  // the capsule waits for a budget decision. Nothing here is asserted as done.
   if (!js.includes('data-relay-peer')) {
-    t.skip('deferred (L3): capsule needs ~684 B; shipped total is 300998 B against a 301000 B gate')
+    const reason = headroomAboveFloor < CAPSULE_BYTES
+      ? `deferred (L3): capsule needs ~${CAPSULE_BYTES} B; zh shell ${zhShellBytes} B leaves ${zhHeadroom} B under the ${budget} B budget, only ${headroomAboveFloor} B above the ${floor} B floor — not enough to add it`
+      : `deferred (L3): capsule needs ~${CAPSULE_BYTES} B; zh shell ${zhShellBytes} B leaves ${zhHeadroom} B under the ${budget} B budget (${headroomAboveFloor} B above the ${floor} B floor), but the capsule is not implemented yet`
+    t.skip(reason)
     return
   }
   assert.match(js, /data-relay-peer="'\+esc\(p\.sessionId\)\+'"/, 'the row opens bots[].sessionId, not the sender session id')

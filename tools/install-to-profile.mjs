@@ -2,7 +2,7 @@
  * Register dsh-pocket-glide in a DSH profile (default: `desktop`).
  *
  * What it edits — exactly two places in `<DSH_HOME>/profiles/<profile>/package.json`:
- *   1. `dependencies["dsh-pocket-glide"] = "link:D:/defws/dsh-pocket-glide"`
+ *   1. `dependencies["dsh-pocket-glide"] = "link:<path-to-repo>"`
  *   2. `dsh.profile.bundles` — append the same package name if absent
  * It backs the file up first, and it never touches anything else in the profile.
  *
@@ -12,12 +12,12 @@
  * below has passed.
  *
  * Preflight (refuses to write anything if it fails):
- *   - the link source must exist and look like this plugin. A stale
- *     source path is the whole hazard: writing an unresolvable `link:` into the
- *     live profile makes `pnpm install` fail with the registration already in
- *     place. This used to be possible here — the script shipped pointing at
- *     `D:/defws/dsh-phone-native`, a directory that no longer exists.
- *   - the profile package.json must parse as JSON.
+ *   - the link target is derived from this script's own location (`import.meta.url`),
+ *     so it follows whichever clone or worktree the script runs from. That source
+ *     tree must exist and look like this plugin. A stale or missing source path
+ *     would write an unresolvable `link:` into the live profile and make
+ *     `pnpm install` fail with the registration already in place.
+ *   - the profile package.json must exist and parse as JSON.
  *
  * Usage:
  *   node tools/install-to-profile.mjs --dry-run          # show the result only
@@ -26,7 +26,8 @@
  *   node tools/install-to-profile.mjs --profile desktop-safe-mode
  *
  * Environment:
- *   DSH_HOME   data root; defaults to ~/.dsh (this machine: C:\\Users\\toast\\.dsh)
+ *   DSH_HOME   data root; defaults to ~/.dsh. Set it to an isolated <DSH_HOME>
+ *              for dry runs, or when the target profile lives outside the default root.
  *
  * Rollback: copy the printed `.bak-before-pocket-*` file back over
  * `package.json`, then `pnpm install` in the profile (or drop the two entries
@@ -42,8 +43,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const PACKAGE_NAME = 'dsh-pocket-glide'
-/** Must match `package.json name`; the link target is this repo's source tree. */
-const LINK_PATH = 'link:D:/defws/dsh-pocket-glide'
+/** Must match `package.json name`; the link target is derived from this repo's source tree. */
 /** Files that make a directory a loadable copy of this plugin. */
 const REQUIRED_SOURCE_FILES = ['package.json', 'lib/index.js', 'client/client.js', 'cordis.patch.yml']
 
@@ -59,6 +59,8 @@ if (argv.includes('--no-backup')) {
 
 const dshHome = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh')
 const sourceRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))
+/** `link:` target for this clone/worktree: absolute repo root, normalized to forward slashes. */
+const LINK_PATH = `link:${sourceRoot.replace(/\\/g, '/')}`
 const PROFILE_PKG = join(dshHome, 'profiles', profileName, 'package.json')
 
 function preflight() {
@@ -70,14 +72,7 @@ function preflight() {
         '  Refusing to write a `link:` dependency the profile cannot resolve.',
     )
   }
-  const sourceLink = `link:${sourceRoot.replace(/\\/g, '/')}`
-  if (sourceLink !== LINK_PATH) {
-    problems.push(
-      `this script lives in ${sourceRoot}, but it would write ${LINK_PATH}; the two must be ` +
-        'the same tree (the link path is Windows-style, so this check is expected to trip on ' +
-        'a non-Windows copy of the repo).',
-    )
-  }
+
   if (!existsSync(PROFILE_PKG)) {
     problems.push(`profile package.json not found at ${PROFILE_PKG} (profile = ${profileName}).`)
   }

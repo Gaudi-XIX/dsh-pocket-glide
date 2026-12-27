@@ -276,9 +276,10 @@ test('R-T8: interpolation does not pull colour out of transparent pixels', async
   }
 })
 
-test('R-T8: a real host icon still builds, and the square-source output is unchanged', async (t) => {
-  // Optional real-host check: set POCKET_REAL_HOST_ICON to a real app icon (a 1024x1024 square with alpha).
-  // Its data URI must still build and must still be a plausible PNG (baseline before the change: 10554 chars).
+test('R-T8: a real host icon still builds into a plausible 96x96 PNG', async (t) => {
+  // Optional real-host smoke check: set POCKET_REAL_HOST_ICON to a real app icon (a 1024x1024 square with alpha).
+  // This only checks that the icon still yields a plausible PNG data URI at 96x96; it does not lock byte-for-byte output to a baseline.
+  // The pre-change baseline was about 10554 chars; the sanity floor below is only length > 8000.
   const hostIcon = (process.env.POCKET_REAL_HOST_ICON || '').trim()
   if (!hostIcon) return t.skip('set POCKET_REAL_HOST_ICON to run the real host icon check')
   if (!existsSync(hostIcon)) return t.skip('POCKET_REAL_HOST_ICON does not point to a readable file')
