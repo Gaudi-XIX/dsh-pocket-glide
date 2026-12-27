@@ -143,6 +143,14 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 局域网（LAN）模式下手机与桥之间是**明文 HTTP**：同一网络内的其他设备可窃听或篡改流量，且无隧道端到端加密。
 配对页与重连页在局域网模式下均显示双语风险提示（2026-10-10 改写：不再点名 Wi-Fi，避免出现第二个「无线网」概念）。
 
+### PIN 配对/重连页的键盘态（可视视口贴合）
+
+- **只挂在这两页**：`pinKeyboard()` 定义在 `lib/pages.js` 的 `sharedStageScript()` 末尾；`renderPairingPinPage()` 无条件注入这段脚本，`renderMobileReconnectPage()` 仅在交互态（`!expired && !resumeUnavailable`）注入。两页的输入框都固定为 `<input id="pin">`；`expired` / `resumeUnavailable` 的静态终态页与 `/bye` 没有脚本，不会进入键盘态。`POCKET_STAGE_CSS` 里的 `html.pinKb` 规则也会随 `/bye` 出货，但没有类名和脚本，不生效。
+- **判定式**：`baseH` 初值＝`max(round(initial innerHeight), round(initial visualViewport.height))`，两者都非正时兜底 `844`；失焦态下只在 `innerHeight` 更大时上调，不自动调低。每帧取 `ih=round(innerHeight)`、`vh=round(visualViewport.height||ih)`、`vt=max(0,round(visualViewport.offsetTop))`、`focused=document.activeElement===#pin`；`shrunk = vh < baseH-80 || ih < baseH-80`；仅当 `focused && (shrunk || vt>4)` 才进入键盘态。纯平移（`vt>4`）也会触发；缩小不超过 80 px 且未平移不触发。
+- **写入与退出**：进入时给 `<html>` 加 `pinKb`，内联设 `--pinTop=vt+'px'`、`--pinH=max(1,min(vh,ih||vh))+'px'`；`html.pinKb body` 改成绝对定位到该纵向区间、`min-height:0`、`overflow:hidden` 并重新居中，同时收紧 `.stage` 间距与输入框上边距。退出（失焦、聚焦但视口恢复、页面可见性/尺寸事件触发后 `active` 为假）时移除 `pinKb` 与两个内联变量，回到静态居中 CSS；不保存/恢复旧内联快照，不主动 blur，不滚窗口。`--pinTop` / `--pinH` 只服务这一处，与主壳的 `--kb` / `--app-height` 是两套独立机制。
+- **触发时机**：`pin` 的 `focus` / `blur`、`visualViewport` 的 `resize` / `scroll`、`window` 的 `resize` / `orientationchange`、`document` 的 `visibilitychange` 都经 `requestAnimationFrame` 合并到下一帧执行；`focus` 另排 `setTimeout(queue,160)` 与 `360` 毫秒两次补算，覆盖键盘晚到。脚本执行时先立即 `paint()` 一次。
+- **验证边界**：仓库当前没有针对 `pinKeyboard()` / `pinKb` 的自动化用例；`test/script-embedding.test.js` 只证明共享脚本可解析、两页各注入一次，`test/pin-*` 只覆盖输入框位数、成功态与文案。现有实测依据仅为一次 390×844 的手工走查自述（overlay / pan / 布局真缩），原始读数未随仓存档；短屏、错误提示与键盘同屏、其他输入法形态未验证。
+
 ## 状态与错误面（B1/B2 之后的现值）
 
 ### `GET /api/status` 与 SSE 的 `status` 帧是同一个 builder
@@ -201,7 +209,27 @@ node --input-type=module -e "import{readFileSync}from'node:fs';const s=readFileS
 
 ### 冷启动等待链（首读、等待窗与自愈）
 
-2026-12-04 fix-pocket-entry-speed 后：文档不再为会话目录等满 20s。`POCKET_DOC_WAIT_MS` 已退役，换成 `POCKET_BOOT_TAIL_STALL_MS=4_500`（尾巴腿「多久没有新尾巴落地」的 stall 窗口）。`renderMobilePage()` 走 `buildMobileBoot({ docFast: true })`：清单已在手就带完整 boot 载荷出门；冷宿主则最多等一次有界首读（250ms），仍未落地即落 `boot=syncing` 立刻返回，并把真读交给 `prewarmMobileBoot('doc')`。页侧以 200ms 的快轮拉 `/api/boot?fast=1`（缓存只读、后台单飞预热），总数上限 600×200=120,000ms，与 `POCKET_COLD_PREWARM_BUDGET_MS` 同步结束。现役进主页（收卡）的放行门是 `visibleRowsReady()`：有行戳的可见真实行尾巴都就绪（本次新鲜 `tFresh`，或已到顶／有界停手记 `tailSettled`）即放，占位行不参与计数（`tCan`）；六格真值 + `syncReady===true` 的完整摘要（`ovFull`）不再单独决定放行，快轮拿到完整摘要时仍可直接进门。仍然没有「到点强行放人」。冷启动卡两行读数与放行判据见 `lib/pages.js` 的 `visibleRowsReady` / `tStat` / `tCan` / `ovFull` 与 `test/sync-card-two-row.test.js`。尾巴缓存以 `(sessionId, updatedAt)` 记账，宿主重启后没有 `projections.asOfSeq` 的行也照记，故跨趟可复用；预算耗尽返回已到手部分和明确未齐。本节是这条语义边界的正本；`lib/constants.js` 注释给出读数出处。
+2026-12-04 fix-pocket-entry-speed 后：文档不再为会话目录等满 20s。`POCKET_DOC_WAIT_MS` 已退役，换成 `POCKET_BOOT_TAIL_STALL_MS=4_500`（尾巴腿「多久没有新尾巴落地」的 stall 窗口）。`renderMobilePage()` 走 `buildMobileBoot({ docFast: true })`：清单已在手就带完整 boot 载荷出门；冷宿主则最多等一次有界首读（250ms），仍未落地即落 `boot=syncing` 立刻返回，并把真读交给 `prewarmMobileBoot('doc')`。页侧以 200ms 的快轮拉 `/api/boot?fast=1`（缓存只读、后台单飞预热），总数上限 600×200=120,000ms，与 `POCKET_COLD_PREWARM_BUDGET_MS` 同步结束。现役进主页（收卡）只有一道门：`visibleRowsReady()` → `tSyncNow()`，放行条件全部显形在两行同步卡上（`tS` / `tSay` / `tSyncNow`）：
+
+- **行 1「同步对话列表」** 完成当且仅当 `listed`：可见真实行至少画出一行，或列表确为空（`lr>0 || lr>=0 && !s.v`），且 BOT 资料已落定（`!bwp`）、名单不是部分到达（`!bootListPartial`）、延迟名单已补齐（`!tListDeferred`）、待创建会话都已在 `sessionSummaries` 现身（`ovPendIds` 无缺项）。任一项未满足，行 1 保持进行中，不显示「已取回」。
+- **行 2「同步最新消息」** 在行 1 完成后才点亮；完成条件是 `all = listed && s.m===0 && !tHold`。`tStat()` 只遍历 `titleRowsOnScreen`，跳过非 BOT 的 `noSyncIds` 与 `!tCan`；真实行须有行戳（`rowStampOf`：正的 `projections.asOfSeq` 优先，否则 `updatedAt`），`noTitle` 占位、`missingSummary` 合成幽灵行与无行戳行不计入。每行就绪＝本次新鲜尾巴（`tFresh(id,st)`，不要求 `full`）或确定性终态（`tailSettled[id]===st`：`no-cursor` / `subagent` / `unknown`）；非终态失败累计 `TAIL_RETRY_MAX` 次进入失败 `tHold` 并走失败块+重试，不伪装就绪。失败 hold 与缺失行都让行 2 保持进行中并显形。
+- **稳定定稿与收卡**：`tSay()` 在 `now.all` 后起 350ms 稳定计时，期间任一条件回退即清零；连续稳定 350ms 才置 `tS.row2Done=true` 并冻结 `frozenN`。`gP()` 在行 2 定稿且当前门仍全成后再停 350ms，`gD()` 到点复核 `tS.row2Done && visibleRowsReady()` 才隐藏卡、停轮询/慢表并上报 `bootRelease`；复核失败则撤手，`tSyncHook` 清掉收卡计时。定稿后若 `now.all` 回退，`tSay()` 撤回 `row2Done`、清 `frozenN` 与收卡计时，回到进行态，重新稳定后才再次定稿；`N` 来自只增的 `latestKeys`，回退不清零（仅重试清空），故读数不会变小。正常一轮只收卡一次。
+
+`ovFull`（六格数字 + `syncReady===true`）只用于判断摘要是否可用、预热是否在手，不再是放行旁路；快轮拿到完整摘要也只走 `ovEnter() → gKick() → gP()/gD()` 同一道门。仍然没有「到点强行放人」。行/读数与放行判据见 `lib/pages.js` 的 `tSyncNow` / `tSay` / `tStat` / `tFresh` / `tCan` / `gP` / `gD` / `tSyncHook`，以及 `test/sync-card-two-row.test.js`、`test/sync-flow-ready.test.js`、`test/pocket-ready-gate-round2.test.js`、`test/sync-gate-visible-rows.test.js`；节点身份、稳定 350ms + 收卡 dwell 350ms 与只收一次的帧序列锚在 `test/sync-flow-ready.test.js` 的「行2 全生命周期」用例。
+
+### 尾巴缓存、fresh 判据与会话回写
+
+- **落包**：`absorbTail(id, hit)` 是运行时写 `tailCache` 的唯一入口（另一处是热重载 `loadTailBase()`）。它把 `hit.delta`＋本地非空 `pack` 或 `hit.events` 裁成 `tailPack`（最多取最新 `TAIL_PACK_MAX=40` 条）、`trimTo`、`extractTail` 后写入 `{text,time,pack,filled:true,...}`，再盖 `tailArmedAt`/`tailReadyAt`、`lmAt` 与确认时刻 `at`，并持久化到 `localStorage` 的 `dsh_pocket_tail_base`（`saveTailBase` 只存 `{text,time,pack,filled,u}`，最多 `TAIL_BASE_MAX=12` 条）；`loadTailBase()` 恢复时 `at=e.time`、`lmAt=e.time`，不恢复 `tailDom`。空包也是有效答案（`filled=true`，可被 `tFresh` 认可，但不算 `poolHit`、画不出 `painted_first`）。
+- **确认时刻 `at`**：设 `u=+hit.updatedAt||0`、`lastAt=Number(hit.lastMessageAt)>0 ? Number(hit.lastMessageAt) : extracted.time`、`maxSeq=包内最大 eventSeq`。最终公式：`at = Math.min(u, (lastAt||∞) + (maxSeq>=stamp ? ∞ : 60_000)) || lastAt`。即包内已有事件序号覆盖到本次水位（`maxSeq>=stamp`）时，确认时刻直接取桥回的 `hit.updatedAt`（`u` 缺失则回落 `lastAt`）；包没盖到水位时只给包内最新消息时间 60 秒容差（`min(u, lastAt+60_000)`；`u` 缺失则回落 `lastAt`）。旧包即使被桥带上新 `updatedAt`/行戳，只要没取到最新消息、确认时刻早于行 `updatedAt`，就不算新鲜。提交历史里的「+2h」是中间实现，最终以本公式为准。
+- **`tFresh`**：`tailArmedAt[id]===st && c.filled && tailReadyAt[id]===st && !(r && c.at>0 && c.at<(r.updatedAt||0))`，`st=rowStampOf(row)`；不要求 `full`、不检查 `tailDom`；`at=0` 或缺 `at` 时该守卫不拦，行 `updatedAt` 为 0 也不拦。`poolFresh = poolHit && poolStamp>0 && tFresh(id,poolStamp)===tv`；过期但非空的缓存仍可 `painted=true` 先上屏并收遮罩（`openDecision.reason='painted_from_cache'`），但不再标 `painted_first`；`painted && !poolFresh && !sessionBlank` 时发单行 `session.tails` 后台补取，`poolFresh` 真才不发请求并直接进。`requestVisibleTails` 扫描时，`tFresh` 为真但 `c.lmAt>0` 且与 `lastMessageAtOf(row)` 不一致仍会重拉；空包 `lmAt=0` 不因这条重拉。
+- **会话回写 `kT()`**：`applyHistory()` 合并完 `value.events` 后，以及 `applyStreamEventFrame` 收到小写类型为 `user/message` 或 `assistant/message` 的 durable 帧时，调 `absorbTail(activeSession,{events:streamEvents,seq:rowStampOf(row),updatedAt:row.updatedAt})`；SSE `snapshot` 先并入 `streamEvents` 再走 `applyHistory`，所以 history 与快照两条补到路径都回写。回写传当前 `streamEvents` 缓冲（上限 `STREAM_EVENTS_CAP=2000`，落包仍裁到 40 条），不单独传 `lastMessageAt`；仍走同一套域/水位/`at`/落盘判据。`streamEvents` 在回主页时清空，重进该会话命中 `poolFresh`：首帧直接含最新消息、零遮罩、不再发 `session.tails`。边界：无 `asOfSeq` 的时间戳域行回写时 `maxSeq<stamp`，`at=min(row.updatedAt,末条文本时间+60s)`；若行 `updatedAt` 比末条文本晚超过 60 秒，回写后仍不 fresh，会继续按 `painted_from_cache` 后台补。
+
+### 迟到旧数据不回退（列表 / 尾巴 / 水位）
+
+- **完整列表标记 `listFull`**：`applyBootData` 在 `!bootListPartial && !tListDeferred` 时置 `listFull=true`；`fillListFromServer` 完成后也置真。此后 `applyBootData` 遇到 `sessInput.partial` 或 `ws.idListsDeferred` 的旧快照只丢弃列表部分，仅在 `bwp` 仍为真时吸收 BOT/team 资料并补齐 `bwp`；boot 快轮同样在 `listFull && !bwp && (partial || idListsDeferred)` 时整份跳过。`ensureLandingRows()` 在 `listFull` 后不再重放旧的内联 boot。完整表先落、迟到的 partial/deferred 快照后到：表、两行、pending 都不回退，只收卡一次；partial 先到（尚未 full）可暂存，完整表后到正常升级；full 缺 BOT（`bwp` 仍真）时，迟到 fast 只补 BOT，不用部分行覆盖完整表。
+- **收窄读**：`loadListData(true)` 的 `session.list` 回包走 `mergeScopedRows(prev,items)`——同 id 保留行戳较新者（行戳同则比 `updatedAt`），新回包里没有的已有行原样保留；较旧的收窄回包只补缺，不缩列表、不覆盖较新摘要/投影。
+- **尾巴请求**：`requestVisibleTails` 每批发请求前按 id 记下 `bst[id]=rowStampOf(row)`；回包或失败只在 `bst[id]===当前行戳` 时落地，旧行戳的终态（如 `no-cursor`）或失败不记到新行戳上。同域迟到的低水位包由 `absorbTail` 拒绝并恢复旧缓存对象，不动 `armed/ready`、不写 `tailFailed/tailSettled`、不落盘。
+- **水位域 `tailDom`**：`absorbTail` 按读取时的行定域：行存在、无正数 `projections.asOfSeq` 且 `updatedAt>0` 为 `dom=0`（时间戳域），其余（含找不到行）为 `dom=1`（序号域）。时间戳域水位固定取 `r.updatedAt`（无视 `hit.seq`）；序号域取 `hit.seq`，无效时依次回落 `hit.base.s`、同域旧 `tailArmedAt`、包内最大 `eventSeq`、0。仅当 `tailDom[id]===dom && stamp<tailArmedAt[id]` 才拒收；相等可重新吸收，任何跨域或 `tailDom[id]` 缺失都不比较数值、直接重绑 `armed/ready` 到新水位并记 `tailDom[id]=dom`。所以行从无 `asOfSeq` 升级到有 `asOfSeq`（时间戳域→序号域）时，旧时间戳不再等于 `rowStampOf`、旧包不算新鲜而重新取尾巴；桥确认当前序号（`seq` 为当前序号，或 `delta:[]` 且 `base.s` 为当前序号）到来时允许重绑并正常定稿，不再把新序号和旧时间戳比大小而误拒；旧版持久化水位无 `tailDom` 记录时，首个桥确认同样允许重绑。同域内更旧的 seq 仍拒收。
 
 ## 环境变量
 
@@ -374,9 +402,10 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   `LICENSE`、`CHANGELOG.md`。本机装机是 `link:` **junction**，白名单只对发布态（`npm pack`/publish）生效，不影响装机态；
   列全 `test`/`tools` 的意义是：发布件里 `npm test` 与 README 承诺的工具面真能跑。
 - 许可 MIT，正文见 `LICENSE`。
-- 版本策略：现值 `0.4.61`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
+- 版本策略：现值 `0.4.62`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
   更细的逐笔施工账在 `git log` 与 flow change 卡里。从 `0.2.0` 起本仓维护这份 CHANGELOG，
   README 承诺的是「它存在且跟着版本走」，不承诺它随每一笔提交更新。
+- 依赖与兼容口径：运行时 `dependencies` 仍只有 `pngjs ^5.0.0`；`engines.node` = `^22.19.0 || >=24.0.0`，`engines.dsh` = `^0.3.0-rc.2`（≥0.3.0-rc.2 且 <0.4.0）。本版没有改依赖或兼容区间。
 
 ## 已知边界
 
