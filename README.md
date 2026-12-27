@@ -21,7 +21,62 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 
 ---
 
-## 二、五条原则，在手机上长什么样
+## 二、加载速度实测：从点开链接到看见第一条消息
+
+**已配对手机重开常用路径：从点开公网链接到看见第一条消息，9 轮实测中位 1.48 秒（含公网隧道转发）。** 端到端墙钟中位 1,478 ms，范围 1,352–3,403 ms；页面内 `performance.now()` 轴的首条消息中位 1,340 ms（1,216–3,266 ms）。下面的数字都出自 2026-12-27 这一次实测。
+
+### 测的是什么、怎么测
+
+- **测的是常用路径**：手机已经配对过，再次打开公网链接，从加载页面、同步页自动收起、自动点开第一行，到 `#messages .message` 的第一条非空文本真正渲染出来。不是首次配对，也不是全新 profile 的冷启动。
+- **条件**：2026-12-27；运行版 v0.4.62（`fd8fb2ff`）；本机 Windows，无头 Edge `--headless=new`，Pixel 9 / Android 14 UA，390×844 手机视口；公网 Cloudflare quick tunnel 直开，复用常驻隧道；3 个独立临时 profile 各自先完成配对，再连续计时，共取得 9 轮温缓存有效读数，取中位。温缓存指这些 profile 已经配对并访问过，不是第一次打开。0.4.63 的页面实现与 0.4.62 相同，本实测在 0.4.62 运行版上完成。
+- **计入**：公网 Cloudflare 隧道转发、页面加载、同步页自动收起、自动点开第一行、首条消息渲染。
+- **不计入**：扫码或输 PIN 配对、cloudflared 隧道建立（复用已有隧道，没有新建）、真实手指移动和犹豫时间（点行由脚本自动完成）。这些不计，不代表它们不花时间。
+
+### 两个总耗时：用户感受看墙钟，页面自报看页面轴
+
+- **端到端墙钟**从脚本发出 `Page.navigate` 之前起算，到轮询读到首条消息渲染为止。中位 **1,478 ms**，范围 **1,352–3,403 ms**。它把浏览器导航命令发出到页面开始执行之间的时间也算进去，更接近“从点开链接到看见消息”的实际等待，本文拿它当主口径。
+- **页面轴**由页面自己的 `performance.now()` 计时，读的是首条消息渲染时刻 `firstMessage`。中位 **1,340 ms**，范围 **1,216–3,266 ms**。墙钟比它多 **137 ms**（范围 **133–165 ms**），这段主要是外部发出导航命令与轮询探测的延迟；页面内计时看不到这段，所以从用户体感看会偏乐观。
+
+9 轮并不是每一轮都贴近中位。端到端墙钟里，6 轮落在 **1,352–1,707 ms**，另外 3 轮明显更慢，分别是 **2,377 ms、3,324 ms、3,403 ms**。中位 1.48 秒只说明一半轮次不比它慢；碰到慢尾时，用户可能要等到 3.4 秒左右。页面轴的首条消息也有同样的慢尾（升序见下表），不能把中位当成每次都能达到的承诺。
+
+| 9 轮升序 | 1 | 2 | 3 | 4 | 5（中位） | 6 | 7 | 8 | 9 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 端到端墙钟 firstMessage（ms） | 1,352 | 1,386 | 1,386 | 1,403 | **1,478** | 1,707 | 2,377 | 3,324 | 3,403 |
+| 页面轴 firstMessage（ms） | 1,216 | 1,247 | 1,253 | 1,266 | **1,340** | 1,571 | 2,212 | 3,175 | 3,266 |
+
+### 时间都花在哪：分段读数
+
+下表是同一批 9 轮温缓存的中位与范围；除标明“墙钟”的两行外，其余都是页面内 `performance.now()` 轴。
+
+| 观测项 | 轴 | 中位 | 范围 | 白话说明 |
+|---|---|---:|---:|---|
+| 页面轴 TTFB（HTML 响应开始，`seg.ttfb`） | 页面轴 | 5 ms | 3–10 ms | 页面内 `performance.now()` 记录的 HTML 响应开始读数；它不等同于从点开链接到首字节的墙钟时间，墙钟首字节本批没有单独落盘，不报。 |
+| DCL（`DOMContentLoaded`） | 页面轴 | 58 ms | 55–153 ms | 页面 DOM 解析完成。 |
+| 壳可见（`seg.shellVisible`） | 页面轴 | 454 ms | 97–572 ms | 页面外壳出现。 |
+| 7 行列表画出（`seg.rowsPainted`） | 页面轴 | 454 ms | 97–572 ms | 列表首屏 7 行与壳同一帧画出；9 轮逐轮与上一行数值相同。 |
+| 同步页收起（`seg.bootClosed`） | 页面轴 | 1,319 ms | 1,198–3,215 ms | 两行同步条件满足并收卡；中位已超过 1 秒，这是主要等待段。 |
+| 自动点开第一行（`seg.clickAt`） | 页面轴 | 1,335 ms | 1,210–3,261 ms | 同步页收起后脚本点开第一行；通常紧跟收卡之后。 |
+| 第一条消息可见（`seg.firstMessage`） | 页面轴 | 1,340 ms | 1,216–3,266 ms | 会话里第一条非空消息文本渲染完成。 |
+| 点行→首条消息增量（`firstMessage − clickAt`） | 页面轴差值 | 6 ms | 5–11 ms | 点开第一行后首条消息出现得很快；主要等待不在这一步。 |
+| **端到端墙钟**（`wallT0ToDoneMs`） | **墙钟** | **1,478 ms** | **1,352–3,403 ms** | 从发出导航命令前到首条消息可见，本文主口径。 |
+| 墙钟 − 页面轴 firstMessage | 两轴之差 | 137 ms | 133–165 ms | 页面之外那段导航命令发出与轮询探测延迟。 |
+
+**不要把这些中位数相加。** 每一行的中位是 9 轮各自排序后中间那轮的值，可能来自不同轮次；阶段之间也有重叠（壳和 7 行同帧、点行紧接收卡）。把它们硬加会得到一个不对应任何一轮的数。总耗时只看端到端墙钟，中位 1,478 ms、范围 1,352–3,403 ms。
+
+### 冷启动：只有一个完整成功样本，不报稳定数
+
+全新 profile 首次访问的冷启动只取得 **1 个完整成功样本**：端到端墙钟 **2,411 ms**，页面轴首条消息 **2,261 ms**；该样本页面轴 TTFB 727 ms、DCL 1,035 ms、壳与 7 行画出 1,462 ms、收卡 2,251 ms、自动点行 2,252 ms。其余冷尝试多次失败或中断：有的一直等不到首条消息（60 秒超时），有的在页面导航瞬间发生脚本异常，有的在观察窗内反复加载文档后被中断，另有 1 次配对预置失败、没有进入冷轮。样本太少且失败偏多，**不能把 2.4 秒写成稳定冷启动读数或承诺**；这个数只说明“至少有一次全新 profile 能完整走完”。
+
+### 已配对常用路径的已知边界
+
+- **配对后 60 秒内刷新或重开可能停在同步页**：全新 profile 首次配对后很快刷新或重开，冷路径可能卡在同步页不放行（handoff / Service Worker 壳问题；真机命中率未验）。这是产品冷路径问题，0.4.63 未修复，列为 0.4.64 第一优先。上面的 9 轮温缓存数据测的是已配对后的常用重开路径，不代表这个冷路径已经解决。
+- **没测 LAN 速度**：这 9 轮都在公网 Cloudflare quick tunnel origin 上完成；LAN 入口在本次条件下没有取得有效的已配对温缓存读数，所以这里不报 LAN 数字，也不拿 1.48 秒代替 LAN 表现。
+- **没测真机**：全部是无头 Edge 手机视口模拟（Pixel 9 / Android 14 UA，390×844），没有用实体手机、微信 WebView 或其他浏览器复测。
+- **只代表本次条件**：结果来自 2026-12-27 这一次的本机、现有公网隧道、3 个临时 profile 的 9 轮温缓存；换网络、地区、手机、浏览器版本或隧道状态，耗时都会变。这些数字是实测记录，不是对所有手机和网络的性能承诺。
+
+---
+
+## 三、五条原则，在手机上长什么样
 
 [`PRODUCT.md`](PRODUCT.md) 是这产品的宪法，只有五条。每一条都能在现役页面上指出来，改版时按它验收。
 
@@ -42,7 +97,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 
 ---
 
-## 三、手机页的技术取舍
+## 四、手机页的技术取舍
 
 手机上的体验由下面这些选择共同决定。每一行都是这条线实际站着的位置，以及为它付的账。
 
@@ -64,7 +119,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 
 ---
 
-## 四、现役体验：从点开到放行
+## 五、现役体验：从点开到放行
 
 **冷启动同步卡。** 冷启动要等的时候，手机点开链接第一眼是同步卡，两行，也就是本次放行的全部条件：
 
@@ -85,7 +140,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 
 ---
 
-## 五、和别的做法分在哪
+## 六、和别的做法分在哪
 
 **与「把桌面投到手机」分界。** 远程桌面、投屏、网页版 IDE 都是把像素搬过去，手机上得到一块缩小的大屏。Pocket 不搬像素：宿主知道屏幕只有几英寸，直接把内容重排成拇指够得着的一列。
 
@@ -99,7 +154,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 
 ---
 
-## 六、确实不做
+## 七、确实不做
 
 以下都想过，结论是不做。每一项都在给「快、轻、跟手」让路：
 
@@ -110,7 +165,7 @@ DSH 在电脑上跑重构、排查、改代码、跑测试时，一个任务常�
 
 ---
 
-## 七、安装
+## 八、安装
 
 ### 从 npm 装
 
@@ -148,7 +203,7 @@ node tools/install-to-profile.mjs
 
 ---
 
-## 八、运行环境
+## 九、运行环境
 
 * **宿主依赖**：DeepSeek Harness `v0.3.0-rc.2` 及以上（`<0.4.0`），Node.js `^22.19.0 || >=24.0.0`；
 * **架构形态**：宿主进程内加载（In-Process Cordis Plugin），不是独立进程，随 DSH 启动而起、随退出而止，没有独立后台守护；
@@ -163,15 +218,15 @@ node tools/install-to-profile.mjs
 
 ---
 
-## 九、三处对外简介（随 README 同步维护）
+## 十、三处对外简介（随 README 同步维护）
 
 **GitHub 仓库简介（About）、npm 包简介（description）、DSH 插件市场简介（`description.zh`）三处是同一段话，不许只改一处：**
 
-> DSH 的手机接入插件：宿主按窄屏直接产页面，不搬桌面像素。微信提醒点开进工作区，同步只报真实取回的进度、条数只增不减，聊过的对话把最新消息带回列表、再点开即进；发送乐观上屏、流式不拽滚动，PIN 输入贴合手机键盘，审批与排队都在手机上完成，换模型、传图片、管 DS Bot 团队也都有。纯 Web 链接免安装，局域网扫码或出站隧道直连；零构建，壳字节预算写进测试。
+> 已配对手机重开常用路径：从点开公网链接到看见第一条消息，9 轮实测中位 1.48 秒（含公网隧道转发）。DSH 的手机接入插件：宿主按窄屏直接产页面，不搬桌面像素。微信提醒点开进工作区，同步只报真实取回的进度、条数只增不减，聊过的对话把最新消息带回列表、再点开即进；发送乐观上屏、流式不拽滚动，PIN 输入贴合手机键盘，审批与排队都在手机上完成，换模型、传图片、管 DS Bot 团队也都有。纯 Web 链接免安装，局域网扫码或出站隧道直连；零构建，壳字节预算写进测试。
 
 **DSH 插件市场简介英文版（`description.en`）：**
 
-> The phone side of DeepSeek Harness: the host renders pages for narrow screens, no desktop pixels streamed. A WeChat push opens the workspace; sync reports only what has really been fetched and its counts only grow, while a conversation you have just caught up on carries its latest messages back to the list so it reopens straight away. Sends appear optimistically, streaming never steals your scroll, PIN entry stays above the phone keyboard, approvals and queued prompts happen on the phone, plus model switching, uploads and the DS Bot team. Pure web link, install-free — pair over LAN by QR or go out through a Cloudflare tunnel. Zero build; the shell byte budget is asserted in tests.
+> Already paired, the usual phone reopen path: from tapping the public link to seeing the first message, the median across 9 measured runs was 1.48 seconds (tunneling included). The phone side of DeepSeek Harness: the host renders pages for narrow screens, no desktop pixels streamed. A WeChat push opens the workspace; sync reports only what has really been fetched and its counts only grow, while a conversation you have just caught up on carries its latest messages back to the list so it reopens straight away. Sends appear optimistically, streaming never steals your scroll, PIN entry stays above the phone keyboard, approvals and queued prompts happen on the phone, plus model switching, uploads and the DS Bot team. Pure web link, install-free — pair over LAN by QR or go out through a Cloudflare tunnel. Zero build; the shell byte budget is asserted in tests.
 
 ---
 
