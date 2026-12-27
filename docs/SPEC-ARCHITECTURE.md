@@ -406,10 +406,10 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   列全 `test`/`tools` 的意义是：发布件里 `npm test` 与 README 承诺的工具面真能跑。
 - 源码调试安装工具 `tools/install-to-profile.mjs` 不排除，随 `tools/` 一起出货；随包的 `test/install-to-profile.test.js` 与 repo-hygiene 会读取/复制它，发布件内可直接运行测试。发布件不含 `.git` 时另有 5 条仓库专用用例显式 skip：4 条前置提交回归基线（提交不在随包历史）与 1 条 git 追踪的 `.md` 卫生检查；仓库检出的完整套件仍执行它们。
 - 许可 MIT，正文见 `LICENSE`。
-- 版本策略：现值 `0.4.64`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
+- 版本策略：现值 `0.4.65`。逐版的**对外变化**（修复 / 契约变更 / 已知边界）见根 `CHANGELOG.md`；
   更细的逐笔施工账在 `git log` 与 flow change 卡里。从 `0.2.0` 起本仓维护这份 CHANGELOG，
   README 承诺的是「它存在且跟着版本走」，不承诺它随每一笔提交更新。
-- 依赖与兼容口径：运行时 `dependencies` 仍只有 `pngjs ^5.0.0`；`engines.node` = `^22.19.0 || >=24.0.0`，`engines.dsh` = `^0.3.0-rc.2`（≥0.3.0-rc.2 且 <0.4.0）。本版没有改依赖或兼容区间。
+- 依赖与兼容口径：运行时 `dependencies` 仍只有 `pngjs ^5.0.0`；`engines.node` 仍为 `^22.19.0 || >=24.0.0`，`engines.dsh` = `^0.3.0-rc.5`（≥0.3.0-rc.5 且 <0.4.0-0）。本版 `engines.dsh` 下沿从 rc.2 抬到 rc.5，其余依赖与 `engines.node` 未改。
 
 ## 已知边界
 
