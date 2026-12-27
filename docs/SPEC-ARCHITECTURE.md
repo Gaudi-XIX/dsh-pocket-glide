@@ -373,7 +373,8 @@ node tools/render-stub.mjs                       # 渲染桩：真实页面资�
   两个前缀、dispose 后路由消失、未注册路径仍 404。它**不在 `test/*.test.js` glob 里**（跑它会起真监听），
   所以 `npm test` 不含它；入口是 `npm run test:real-webserver`。它要求官方 payload 的解包件在场，
   路径可用 `DSH_OFFICIAL_MODULES` 覆盖；不在场就 fail-loud 退出并告诉你缺哪个文件。
-- **真实宿主/本机可选项走显式环境门控**：`test/dsh-client-connection-fallback.test.js` 的 asar 同源两条需同时设置 `POCKET_REAL_ASAR`（真实 `app.asar` 文件）与 `POCKET_REAL_PROFILE`（已装 profile 目录）；`test/reconnect-icon.test.js` 的真机图标一条需 `POCKET_REAL_HOST_ICON`。未设置或目标不存在时显式 `t.skip`，默认 `npm test` 只跑合成 asar 与通用断言；设置后仍执行原版本同源、逐文件 sha256 等严校验，不放宽。工具侧 `tools/dsh-session-list-window-patch/test/patch.test.mjs` 的真 asar 只读校验同样只认 `POCKET_REAL_ASAR`，该文件不在 `npm test` glob 内，需要时单跑。
+- **真实宿主/本机可选项走环境门控**：`test/dsh-client-connection-fallback.test.js` 的 asar 同源两条需同时设置 `POCKET_REAL_ASAR`（真实 `app.asar` 文件）与 `POCKET_REAL_PROFILE`（已装 profile 目录）；`test/reconnect-icon.test.js` 的真机图标一条需 `POCKET_REAL_HOST_ICON`。未设置或目标不存在时显式 `t.skip`，默认 `npm test` 只跑合成 asar 与通用断言；设置后仍执行版本同源、逐文件 sha256 等严校验，不放宽。工具侧 `tools/dsh-session-list-window-patch/test/patch.test.mjs` 的真 asar 只读校验同样只认 `POCKET_REAL_ASAR`，该文件不在 `npm test` glob 内，需要时单跑。
+- **随包开发/运维工具的宿主路径**：`tools/dsh-client-connection-fallback.mjs` 未显式传 `--asar` / `--host-exe` 时优先读 `DSH_HOST_EXE`，否则回落 `%ProgramFiles%\DeepSeek Harness\DeepSeek Harness.exe`；`tools/dsh-session-list-window-patch/patch-session-list-window.mjs` 与 `register-upgrade-hook.ps1` 未显式传 `--asar` / `-AsarPath` 时优先读 `DSH_APP_ASAR`，否则回落 `%ProgramFiles%\DeepSeek Harness\resources\app.asar`。显式命令行参数仍优先；DSH 装在自定义目录时请设置对应环境变量或传参。
 - 实机 UI 审计（触摸目标/对比度/回流）不在本仓，走工作区 `tmp/phone-e2e/` 那套脚本。
 - **发送的可见反馈必须留在第一个 `await` 之前**（2026-10-16 首次发送延迟修复）：`send()` 的同步段先
   清输入框、画乐观气泡、置 `agentRunning`／`sendBusy`，之后才 `await ensureSession()`（草稿态要走

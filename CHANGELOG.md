@@ -49,6 +49,12 @@
 
 - 主样式表做等价变量别名与颜色写法压缩，中文/英文壳资产实测 zh 332,985 B（余 8,015 B）、en 332,921 B（余 8,079 B），均仍在 341,000 B 预算内且高于 8,000 B 硬底；页面视觉与交互不变。
 
+#### 开发工具的宿主路径可用环境变量指定
+
+- 随包工具 `tools/dsh-client-connection-fallback.mjs`、`tools/dsh-session-list-window-patch/patch-session-list-window.mjs` 与升级钩子 `register-upgrade-hook.ps1` 不再内置特定机器的 DSH 安装路径；默认值改为通用 Windows 安装目录 `%ProgramFiles%\DeepSeek Harness\...`。
+- 未显式传参时，`dsh-client-connection-fallback.mjs` 优先读取 `DSH_HOST_EXE`，否则回落到 `%ProgramFiles%\DeepSeek Harness\DeepSeek Harness.exe`；`patch-session-list-window.mjs` 与 `register-upgrade-hook.ps1` 优先读取 `DSH_APP_ASAR`，否则回落到 `%ProgramFiles%\DeepSeek Harness\resources\app.asar`。
+- 命令行显式传 `--asar` / `--host-exe` / `-AsarPath` 仍优先。DSH 装在自定义目录时，请设置对应环境变量或显式传入路径。
+
 ## 0.4.61 — 2026-12-20
 
 > 产品对齐（PRODUCT.md 第 1、4 条）：这一版继续压「点开就见内容」的首帧路径——主页预热与会话清单并行、文档腿算隐藏集合改用已在手的清单，少一次整趟取数；首帧仍只认本趟取回的值，不拿旧值占位。
