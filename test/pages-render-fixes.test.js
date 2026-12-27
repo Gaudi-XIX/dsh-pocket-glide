@@ -105,7 +105,7 @@ test('T1 the chat error banner is a positioned card, not a bottom-of-flex orphan
   // hardcoded 84px in 2026-10-07-fix-pocket-banner-dismiss-and-ttl: the band is
   // measured (syncComposerHeight), so a textarea grown to its 150px ceiling no
   // longer leaves the banner pinned over the input.
-  assert.match(rule, /calc\(var\(--composer-h\) \+ var\(--todo-h\) \+ var\(--queue-h\) \+ var\(--t1\)\)/,
+  assert.match(rule, /calc\(var\(--f\) \+ var\(--j\) \+ var\(--g\) \+ var\(--t1\)\)/,
     'the bottom anchor must reuse the composer clearance stack (measured band, todo dock included)')
   // Readable card, not bare danger text floating over content.
   assert.match(rule, /background:/, 'the banner must carry a readable backdrop')
@@ -121,8 +121,8 @@ test('T1 (r2-W2) the banner stack and the standalone base tier share one --todo-
   const padding = (standaloneRule.match(/padding-bottom:(calc\([^;]*\))/) || [])[1]
   assert.ok(bottom && padding, 'both rules carry a calc() clearance anchor')
   assert.equal(bottom, padding, 'the banner formula must stay identical to the standalone base tier it came from (anti-fork)')
-  assert.match(bottom, /var\(--todo-h\)/, 'both carry the todo dock clearance')
-  assert.match(bottom, /var\(--composer-h\)/, 'both carry the measured composer band')
+  assert.match(bottom, /var\(--j\)/, 'both carry the todo dock clearance')
+  assert.match(bottom, /var\(--f\)/, 'both carry the measured composer band')
   // negative guard: the hardcoded band must never come back in any tier
   assert.doesNotMatch(css, /calc\(84px \+ env\(safe-area-inset-bottom\)/,
     'the hardcoded composer band must stay swept from the sheet')
@@ -687,18 +687,18 @@ test('DM-1 dark mode: the primary family is the inverted pair, never a white-on-
   for (const selector of ['.question-actions .submit-answer', '.question-option.selected .option-control']) {
     assert.ok(!darkBlock.includes(selector), `the dark block no longer overrides ${selector}`)
   }
-  assert.match(css, /\.submit-answer\{border-color:var\(--ink\);background:var\(--ink\);color:var\(--paper\);/,
+  assert.match(css, /\.submit-answer\{border-color:var\(--k\);background:var\(--k\);color:var\(--p\);/,
     'the question submit button is the inverted pair')
-  assert.match(css, /\.question-option\.selected \.option-control\{border-color:var\(--ink\);background:var\(--ink\);color:var\(--paper\)\}/,
+  assert.match(css, /\.question-option\.selected \.option-control\{border-color:var\(--k\);background:var\(--k\);color:var\(--p\)\}/,
     'the selected option control is the inverted pair')
   // 浮层提示 toast 走深灰微光
-  assert.match(darkBlock, /\.toast\{background:#232428;color:var\(--ink\);border:1px solid var\(--w\)/,
+  assert.match(darkBlock, /\.toast\{background:#232428;color:var\(--k\);border:1px solid var\(--w\)/,
     'dark-mode toast uses dark elevated pill instead of stark white capsule')
 
   // 2. 白天模式基准保持不变，保证白天高对比度与易读性
-  assert.ok(css.includes('button.primary{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:68px;height:44px;border:1px solid var(--ink);border-radius:13px;padding:0 11px 0 13px;background:var(--ink);color:var(--paper);'),
+  assert.ok(css.includes('button.primary{display:flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:68px;height:44px;border:1px solid var(--k);border-radius:13px;padding:0 11px 0 13px;background:var(--k);color:var(--p);'),
     'daytime light mode retains black button with white text for maximum readability')
-  assert.ok(css.includes('.composer .primary,.primary.cancel{width:44px;min-width:44px;border-radius:50%;padding:0;background:var(--ink);border-color:var(--ink)}'),
+  assert.ok(css.includes('.composer .primary,.primary.cancel{width:44px;min-width:44px;border-radius:50%;padding:0;background:var(--k);border-color:var(--k)}'),
     'daytime composer send button retains crisp black background')
 
   // 3. 移动端重连页面：深色块里原先那条「品牌蓝填充」是同特异性的死代码——同一 <style> 后段的
@@ -722,7 +722,7 @@ test('DM-2 the queue save button falls back to the inverted base, not a brand fi
   const base = cssRule(css, '.queue-edit-btn')
   assert.ok(base, 'the queue edit buttons keep their shared base rule')
   assert.match(base, /background:var\(--s1\)/, 'the fallback base is the surface fill')
-  assert.match(base, /color:var\(--ink\)/, 'and the ink text, so both modes clear 4.5:1')
+  assert.match(base, /color:var\(--k\)/, 'and the ink text, so both modes clear 4.5:1')
 })
 
 test('E3 model and preset selections write through to session row projections immediately', () => {

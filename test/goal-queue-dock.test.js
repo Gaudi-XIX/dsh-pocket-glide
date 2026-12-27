@@ -541,7 +541,7 @@ test('the queue dock slots into the composer with the todo-dock height protocol'
   assert.doesNotMatch(document, /id="queueDock"[\s\S]{0,400}id="composer"/,
     'and never precedes the composer again (the flex-flow slot is gone)');
 
-  assert.match(css, /--queue-h:0px/, 'the height variable has a root default beside --todo-h');
+  assert.match(css, /--g:0px/, 'the height variable has a root default beside --todo-h');
   // BUG-5 (2026-10-19): the dock boxes sit inside the pointer-events:none composer and
   // used to claim pointer-events:auto themselves. That turned the whole reserved band
   // above the input row into a dead zone: a touch there hit the dock, the dock's list had
@@ -558,7 +558,7 @@ test('the queue dock slots into the composer with the todo-dock height protocol'
     'the list re-arms its own scrolling only when it actually overflows');
   assert.match(css, /\.queue-list\{[^}]*max-height:180px/,
     'the list is capped so --queue-h stays bounded');
-  assert.match(css, /\.chat-open .messages\{[^}]*var\(--todo-h\) \+ var\(--queue-h\)/,
+  assert.match(css, /\.chat-open .messages\{[^}]*var\(--j\) \+ var\(--g\)/,
     'the transcript baseline reserves both docks');
   assert.match(js, /function syncQueueHeight\(/, 'the height sync organ ships');
   assert.match(js, /toggle\('queue-open'/, 'the body class rides the render, todo-style');
@@ -590,9 +590,9 @@ test('the todo dock is a right-hugging pill above the composer, not a full-width
   // 只量 .composer-inner（--composer-h 故意不含 dock）。所以每个按 --composer-h 定位的固定层
   // 都必须自己把 --todo-h 加回让位栈，否则落在胶囊带里。2026-10-22 第一版曾摘掉后两处，
   // ↑/↓ 与设置面板当场压到胶囊上。
-  assert.match(css, /\.scroll-anchors\{[^}]*var\(--composer-h\) \+ var\(--todo-h\)/,
+  assert.match(css, /\.scroll-anchors\{[^}]*var\(--f\) \+ var\(--j\)/,
     'the jump fabs stay clear of the pill: their band carries --todo-h');
-  assert.match(css, /#composer \.session-settings\{[^}]*var\(--todo-h\)/,
+  assert.match(css, /#composer \.session-settings\{[^}]*var\(--j\)/,
     'the settings panel opens above the pill too');
   assert.doesNotMatch(css, /\.todo-(open|expanded) \.messages\{/,
     'no per-state messages band: the base tier already carries --todo-h and the card overlays it');

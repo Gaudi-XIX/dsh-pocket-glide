@@ -174,7 +174,7 @@ test('t12: the shipped reconcile is one shot — one /api/boot?fast=1, then stop
   const makeRunner = () => {
     const sink = { at: [], painted: [], entered: 0, stopped: 0, answers: 0, pending: 0 }
     const body = [
-      'var bootOv={hidden:false},boot=null,qy=false,bootPollTimer=null;',
+      'var bootOv={hidden:false},boot=null,qy=false,bootPollTimer=null,listFull=false,bwp=false;',
       'var bootPollStop=()=>{if(bootPollTimer){clearTimeout(bootPollTimer);bootPollTimer=null;sink.stopped+=1}};',
       'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
       'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',

@@ -338,7 +338,7 @@ test('applyBootData initial set excludes workspace-level no-sync ids and initial
   const extract = (name) => extractFunction(js, name)
   const decls = [
     'let archivedSessionIds=[],hiddenWsListed=false,serverUngroupedIds=null,pendingCreatedSessions=[];',
-    'let sessionSummaries=[],workspaces=[],pinnedSessionIds=[],bootListPartial=false,subagentRowsByParent=[];',
+    'let sessionSummaries=[],workspaces=[],pinnedSessionIds=[],bootListPartial=false,listFull=false,subagentRowsByParent=[];',
     'let bootSettings=null,busyEnter="queue",performanceUsage="detailed",teamState=null,ih=false;',
     'let activeSession=null,subagentView=null,pendingQuestion=null,ovPendIds=[];',
     'let expandedWsIds=new Set(),noSyncWsIds=new Set(),noSyncIds=new Set();',

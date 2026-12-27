@@ -363,3 +363,20 @@ function tailBaseStore(seed) {
   const data = new Map([[tailBaseKeyOf(), JSON.stringify(seed)]])
   return { getItem: (key) => (data.has(key) ? data.get(key) : null), setItem: (key, value) => data.set(key, String(value)) }
 }
+
+test('迟到旧尾巴响应不回退已新鲜行：低 seq 回包不覆盖缓存、不动 armed/ready', () => {
+  const rows = [row('a', 11, 2000)]
+  const box = gateSandbox({ rows })
+  box.absorbTail('a', { seq: 11, updatedAt: 2000, events: [userMsg('fresh', 2, 11)], lastMessageAt: 2000 })
+  const fresh = box.tailCache.get('a')
+  assert.equal(box.ready(), true)
+  assert.equal(fresh.text, 'fresh')
+  const applied = box.absorbTail('a', { seq: 10, updatedAt: 1500, events: [userMsg('old', 1, 10)], lastMessageAt: 1500 })
+  assert.equal(applied, 0, '较旧行戳的迟到响应被拒绝')
+  assert.equal(box.tailCache.get('a'), fresh, '缓存保持较新包对象不变')
+  assert.equal(box.tailCache.get('a').text, 'fresh', '不显示旧消息')
+  assert.equal(box.tailArmedAt.a, 11)
+  assert.equal(box.tailReadyAt.a, 11)
+  assert.equal(box.ready(), true, '仍为真实就绪，不被旧包打回未完成')
+  assert.equal(box.stat().m, 0)
+})

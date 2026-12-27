@@ -98,7 +98,7 @@ function runPollBlock(fixtures) {
   assert.doesNotMatch(raw, /POCKET_CLIENT_BOOT_POLL_MS|POCKET_CLIENT_POLL_MAX/, 'the one-shot block carries no poll cadence or budget')
   const outer = extractOuterPollTimer(pagesSource)
   const body = [
-    'var qy=false,qp=true;',
+    'var qy=false,qp=true,listFull=false,bwp=false;',
     'var ovNumbers=(s)=>!!s&&typeof s.sessions===\'number\'&&typeof s.workspaces===\'number\'&&typeof s.botSessions===\'number\';',
     'var ovFull=(s)=>ovNumbers(s)&&s.syncReady===true&&typeof s.messages===\'number\';',
     'var ovPaint=(s)=>{sink.paint(s)};',

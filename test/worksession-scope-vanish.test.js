@@ -33,7 +33,7 @@ function extractFunction(source, name) {
 }
 
 const EXTRACTED = [
-  'mergeScopedRows', 'applyBootData', 'loadListData', 'titleRowsOnScreen', 'cardTasks',
+  'mergeScopedRows', 'rowStampOf', 'applyBootData', 'loadListData', 'titleRowsOnScreen', 'cardTasks',
   'bootRangeCap', 'pinRank', 'blankRowVisible', 'sessionOwnership',
   'sortAtOf', 'lastMessageAtOf', 'botRowClock',
 ]
@@ -61,6 +61,7 @@ function makePage({ summaries, workspaces, expanded, pinned = [], lastMessageAt 
       'let noSyncIds=new Set()',
       'let noSyncWsIds=new Set()',
       'let bootListPartial=false',
+      'let listFull=false',
       'let bootSettings=null',
       "let busyEnter='queue',performanceUsage='detailed'",
       'let ih=false',
@@ -206,4 +207,46 @@ test('工作区卡片按 updatedAt 降序且置顶在最前；botSection 保留�
   })
   const botTasks = botApi.cardTasks(botApi.workspaces[0], new Map(botApi.summaries.map(s=>[s.sessionId,s])))
   assert.deepEqual(botTasks.map(s=>s.sessionId), ['old', 'new'], 'botSection 仍按原时钟顺序（本批只改普通工作区）')
+})
+
+// 4) 2026-12-27 公网冷启动同类迟到回退：收窄读的旧行快照不得覆盖本页已更新的行。
+test('收窄读回包较旧时只补缺，不用旧行时间戳/投影覆盖较新摘要', () => {
+  const rows = [
+    { sessionId: 'A', updatedAt: 2200, projections: { values: { title: 'new' }, asOfSeq: 110 } },
+    { sessionId: 'B', updatedAt: 2500, projections: { values: { title: 'newB' }, asOfSeq: 120 } },
+    { sessionId: 'C', updatedAt: 3000, projections: { values: { title: 'newC' }, asOfSeq: 130 } },
+  ]
+  const page = makePage({ summaries: rows, workspaces: [], expanded: [], rpc: async () => ({}) })
+  const stale = [
+    { sessionId: 'A', updatedAt: 1500, projections: { values: { title: 'old' }, asOfSeq: 105 } },
+    { sessionId: 'B', updatedAt: 2400, projections: { values: { title: 'oldB' }, asOfSeq: 120 } },
+    { sessionId: 'C', updatedAt: 3500, projections: { values: { title: 'newerC' }, asOfSeq: 131 } },
+    { sessionId: 'D', updatedAt: 1400, projections: { values: { title: 'newD' }, asOfSeq: 101 } },
+  ]
+  const merged = page.mergeScopedRows(rows, stale)
+  const by = new Map(merged.map((s) => [s.sessionId, s]))
+  assert.equal(by.get('A').projections.values.title, 'new', 'row stamp 110 > 105：保留较新投影')
+  assert.equal(by.get('B').projections.values.title, 'newB', '同为 asOfSeq 120 时 updatedAt 2400 的旧回包不覆盖 2500')
+  assert.equal(by.get('C').projections.values.title, 'newerC', 'asOfSeq 131 更新：允许前进')
+  assert.equal(by.get('D').projections.values.title, 'newD', '上一批没有的新行照常补入')
+  assert.deepEqual(merged.map((s) => s.sessionId), ['A', 'B', 'C', 'D'], '不重复、不丢行')
+})
+
+test('loadListData(true) 收到旧收窄回包：列表不缩、已较新的行保留', async () => {
+  const ws = { workspaceId: 'ws1', title: 'work-session', sessionIds: ['A', 'B'], ungrouped: false }
+  const freshA = { sessionId: 'A', updatedAt: 2200, projections: { values: { title: 'new' }, asOfSeq: 110 } }
+  const freshB = { sessionId: 'B', updatedAt: 2500, projections: { values: { title: 'newB' }, asOfSeq: 120 } }
+  const api = makePage({
+    summaries: [freshA, freshB],
+    workspaces: [ws], expanded: ['ws1'],
+    rpc: async (endpoint) => {
+      if (endpoint === 'session.list') return { items: [{ sessionId: 'A', updatedAt: 1500, projections: { values: { title: 'old' }, asOfSeq: 105 } }] }
+      if (endpoint === 'workspace.list') return { items: [ws] }
+      return null
+    },
+  })
+  await api.loadListData(true)
+  assert.deepEqual(api.summaries.map((s) => s.sessionId).sort(), ['A', 'B'], '旧收窄读不回退成只有1行')
+  assert.equal(api.summaries.find((s) => s.sessionId === 'A').projections.asOfSeq, 110, '行戳保持110')
+  assert.equal(api.summaries.find((s) => s.sessionId === 'A').projections.values.title, 'new', '标题保持较新值')
 })

@@ -177,7 +177,7 @@ function pageSandbox(seed = {}) {
     'let sessionSummaries=' + JSON.stringify(seed.sessionSummaries || []) + ';',
     'let workspaces=[];',
     'let pinnedSessionIds=[];',
-    'let bootListPartial=false;',
+    'let bootListPartial=false,listFull=false;',
     'let subagentRowsByParent=[];',
     'let bootSettings=null,busyEnter="queue",performanceUsage="detailed",teamState=null,ih=false;',
     'let activeSession=null,subagentView=null;',

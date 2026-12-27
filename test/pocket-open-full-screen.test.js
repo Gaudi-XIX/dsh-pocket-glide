@@ -221,7 +221,7 @@ test('冷开自愈：载荷有行却一行没画出来 → ensureLandingRows 重
   const doc = { querySelector: () => null }
   const boot = { ws: { items: [{ workspaceId: 'ws', sessionIds: ['s1'] }] }, sess: { items: [{ sessionId: 's1' }] } }
   const scope = {
-    lr: -1, landingHealDone: false, window: { __POCKET_BOOT__: boot }, sessionStorage: { getItem: () => null },
+    lr: -1, listFull: false, landingHealDone: false, window: { __POCKET_BOOT__: boot }, sessionStorage: { getItem: () => null },
     $: (id) => (id === 'workspaces' ? overlayWs : null), document: doc,
     applyBootData(b) { applied.push(b); runs.applyBootData += 1 }, renderWorkspaces() { overlayWs._rows = 1; runs.renderWorkspaces += 1 },
     navigator: { sendBeacon(url, body) { applied.push(JSON.parse(body)) } },
@@ -246,4 +246,22 @@ test('冷开过渡页：补齐期间卡上持续写铺行数进度，未画出�
   assert.ok(!js.includes('String(blk.f)'), '补齐期间不再把 f/v 拼进 bootNote')
   assert.ok(!js.includes('String(blk.v)'), 'bootNote 不再写 f/v 分口径')
   assert.match(js, /tag:'bootRows',detail:'rows='\+rows\+' heal=1'/, '自愈留读数')
+})
+
+test('完整列表已落地后 ensureLandingRows 不再重放旧 inline boot，避免旧 partial 快照把列表压回去', () => {
+  const heal = extractFunction(js, 'ensureLandingRows')
+  const applied = []
+  const overlayWs = { innerHTML: String(), _rows: 0, querySelector() { return null }, querySelectorAll() { return [] } }
+  const boot = { ws: { items: [{ workspaceId: 'ws', sessionIds: ['s1'] }] }, sess: { items: [{ sessionId: 's1' }], partial: true } }
+  const scope = {
+    lr: -1, listFull: true, landingHealDone: false,
+    window: { __POCKET_BOOT__: boot }, sessionStorage: { getItem: () => null },
+    $: () => overlayWs, document: { querySelector: () => null },
+    applyBootData(b) { applied.push(b) }, renderWorkspaces() {},
+    navigator: { sendBeacon() {} },
+  }
+  const fn = new Function('scope', `with(scope){${heal};return { ensureLandingRows, seen: () => ({ lr, landingHealDone }) }}`)(scope)
+  assert.equal(fn.ensureLandingRows(), false, '已有完整权威表，旧 boot 自愈入口不动作')
+  assert.equal(applied.length, 0, '不得重放旧快照')
+  assert.equal(fn.seen().landingHealDone, false, '不消耗一次性自愈标记')
 })

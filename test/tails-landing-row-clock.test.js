@@ -60,7 +60,7 @@ test('gD 收卡前复核当前门仍全成：刷新可见行钟与未读态，�
   const bootOv = { hidden: false }
   const src = extractArrow(SHIPPED, 'gD')
   const gD = new Function(
-    'bootOv', 'tS', 'visibleRowsReady', 'oP', 'bootPollStop', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document', 'ovRelT',
+    'bootOv', 'tS', 'visibleRowsReady', 'oP', 'bootPollStop', 'tMode', 'gC', 'tStat', 'gK', 'syncRowClock', 'refreshUnreadBadges', 'document', 'ovRelT', 'zT',
     `${src}\nreturn gD`
   )(
     bootOv, { row2Done: true }, () => true,
@@ -68,7 +68,7 @@ test('gD 收卡前复核当前门仍全成：刷新可见行钟与未读态，�
     (v) => { calls.mode.push(v) }, () => { calls.clear += 1 },
     () => ({ v: 84, f: 84, e: 0, m: 0, x: 0 }),
     (trigger, st) => { calls.diag = { trigger, st } },
-    (id) => { calls.clocks.push(id) }, (id) => { calls.badges.push(id) }, documentStub, 0
+    (id) => { calls.clocks.push(id) }, (id) => { calls.badges.push(id) }, documentStub, 0, () => {}
   )
   gD('pending')
   assert.equal(bootOv.hidden, true)

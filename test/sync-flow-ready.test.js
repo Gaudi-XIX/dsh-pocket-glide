@@ -37,6 +37,17 @@ const hitOf = (row) => ({ updatedAt: row.updatedAt, seq: row.projections.asOfSeq
 const hitN = (row, n) => ({ updatedAt: row.updatedAt, seq: row.projections.asOfSeq, events: Array.from({ length: n }, (_, i) => ({ event: { type: 'user/message', seq: row.projections.asOfSeq - n + 1 + i, time: row.updatedAt, data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'msg-' + i }] } } } })), lastMessageAt: row.updatedAt })
 const makeRows = (n = 84) => Array.from({ length: n }, (_, i) => ({ sessionId: 's' + i, updatedAt: 1000 + i, projections: { values: { title: '会话 ' + i }, asOfSeq: 100 + i }, blank: false }))
 
+// Real list writer + real gate/tail functions in one scope: lets a delayed fast snapshot race a full list.
+function realApplySupport() {
+  return [
+    `let archivedSessionIds=[],hiddenWsListed=false,pendingCreatedSessions=[],pinnedSessionIds=[],teamState=null,ih=false,bootSettings=null,busyEnter='queue',performanceUsage='detailed',subagentView=null,pendingQuestion=null,subagentRowsByParent=[],listFingerprint='';`,
+    `const noSyncWsIds=new Set();var handoffBoot=null;function fillListFromServer(){return new Promise(()=>{})}async function pt(){}function readOpenedMap(){return {}}function scheduleOpenedMapSync(){}function pullOpenedMapRemote(){return Promise.resolve()}function setListFingerprint(v){listFingerprint=v||''}function setConnectionMode(){}function splitSubagentRows(){return []}function projectSessionRows(items){return items||[]}function renderSubagentBar(){}function syncPendingQuestion(){}function renderWorkspaces(){}function applyPendingCreatedSessions(w,p){return p||[]}function unclaimedSessionIds(){return []}`,
+    extractFunction(SHIPPED, 'botStage'),
+    extractFunction(SHIPPED, 'applyBootData').replace('function applyBootData(b)', 'function realAB(b)'),
+    `var applyBootData=realAB;`,
+  ].join('\n')
+}
+
 function makePage(options = {}) {
   const rows = options.rows || makeRows()
   const timers = new Map(); let seq = 0, now = 0, timerError = null
@@ -120,8 +131,8 @@ function makePage(options = {}) {
     "var ovPendIds=[],bootListPartial=false;const jr=new Set();",
     `const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=8,TAIL_RETRY_MAX=3,TAIL_BATCH_MAX=10,TAIL_ROUNDS_MAX=6,TAIL_REQUEUE_MAX=4;`,
     `let connectionMode=${JSON.stringify(options.connectionMode || 'lan')};`,
-    `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},sessionSummaries=SUMMARY_ROWS,lastMessageAt={};`,
-    `let activeSession=null,tailRound=Promise.resolve();const noSyncIds=new Set(),serverUngroupedIds=[],expandedWsIds=new Set(['w']),revealedLists=new Map(),workspaces=[{workspaceId:'w',sessionIds:SUMMARY_ROWS.map(r=>r.sessionId)}];const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length;`,
+    `const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailPending=new Set(),tailFailed={},tailSettled={},lastMessageAt={};let sessionSummaries=SUMMARY_ROWS;`,
+    `let activeSession=null,tailRound=Promise.resolve(),workspaces=[{workspaceId:'w',sessionIds:SUMMARY_ROWS.map(r=>r.sessionId)}],serverUngroupedIds=null;const noSyncIds=new Set(),expandedWsIds=new Set(['w']),revealedLists=new Map();const ungroupedCards=()=>workspaces,cardTasks=(w,byId)=>w.sessionIds.map(id=>byId.get(id)).filter(Boolean),pinRank=()=>0,bootRangeCap=t=>t.length;`,
     extractFunction(SHIPPED, 'titleRowsOnScreen'),
     `const noteSessionMessageAt=(id,at)=>{if(at>0)lastMessageAt[id]=at},saveTailBase=()=>{},tailBaseHas=()=>false,trimTo=p=>p;`,
     extractFunction(SHIPPED, 'contentBlocks'),
@@ -131,9 +142,10 @@ function makePage(options = {}) {
     extractFunction(SHIPPED, 'extractTail'), extractFunction(SHIPPED, 'tailPack'), extractFunction(SHIPPED, 'tailHave'),
     extractFunction(SHIPPED, 'absorbTail'), extractFunction(SHIPPED, 'applyBootTails'), extractFunction(SHIPPED, 'requestVisibleTails'),
     tailHelpers(SHIPPED),
+    options.realApply ? realApplySupport() : '',
     `applyBootTails(PRELOAD);lr=SUMMARY_ROWS.length;`,
     cardSource(),
-    `return {ovFail,tS,ovSettle,bootMark,gKick,gD,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat};`,
+    `return {ovFail,tS,ovSettle,bootMark,gKick,gD,applyBootData,tSay,tailCache,tailArmedAt,tailReadyAt,tailPending,tailFailed,tailSettled,requestVisibleTails,visibleRowsReady,tStat,listState:()=>({rows:sessionSummaries.length,partial:bootListPartial,deferred:tListDeferred,full:listFull,bwp,pend:ovPendIds.length,team:teamState,workspaces:workspaces.length})};`,
   ].join('\n')
   const make = new Function(
     'ROWSDATA', 'PRELOAD', 'SUMMARY_ROWS', '$', 'setTimeout', 'clearTimeout', 'sessionStorage', 'document', 'navigator',
@@ -144,7 +156,7 @@ function makePage(options = {}) {
     rows, preloadTails, rows, $, setTimeoutStub, clearTimeoutStub, sessionStorage, doc, navigator,
     { __POCKET_BOOT__: options.windowBoot === undefined ? boot : options.windowBoot, addEventListener() {} },
     () => options.handoffBoot || null, options.cachedBoot || null, null, (id, err) => { const el = $(id); if (el) el.textContent = String(err && err.message || err) },
-    12000, startListPoll, L, async () => ({ ok: true, json: async () => ({ ws: { items: [] }, sess: { items: rows }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: options.fastSummary || summary }) }),
+    12000, startListPoll, L, options.fetch || (async () => ({ ok: true, json: async () => ({ ws: { items: [] }, sess: { items: rows }, team: { bots: [], rooms: [], mainBotIds: [] }, stageSummary: options.fastSummary || summary }) })),
     () => {}, () => {}, () => {}, rpc
   )
   return { ...api, api, tick, timers, stop: () => timers.clear(), rows, calls, beacons, overlay, bootNote, listError, steps, card, messagesEl, bootFail, releaseFrames, bootTails, get pollArms() { return pollArms }, get failureDiv() { return bootFail.hidden ? null : bootFail }, dispatchClick(target) { let node = target; while (node) { for (const fn of node.listeners || []) fn({ target }); node = node.parentNode } } }
@@ -509,5 +521,167 @@ test('行2 全生命周期：出生→点亮→N 9→11→稳定定稿→收卡�
     assert.deepEqual(r1.map((x) => x.opacity), [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6])
     assert.equal(snaps.findIndex((x) => x.hidden), snaps.length - 2, '直到收卡帧才首次 hidden，之前全程可见')
     assert.equal(snaps[snaps.length - 1].hidden, true)
+  } finally { h.stop() }
+})
+
+// ---------------------------------------------------------------------------
+// 公网真实冷启动竞态回归：完整表先落，迟到的 /api/boot?fast=1 partial/deferred 旧快照后到。
+// 2026-12-27 real-public-round6 / probe-state-0831-3：fast boot 的 sess.partial=true、
+// ws.idListsDeferred=true、items=7、team 完整、botPending=false；它晚到覆盖 245→7 后，
+// row2Done/frozenN 被清、两行回退，ovPendIds 44 与 7 行不相容令 listed 永久 false。
+// 这里跑真 applyBootData + 真 tail/gate 卡段：旧快照必须被丢弃，不得回退、不得污染 pending。
+// ---------------------------------------------------------------------------
+const TEAM0 = { bots: [], rooms: [], mainBotIds: [] }
+const SUMMARY0 = { ready: true, syncReady: true, workspaces: 1, sessions: 84, messages: 10, bots: 0, botSessions: 0, rooms: 0 }
+const fullWorkspace = (rows) => ({ workspaceId: 'w', title: 'WS', path: 'W', sessionIds: rows.map((r) => r.sessionId) })
+const partialBoot = (rows, n) => ({
+  ws: { items: [{ workspaceId: 'w', title: 'WS', path: 'W', sessionIds: rows.slice(0, n).map((r) => r.sessionId) }], idListsDeferred: true },
+  sess: { items: [], partial: true, pendingIds: rows.slice(0, 44).map((r) => r.sessionId) },
+  team: TEAM0, botPending: false, stageSummary: SUMMARY0, tails: {},
+})
+const fastSnapshot = (rows, n) => ({
+  ws: { items: [{ workspaceId: 'w', title: 'WS', path: 'W', sessionIds: rows.slice(0, n).map((r) => r.sessionId) }], idListsDeferred: true },
+  sess: { items: rows.slice(0, n), partial: true, pendingIds: rows.slice(0, 44).map((r) => r.sessionId) },
+  team: TEAM0, botPending: false, stageSummary: { ...SUMMARY0, messages: 6 }, tails: {},
+})
+const fullSnapshot = (rows) => ({
+  ws: { items: [fullWorkspace(rows)], idListsDeferred: false },
+  sess: { items: rows, partial: false },
+  team: TEAM0, stageSummary: SUMMARY0, tails: {},
+})
+
+test('race-1 完整 84 行先落、迟到的 fast partial/deferred 7 行后到：表、两行、pending 都不回退，只收卡一次', async () => {
+  const rows = makeRows()
+  let releaseFast
+  const gate = new Promise((resolve) => { releaseFast = resolve })
+  let fastCalls = 0
+  const h = makePage({ rows, realApply: true, bootPayload: partialBoot(rows, 7), fetch: () => { fastCalls += 1; return gate } })
+  try {
+    // 真卡段在 harness 里切到收卡门为止；启动尾巴的 applyBootData(boot) 手工补上：内联首帧先落 partial/deferred。
+    h.api.applyBootData(partialBoot(rows, 7)); h.api.tSay()
+    await micro(20)
+    assert.equal(fastCalls, 0, '一拍尚未触发')
+    h.tick(0)
+    await micro(10)
+    assert.equal(fastCalls, 1, '唯一一次 /api/boot?fast=1 已发出且在等回包')
+    // 完整启动数据先到（同 fillListFromServer 的全量回包）：此时列表与 ovPendIds 已互相兼容。
+    h.api.applyBootData(fullSnapshot(rows))
+    assert.deepEqual(h.api.listState().rows, 84)
+    assert.equal(h.api.listState().partial, false)
+    assert.equal(h.api.listState().deferred, false)
+    assert.equal(h.api.listState().full, true)
+    assert.equal(h.api.listState().pend, 44, '首帧的待创建名单随满表一起落地')
+    // 门开始补尾巴；真实 tStat 显示 84 行全新鲜后，350ms 稳定期把行2定稿、冻结 N=84。
+    await start(h)
+    await micro(100)
+    assert.equal(h.api.tStat().m, 0, '84 行尾巴全新鲜')
+    h.tick(350)
+    assert.equal(h.api.tS.row1Done, true)
+    assert.equal(h.api.tS.row2Done, true, '行2已定稿')
+    assert.equal(h.api.tS.frozenN, 84)
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [L.received, L.receivedN.replace('{n}', '84')], '两行已完成同格式')
+    const beforeTails = h.bootTails.slice()
+    // 公网失败现场：慢的 fast boot 此刻才回包，内容仍是旧的 7 行 partial/deferred 快照。
+    releaseFast({ ok: true, json: async () => fastSnapshot(rows, 7) })
+    await micro(40)
+    const after = h.api.listState()
+    assert.equal(after.rows, 84, '迟到 fast 绝不能把 245/84 行压回 7 行')
+    assert.equal(after.partial, false, '不能把完整列表标回 partial')
+    assert.equal(after.deferred, false, '不能把 idListsDeferred 标回 true')
+    assert.equal(after.full, true, '完整列表权威锁保持')
+    assert.equal(after.bwp, false)
+    assert.equal(after.pend, 44, '旧快照不得改写 pending 名单')
+    assert.equal(h.api.tS.row1Done, true, '行1保持完成')
+    assert.equal(h.api.tS.row2Done, true, '行2定稿不回退')
+    assert.equal(h.api.tS.frozenN, 84, '冻结读数不被清空')
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [L.received, L.receivedN.replace('{n}', '84')], '两行文本不回落为 —')
+    assert.deepEqual(h.bootTails, beforeTails, '迟到快照不产生任何行文本改写（无回退闪烁）')
+    assert.equal(h.overlay.hidden, false, '仍在第二段 dwell，不因旧包提前收卡')
+    assert.equal(h.beacons.filter((b) => b.tag === 'bootRelease').length, 0)
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true, '真实就绪 + 稳定后收卡')
+    assert.equal(h.releaseFrames.length, 1, '只放行一次')
+    const rel = h.beacons.filter((b) => b.tag === 'bootRelease')
+    assert.equal(rel.length, 1, '恰好一次 bootRelease')
+    assert.deepEqual({ visible: rel[0].detail.visible, fresh: rel[0].detail.fresh, terminal: rel[0].detail.terminal, missing: rel[0].detail.missing }, { visible: 84, fresh: 84, terminal: 0, missing: 0 })
+  } finally { h.stop() }
+})
+
+test('race-2 fast 旧快照先到（尚未 full）可暂存；完整表随后到仍能升级并真实收卡一次', async () => {
+  const rows = makeRows()
+  const h = makePage({ rows, realApply: true, bootPayload: partialBoot(rows, 7), fetch: async () => ({ ok: true, json: async () => fastSnapshot(rows, 7) }) })
+  try {
+    h.api.applyBootData(partialBoot(rows, 7)); h.api.tSay()
+    await micro(20)
+    h.tick(0)
+    await micro(40)
+    assert.equal(h.api.listState().rows, 7, '未拿到完整表前，fast 的 7 行允许先上屏')
+    assert.equal(h.api.listState().partial, true)
+    assert.equal(h.api.listState().deferred, true)
+    assert.equal(h.api.listState().full, false, '不完整的 fast 不占权威锁')
+    assert.equal(h.api.visibleRowsReady(), false, '7 行缺 37 个 pending 会话，门必须仍关着')
+    h.api.applyBootData(fullSnapshot(rows))
+    assert.equal(h.api.listState().rows, 84, '真正完整的全量回包随后把表补齐')
+    assert.equal(h.api.listState().full, true)
+    assert.equal(h.api.listState().pend, 44)
+    await start(h)
+    await micro(100)
+    h.tick(350)
+    h.tick(350)
+    assert.equal(h.overlay.hidden, true)
+    assert.equal(h.releaseFrames.length, 1, '真实就绪后仅一次放行')
+    assert.equal(h.beacons.filter((b) => b.tag === 'bootRelease').length, 1)
+  } finally { h.stop() }
+})
+
+test('race-3 full 缺 BOT（bwp 仍 true）时，迟到 fast 只补 BOT，不拿 partial 7 行覆盖完整表', async () => {
+  const rows = makeRows()
+  let releaseFast
+  const gate = new Promise((resolve) => { releaseFast = resolve })
+  const h = makePage({ rows, realApply: true, bootPayload: partialBoot(rows, 7), fetch: () => gate })
+  try {
+    h.api.applyBootData(partialBoot(rows, 7)); h.api.tSay()
+    await micro(20)
+    h.tick(0)
+    await micro(10)
+    // 完整表落地但 BOT 尚未到（full 回包缺 team 且 bwp=true）：列表锁已立，BOT 仍缺。
+    h.api.applyBootData({ ...fullSnapshot(rows), team: undefined, botPending: true })
+    assert.equal(h.api.listState().rows, 84)
+    assert.equal(h.api.listState().full, true)
+    assert.equal(h.api.listState().bwp, true)
+    releaseFast({ ok: true, json: async () => ({ ...fastSnapshot(rows, 7), botPending: false }) })
+    await micro(40)
+    const after = h.api.listState()
+    assert.equal(after.rows, 84, 'BOT 补缺只走 team/bwp 支路，不得覆盖 full 表')
+    assert.equal(after.partial, false)
+    assert.equal(after.deferred, false)
+    assert.equal(after.full, true)
+    assert.equal(after.bwp, false, '确缺的 BOT 状态由带 team 的 fast 清掉')
+    assert.ok(after.team && typeof after.team === 'object', 'team 资料落地')
+  } finally { h.stop() }
+})
+
+test('race-4 旧行戳尾巴请求回的终态/失败不得记到新行戳上（迟到响应守卫）', async () => {
+  const rows = makeRows()
+  let releaseBatch
+  const h = makePage({
+    rows,
+    tailHandler: (method, payload) => {
+      const tails = Object.fromEntries(payload.sessions.map((id) => [id, id === 's10' ? { error: 'no-cursor' } : hitOf(rows.find((r) => r.sessionId === id))]))
+      if (payload.sessions.includes('s10')) return new Promise((resolve) => { releaseBatch = () => resolve({ tails }) })
+      return Promise.resolve({ tails })
+    },
+  })
+  try {
+    await start(h)
+    await micro(20)
+    assert.equal(typeof releaseBatch, 'function', '含 s10 的旧批次仍在飞')
+    const oldStamp = rows.find((r) => r.sessionId === 's10').projections.asOfSeq
+    rows.find((r) => r.sessionId === 's10').projections.asOfSeq = oldStamp + 1
+    releaseBatch()
+    await micro(40)
+    assert.equal(h.api.tailSettled.s10, undefined, '旧请求的 no-cursor 不能把新行戳标成已到顶')
+    assert.equal(h.api.tailCache.has('s10'), false, '旧终态不产包')
+    assert.ok(h.api.tStat().m > 0, '新行戳仍缺新鲜尾巴，门不因此误放行')
   } finally { h.stop() }
 })

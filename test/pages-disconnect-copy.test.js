@@ -263,7 +263,7 @@ test('the reconnect bar ships in the document, weak by design, in both locales',
     assert.ok(page.includes('id="reconnectBar" class="reconnect-bar" role="status" aria-live="polite" hidden'), `${locale} bar markup with its own live region`)
   }
   assert.ok(css.includes('.reconnect-bar{position:fixed;left:0;right:0;top:0'), 'the bar is a top strip')
-  assert.ok(css.includes('background:color-mix(in srgb,var(--paper) 70%,transparent)'), 'semi-transparent, visually weak')
+  assert.ok(css.includes('background:color-mix(in srgb,var(--p) 70%,transparent)'), 'semi-transparent, visually weak')
   assert.ok(css.includes('font-size:11.5px'), 'thin copy, not a banner')
   assert.ok(css.includes('pointer-events:none'), 'not interactive — it resolves on recovery')
 })
