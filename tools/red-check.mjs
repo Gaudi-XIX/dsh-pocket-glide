@@ -1,5 +1,5 @@
-// Red-form proof for the strengthened recall assertion (Task 7) — canonical version in
-// dsh-pocket/tools/ (fixed from tmp/20261006-pocket-apply/). Red-form verifier template:
+// Red-form proof for the strengthened recall assertion — canonical version lives in
+// the plugin's tools/ directory. Red-form verification template:
 // (1) extractFunction pulls the REAL function out of lib/pages.js by brace balancing (async
 //     prefix preserved — goal-queue-dock.test.js precedent); (2) a new Function sandbox injects
 //     fake containers/document/rpc/showToast around the extracted functions; (3) a regression

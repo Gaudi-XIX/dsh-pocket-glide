@@ -297,7 +297,7 @@ test('重试：清空 latestKeys/行状态，两行回到 —、行1重新点亮
   assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '1'), '重试后 N 从 0 重新累计')
 })
 
-// ── 用户复核 #2：缓存水合/已有新鲜尾巴也按 messageKeys 并入 latestKeys（只增） ──
+// ── 用户复测 #2：缓存水合/已有新鲜尾巴也按 messageKeys 并入 latestKeys（只增） ──
 function hydrationSandbox(cached) {
   const rows = [
     { sessionId: 'a', updatedAt: 1000, projections: { asOfSeq: 10 } },

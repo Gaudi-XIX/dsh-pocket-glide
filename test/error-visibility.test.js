@@ -649,7 +649,7 @@ test('the 401 path is byte-for-byte the old behaviour: redirect, no added notice
   await sandbox.checkConnection()
   assert.deepEqual(sandbox.events.filter((event) => event.startsWith('replace:')), ['replace:/disconnected'])
   assert.equal(sandbox.copy(), '', 'a redirect writes no status copy of its own')
-  // 2026-11-21 审查（Trivial）：原来的负向断言钉的是已全仓删除的 unreachableStreak，恒真。
+  // 2026-11-21 修正：原来的负向断言钉的是已全仓删除的 unreachableStreak，恒真。
   // 换成钉 401 分支本身：它 return 之前只有跳转，不再有任何计数/遮罩第二张脸。
   const four01 = between("location.replace('/disconnected')", 'else{')
   assert.ok(!four01.includes('unreachableStreak'), 'the 401 branch carries no streak')

@@ -202,10 +202,10 @@ test('a part in the pre-move default folder folds into the new workspace part', 
 test('two Bots in one folder stay two rows', () => {
   const box = buildSandbox();
   const painted = box.projectSessionRows([
-    botRow('chief', 'Chief', 'F:\\workspace\\demo-bot', 300),
-    botRow('verifier', 'Verifier', 'F:\\workspace\\demo-bot', 100),
+    botRow('chief', 'Chief', 'demo-bot', 300),
+    botRow('inspector', 'Inspector', 'demo-bot', 100),
   ]);
-  assert.deepEqual(painted.map((r) => r.sessionId), ['chief', 'verifier']);
+  assert.deepEqual(painted.map((r) => r.sessionId), ['chief', 'inspector']);
 });
 
 test('same title in unrelated folders stays two rows', () => {

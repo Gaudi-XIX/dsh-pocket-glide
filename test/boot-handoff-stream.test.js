@@ -369,7 +369,7 @@ test('R5.1 /api/boot ships the same team the bot.team RPC answers', async () => 
 })
 
 // 判据 R5.3：封顶量的是「真发出去的那一份」。team 段现在也随载荷走，若把它接在
-// 封顶之后再挂上去，大 roster 会从 300 000 B 的口子里漏出去（独立审查 Minor 7）。
+// 封顶之后再挂上去，大 roster 会从 300 000 B 的口子里漏出去。
 test('R5.3 the byte cap measures the payload that ships, team included', async () => {
   const bridge = Object.create(LanMobileBridge.prototype)
   bridge.logs = []

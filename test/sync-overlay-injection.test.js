@@ -1,6 +1,6 @@
 // 执行级 pin：过渡遮罩必须真的把「正在同步最新的消息」+ 转圈写进卡片。
 //
-// 为什么需要这一档（2026-11-26 review-loop 判 Blocker 的漏点）：shell-reentry-gate 与
+// 为什么需要这一档（2026-11-26 实测发现的漏点）：shell-reentry-gate 与
 // message-blocks 两档都把 showSyncOverlay 整个换成桩（`hidden = false` 就完事），于是
 // 「注入那一步到底跑没跑」从来没被任何断言碰过。真机故障正落在这个盲区：出货 DOM 自带
 // 一个空 `<div class="card">`，令 showSyncOverlay 的 `if(!box.innerHTML)` 恒假，文案与

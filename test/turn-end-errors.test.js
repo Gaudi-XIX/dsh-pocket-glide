@@ -130,7 +130,7 @@ test('the error line carries a dropped stream; the transcript still carries the 
     'source.onerror',
   )
   assert.ok(streamSlice.includes("showError('chatError',{message:streamFailureCopy(frame)"), 'the failure frame still names itself')
-  // 2026-11-21 review (Major 2): only the two transport-ish reasons are a connection
+  // 2026-11-21 修复：only the two transport-ish reasons are a connection
   // reason. `host-error` is the Host refusing this stream for a content reason (its
   // `code` goes through STREAM_CODE_COPY), so tagging it connection-class both stole
   // its own words and stacked a second face on top of the red bar.

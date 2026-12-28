@@ -176,8 +176,8 @@ test('AC3.5: no assertion here claims the repaint mechanism is known', () => {
   assert.ok(script.includes("b.__readerScroll===undefined?'-':b.__readerScroll?1:0"), 'and it reports three states, not two')
 })
 
-// --- Round 2 (review-loop fixer): the two findings the verifier proved were
-// uncovered. AC3.1 counts compensation write SITES (a source-shape check); the
+// Additional coverage for two behaviours an earlier pass missed.
+// AC3.1 counts compensation write SITES (a source-shape check); the
 // behaviour — "the reader's place survives the repaint" and "the card survives an
 // rpcId refresh" — is covered here, on the real function text against a stub box.
 // W1: the identity of a question card is the question-id sequence plus the wait

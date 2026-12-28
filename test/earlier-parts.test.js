@@ -388,7 +388,7 @@ test('paintEarlierFeed removes the host when no earlier rows remain', () => {
   assert.equal(s.host.removed, true, 'empty feed removes the host')
 })
 
-// v3 必改的另一半：paint 的移除门必须与渲染门同口径 —— 行是空的但续拉行还在时，
+// v3 修正的另一半：paint 的移除门必须与渲染门同口径 —— 行是空的但续拉行还在时，
 // 不许把已经插好的容器拆掉（否则首屏在飞时转圈会闪一下就没）。
 test('paintEarlierFeed slots the feed after the older row when one is painted (D7.2)', () => {
   const s = buildFeedSandbox()

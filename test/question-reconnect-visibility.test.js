@@ -28,8 +28,7 @@
 // A1 red; hand back the first row instead of the last → A2 red; give an entry a
 // deadline → A3 red.
 //
-// Round 2 (review B-1 / G10 / G11) added the pins the first round was missing, and
-// they are the ones that carry this card:
+// Additional pins added for a second round of coverage carry this contract:
 //   A1b drives the REAL `monitorMux` loop with questions arriving as carrier
 //       frames, because the drop — not the reopen — is what eats them; an open over
 //       the table it just emptied must stay silent. Delete the counted clear from

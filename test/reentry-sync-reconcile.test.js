@@ -37,7 +37,7 @@ function extractFunction(hay, name) {
   throw new Error('unbalanced braces extracting ' + name)
 }
 
-// 2026-11-21 审查 Major 1：轮询链被提到数据腿之前（超时不再连坐跳掉整条 60 秒链），
+// 2026-11-21 修复：轮询链被提到数据腿之前（超时不再连坐跳掉整条 60 秒链），
 // 因此本切片的右端改成尾巴末端，不再是 startListPoll();。
 const bootBranch = slice(js, 'startListPoll();if(handoff){applyBootData(boot)', 'scheduleOpenedMapSync();void pullOpenedMapRemote();')
 const fillList = extractFunction(js, 'fillListFromServer')

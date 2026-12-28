@@ -1,6 +1,6 @@
 // 这一档钉的是「替身说的 DOM 必须等于出货 DOM」这条纪律本身，不钉某个业务行为。
 //
-// 背景（2026-11-26 review-loop 判 Blocker）：3b163a2 出货的 #syncOverlay 自带一个非空
+// 背景（2026-11-26 实测）：出货的 #syncOverlay 自带一个非空
 // <div class="card"></div>，showSyncOverlay 的 if(!box.innerHTML) 恒假，真机上文案与 spinner
 // 永不注入；而当时的 harness 桩恒从手写空串起、还把 showSyncOverlay 整个换成
 // `hidden=false`，2215 档全绿照漏。修法不是补一条断言，而是把桩的初值接回出货产物。

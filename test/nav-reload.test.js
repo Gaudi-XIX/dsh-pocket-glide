@@ -175,7 +175,7 @@ test('E the poll also stops for a hidden tab and restarts with the page', () => 
     /else\{if\(tabWasHidden\)void resumeOnReturn\(\);startListPoll\(\)\}void checkConnection\(\)/,
     'back on the landing the clock restarts (and the immediate resume still runs)',
   )
-  // 2026-11-21 审查 Major 1：轮询链移到分支之前，超时的那条数据腿不再把它整条跳掉。
+  // 2026-11-21 修复：轮询链移到分支之前，超时的那条数据腿不再把它整条跳掉。
   assert.match(
     js,
     /startListPoll\(\);if\(handoff\)\{applyBootData\(boot\)/,
@@ -275,7 +275,7 @@ test('B the instant paint seeds lastHistoryKey with the exact expression applyHi
   const instantKey = instant.match(/JSON\.stringify\((\[[^\]]*\])\)/)[1]
   const applyKey = apply.match(/JSON\.stringify\((\[[^\]]*\])\)/)[1]
   assert.equal(instantKey, applyKey, 'the two key expressions must stay byte-identical or the dedupe silently dies')
-  // 2026-11-22（review-loop W3）：键里原有的 `pendingQuestion?.rpcId||null` 一项已删——rpcId 每次重投都在换，
+  // 2026-11-22 修复：键里原有的 `pendingQuestion?.rpcId||null` 一项已删——rpcId 每次重投都在换，
   // 留在键里等于每拍判「变了」而整屏重建；问答卡本身不走 paintMessages（applyHistory 开头已 syncPendingQuestion）。
   assert.ok(!instantKey.includes('rpcId'), 'the rpcId must stay out of the key: it changes on every delivery and would repaint the whole transcript')
   // 2026-11-04：画句从「按视口高裁到够一屏」改成整份画（已装内容必须首帧全在），

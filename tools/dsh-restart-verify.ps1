@@ -188,6 +188,6 @@ else { Write-Host '  >>> 未成功或证据不足，看上面三项哪条不成�
 
 # 退出码必须显式给：本脚本自身没有失败退出路径（判定结果打在 stdout 上给人读），
 # 不写则该进程的 $LASTEXITCODE 会「借」同进程内上一条原生命令的码 —— 被转发垫片
-# 的 `exit $LASTEXITCODE` 带出去就是假失败（2026-10-19 Verifier 实测：先跑
+# 的 `exit $LASTEXITCODE` 带出去就是假失败（2026-10-19 实测：先跑
 # `cmd /c exit 7` 再跑本脚本，会得到 exit=7 而验证其实全过）。
 exit 0

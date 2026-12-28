@@ -182,7 +182,7 @@ const PREFIX_ROUTES = {
 /** 已论证的前缀白名单（唯一合法键集）。见上：本清单与 PREFIX_ROUTES 必须逐字一致。 */
 const PREFIX_ALLOWLIST = ['/brand-logo/']
 
-// 不得为 `/desktop` 开豁免（2026-10-24 独立审查 P1，阻断项）：
+// 不得为 `/desktop` 开豁免（2026-10-24）：
 // 桥里 notePhoneAgent 用 `!url.pathname.startsWith('/desktop')` 把桌面面板的请求排除在
 // 「最后一台手机」之外（`lib/bridge.js:4144`），但 `/desktop` 自己是一条**真实路由**
 // （`lib/bridge.js:4226` 的 `url.pathname === '/desktop'`，已作为网格第 70 行的登记项逐条在册）。

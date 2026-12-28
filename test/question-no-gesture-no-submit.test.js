@@ -344,7 +344,7 @@ test('P-14 the toggle sits in the header, so the skip/submit cluster is untouche
     'the swept hardcoded composer band must stay swept')
   assert.match(js, /setProperty\('--question-h',host\.offsetHeight/,
     'and the page measures that band itself, at render time')
-  // 独立复核（2026-10-19，task-5）的 M5 变异存活：删掉空态早退里的 questionCollapsed=false
+  // 变异验证（2026-10-19）：删掉空态早退里的 questionCollapsed=false
   // 时 16 条全绿——「关掉提问即复位折叠态」当时无钉。缺了它，下一张卡会以「收起态」开场
   // （作答面 hidden，只剩标题行的展开钮），用户会以为卡片坏了。
   assert.match(js, /if\(!pendingQuestion\|\|!pendingQuestion\.questions\?\.length\)\{questionCollapsed=false;/,

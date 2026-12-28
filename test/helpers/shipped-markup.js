@@ -1,8 +1,8 @@
 // DOM 桩的 innerHTML 初值必须等于**出货 HTML 里那一串**，不是测试作者手写的空串。
 //
 // 为什么要有这条：showSyncOverlay 的守卫是 if(!box.innerHTML)——它读的是浏览器里真实的
-// 字节。桩若恒从 '' 起，桩说的就不是出货 DOM 说的话。2026-11-26 review-loop 判 Blocker 的
-// 那次正是这个盲区：3b163a2 的出货 #syncOverlay 自带 <div class="card"></div>（当时
+// 字节。桩若恒从 '' 起，桩说的就不是出货 DOM 说的话。2026-11-26 实测发现的
+// 盲区：出货 #syncOverlay 自带 <div class="card"></div>（当时
 // lib/pages.js:1463），真机上守卫恒假、文案与 spinner 永不注入，而 2215 档全绿。
 //
 // 所以这里不从断言侧补洞，而是把「桩的初值」接回出货产物：renderMobilePage 渲染一次，

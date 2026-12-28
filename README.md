@@ -272,7 +272,7 @@ node tools/install-to-profile.mjs
 * **固定域名**：也可以在桌面「固定域名」面板配 Cloudflare Named Tunnel（填隧道 Token），地址不再每次启动变化。
 * **Windows 专属能力**：手机端点「重启宿主」靠 Windows 计划任务（Task Scheduler）把宿主拉起来——宿主的子进程活不过宿主（同一个 Job Object），必须由系统这个「外人」在同一秒动手。非 Windows 平台上该按钮不可用（点了会收到「无法武装重启」的失败提示），其余功能不受影响。
 
-> **版本与变更账**：逐版的对外变化（修复 / 契约变更 / 已知边界）见 [`CHANGELOG.md`](CHANGELOG.md)，最新一节对应当前 `package.json` 的 `version`；逐笔施工账在 `git log` 与 flow change 卡里。本仓从 `0.2.0` 起维护这份变更账。
+> **版本与变更账**：逐版的对外变化（修复 / 契约变更 / 已知边界）见 [`CHANGELOG.md`](CHANGELOG.md)，最新一节对应当前 `package.json` 的 `version`。逐笔实现细节见 `git log`。本变更账从 `0.2.0` 起维护。
 
 ---
 

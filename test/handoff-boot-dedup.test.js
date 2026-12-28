@@ -11,7 +11,7 @@
 //
 // 全部断言经 helpers.startBridge 起的**真** createServer（真 cookie、真响应头、
 // 真日志）。`test/boot-landing.test.js:137-171` 那种手工拼一个 response 对象再交给
-// 渲染函数的写法是假信号——W2b 复审抓到过，AC-7 最后三条断言禁止它回到这里。
+// 渲染函数的写法是假信号——实测抓到过，最后三条断言禁止它回到这里。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

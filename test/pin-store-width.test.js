@@ -21,7 +21,7 @@ import { LanMobileBridge } from '../lib/bridge.js'
 import { PAIRING_PIN_DIGITS, PAIRING_PIN_MAX_DIGITS, PAIRING_PIN_MIN_DIGITS } from '../lib/constants.js'
 
 // A bridge whose only store is the record handed in — the question these tests
-// ask is what the *verifier* does with a record, not what the file holds.
+// ask is what a *consumer* does with a record, not what the file holds.
 function pinBridge(record) {
   return new LanMobileBridge({
     harnessUrl: () => 'http://127.0.0.1:9',

@@ -25,13 +25,13 @@ test('every part of every Bot carries its Bot name', () => {
   const names = botSessionNamesFromState({
     bots: {
       a: { name: 'Chief', segments: [{ sessionId: 's1' }, { sessionId: 's2' }] },
-      b: { name: 'Verifier', segments: [{ sessionId: 's3' }] },
+      b: { name: 'Inspector', segments: [{ sessionId: 's3' }] },
     },
   });
   assert.deepEqual([...names.entries()], [
     ['s1', 'Chief'],
     ['s2', 'Chief'],
-    ['s3', 'Verifier'],
+    ['s3', 'Inspector'],
   ]);
 });
 

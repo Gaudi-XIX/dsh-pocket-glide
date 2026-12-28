@@ -81,7 +81,7 @@ const LB4_TRIGGER =
 //
 // ⚠️ 重复名守卫（fail-loud）：`source.indexOf` 只会命中**第一个** `function ${name}(`，
 // 所以如果有人在真函数前面插一个同名 stub，本测试会静默测到假函数、仍然 GREEN——
-// 这是本文件唯一的静默风险（独立复核 172b9776）。选定方案＝让 extractor 在发现
+// 这是本文件唯一的静默风险。选定方案＝让 extractor 在发现
 // 多个同名定义时直接抛错（而不是事后断言只出现一次）：理由是抛错发生在抽取点，
 // 39 个被抽函数名共享这一处守卫，无需维护第二份名字清单；且报错信息带全部命中位置，
 // 逐个断言做不到。真 asset（mobilePageAssets({locale:'zh'})）402 个函数零重名
@@ -284,7 +284,7 @@ const turnRows = (count) => Array.from({ length: count }, (_, i) => turnRow(i))
 // indexOf 扫描 + 同一个 assert.equal）。
 // ---------------------------------------------------------------------------
 test('LB-GUARD: extractFunction throws when a function name is defined twice', () => {
-  // 极小假 asset：一个同名 stub 插在真函数前面——正是复核 172b9776 指出的注入形态。
+  // 极小假 asset：一个同名 stub 插在真函数前面——正是这类注入形态。
   const fakeAsset = 'function renderWorkspaces(){ return "STUB"; }\n' +
     'function renderWorkspaces(){ return "<button class=\\"task-row\\">real</button>"; }'
   assert.throws(

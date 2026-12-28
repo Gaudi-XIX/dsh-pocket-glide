@@ -1,5 +1,4 @@
-// 2026-10-08 move-pocket-devices-into-mode-bar — execution-level watchdogs for
-// the migrated device panel. WP-A2 (test-domain fixer): the three review-loop
+// Execution-level watchdogs for the migrated device panel. The three
 // blockers are provable only by RUNNING the real page handlers against a fake
 // DOM + fetch stub, not by matching strings in the rendered HTML. Every test in
 // this file splices the actual function bodies out of lib/pages.js and executes

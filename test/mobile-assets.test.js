@@ -1110,17 +1110,17 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 //   earlierPartsHtml/fetchEarlierPage/paintEarlierFeed/startEarlierParts/resetEarlierParts）、
 //   i18n 两键与 .earlier-feed/.earlier-divider/.earlier-event 等 CSS。
 //   实测 zh 386 725（css 56 686 + js 330 039）/ en 386 651（css 56 686 + js 329 965）。
-// 2026-10-21 earlier-parts v2（Verifier 退回 2 必改 + 6 注意）：feed 顶部加「加载更早的
+// 2026-10-21 earlier-parts v2（修正 2 项 + 6 条注意事项）：feed 顶部加「加载更早的
 //   对话」续拉行（earlierMoreRowHtml，earlierCursor/earlierDone 有了真读者）、
 //   transcript 空判探针改 .message:not(.earlier-msg) ×3、earlierGen 代数守卫、
 //   空 text fallback 不画空泡、.earlier-msg/.earlier-qa* 样式、清账 js 分项 3 B 偏差。
 //   实测 zh 387 688（css 56 836 + js 330 852）/ en 387 618（css 56 836 + js 330 782）。
-// 2026-10-21 earlier-parts v3（Verifier 第二轮退回 2 必改，均 1 行）：earlierDone 只认
+// 2026-10-21 earlier-parts v3（再修正 2 项，均 1 行）：earlierDone 只认
 //   cursor（空页不再杀死续拉——host 的 more 按 record 条数算，工具密集段会返空页 +
 //   活 cursor）、fetch 的 finally 加代际判断（陈旧回包不再清掉新一代的 busy）。
 //   实测 zh 387 693（css 56 836 + js 330 857）/ en 387 623（css 56 836 + js 330 787）；
 //   相对 v2 净 +5 / +5 B。
-// 2026-10-21 earlier-parts v4（Verifier 第三轮退回 1 必改，渲染门 2 行）：容器与移除门
+// 2026-10-21 earlier-parts v4（再修正 1 项，渲染门 2 行）：容器与移除门
 //   改由「行或续拉行」共同决定（首页为空但 cursor 活时续拉行自己撑起容器，首屏在飞时
 //   转圈也能画出来）；实测 zh 387 732（css 56 836 + js 330 896）/ en 387 662
 //   （css 56 836 + js 330 826）；相对 v3 净 +39 / +39 B。
@@ -1142,7 +1142,7 @@ test('AC-UI9 the settings field is a page-drawn picker, and a padded name still 
 // 2026-10-24 W2a 先减后调：mobilePageAssets() 出货前把只给读源码的人看的注释剥掉（源码保留，
 //   见 lib/pages.js 的 stripAssetComments），实测 zh 290 687（css 51 493 + js 239 194）/ en 290 594（css 51 493 + js 239 101）——两档各减 100 702 B（zh css 1 736 + js 98 966）。**线是收紧不是抬线**：上一档 391 500 只留 249/351 B 余量（硬底），新档按「最大档 + 8 192 向上取整到千位」取 300 000，余量 8 947 B（zh）/ 9 040 B（en）（中间量 299 512 → 向上取整 300 000；取整必须向上：向下会得 299 000，余量 8 313/8 406 低于 8 000 B 硬底，等于自己砍自己）
 // 2026-11-02 R13 端上测量：实测 zh 293 469 / en 293 368，按『最大档 + 8 192 向上取整到千位』抬到 302 000，余量 8 531 / 8 632。下一批改动前必须先瘦身，不许再抬。
-// 2026-11-03 提问卡倒计时（pocket-question-and-bot-rooms-parity）review-loop 修后复测（13:56）：
+// 2026-11-03 提问卡倒计时（pocket-question-and-bot-rooms-parity）修正后复测（13:56）：
 //   实测 zh 299 911（css 50 417 + js 249 494）/ en 299 810（css 50 417 + js 249 393）。
 //   旧回执的 zh 299 879 / en 299 778 在当前树上不可复现（修 questionTick 后 js 各 +32 B）。
 //   按台账公式 max(zh,en) + 8 192 = 308 103，向上取整到千位 ⇒ 309 000（余量 9 089 / 9 190，

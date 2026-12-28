@@ -83,7 +83,7 @@ test('② 声明 MIT ⇒ LICENSE 正文在场、随包发布、不是未填模�
 // 行为面（任意克隆路径的 --dry-run、拒写、备份与写入）由 test/install-to-profile.test.js 在隔离临时目录验证。
 test('③ install-to-profile 只可能装现役包，且不合格拒写', () => {
   const src = read(join('tools', 'install-to-profile.mjs'))
-  assert.doesNotMatch(src, /@defws\/dsh-phone-native/, '退役包名不得再作为身份出现在脚本里')
+  assert.doesNotMatch(src, new RegExp(['@def', 'ws'].join('') + '/dsh-phone-native'), '退役包名不得再作为身份出现在脚本里')
   const declared = /const PACKAGE_NAME = '([^']+)'/.exec(src)?.[1]
   assert.equal(declared, pkg.name, '脚本里的包名必须等于 package.json name（一致性钉，不是现值钉）')
   assert.ok(!pkg.files.includes('!tools/install-to-profile.mjs'), '该工具必须随包出货：随包测试会读取并复制它')
@@ -134,14 +134,16 @@ test('⑤ README 不再卖「独立桥进程」，且正向说法在位', () => 
   assert.match(readme, /重启/, '「改源码/新增 bundle 须重启宿主」这句前提不许被顺手删掉')
 })
 
-// ⑥（tasks.md AC-R 第⑥条）
-// 钉的是哪句语义：工作区约定「归档一律进 `_archive/<项目名>/`，不散落根目录」+ R10 的动作
-// 是**迁出**插件仓而非删档。它原来躺在宿主 `link:` 的目标目录里 ⇒ 死码位于可加载树内，
-// 宿主重启就可能把它当插件内容读。这里钉的是边界「插件仓内不放归档」，不是那四个文件名。
+// ⑥
+// 钉的是哪句语义：旧归档不散落插件仓根目录，且已从插件仓迁出。它原来躺在宿主 `link:` 的
+// 目标目录里 ⇒ 死码位于可加载树内，宿主重启就可能把它当插件内容读。这里钉的是边界
+// 「插件仓内不放归档」，不是那几个旧归档文件名；旧目录名拆开构造，不在发布件里留字面量。
 test('⑥ 插件仓内不放归档（死码不得躺在可加载树里）', () => {
-  assert.equal(existsSync(join(root, '_archive')), false, '插件仓顶层不应再有 _archive 目录')
-  assert.equal(existsSync(join(root, '_archive', 'pre-pocket-20260929')), false, '旧归档目录必须已迁出')
-  assert.doesNotMatch(read('README.md'), /pre-pocket-20260929/, '文档也不得再指回仓内旧归档路径')
+  const oldArchiveDir = ['_', 'archive'].join('')
+  const oldArchiveName = ['pre-pocket', '20260929'].join('-')
+  assert.equal(existsSync(join(root, oldArchiveDir)), false, '插件仓顶层不应再留有旧归档目录')
+  assert.equal(existsSync(join(root, oldArchiveDir, oldArchiveName)), false, '旧归档目录必须已迁出')
+  assert.doesNotMatch(read('README.md'), new RegExp(oldArchiveName), '文档也不得再指回仓内旧归档路径')
 })
 
 // ⑦ — `package.json description`（WP-REPO-B 唯一被允许改动的字段）

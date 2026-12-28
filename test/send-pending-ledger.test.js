@@ -25,7 +25,7 @@
 //
 // 上面那 23 行是 `lib/pages.js` 里 `send()` 上方时序契约注释的**逐字搬迁**（T1，2026-10-24）：
 // 壳脚本预算（`ASSET_BUDGET_BYTES=391_500`，test/mobile-assets.test.js:1104）只剩 79 B，而
-// A 组要 +819 B（review-loop 的 F1 兜底修复再 +26 B），于是把「为什么先出泡再 await」「owner 为什么只从 await 取」这段邻域知识搬
+// A 组要 +819 B（兜底修复再 +26 B），于是把「为什么先出泡再 await」「owner 为什么只从 await 取」这段邻域知识搬
 // 到钉它的测试档头，源码侧只留一行指针（`// Send ordering/owner contract ...`）。信息零丢失，
 // 体积换成断言：A0 用 sha256 钉住这 23 行，谁改动正文都得同步改常量。
 //
@@ -268,7 +268,7 @@ test('A3 a send that fails after the reader left stays booked as failed, and is 
   assert.equal(sandbox.prompts(), 0, 'the optimistic bubble is withdrawn either way')
 })
 
-// A3b 钉的是「门」这一行（review-loop F3）：读者没离页，但在途气泡被一次重画挤出数组
+// A3b 钉的是「门」这一行：读者没离页，但在途气泡被一次重画挤出数组
 // （messagesWithOptimistic 的真实行为），失败回来时旧判据 optimisticPrompts.includes() 恒假，
 // 会把「还在这一页」误判成「已经离页」。把门换回 includes 这一条必须变红。
 test('A3b a repaint that prunes the in-flight bubble does not move the gate off the reader', async () => {
