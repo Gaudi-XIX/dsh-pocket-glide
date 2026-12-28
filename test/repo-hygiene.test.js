@@ -2,9 +2,11 @@
 //
 // 面：只读源码文本 / JSON。不起服务、不开 socket、不触网、不碰真机 profile、
 // 不读写任何真机数据根（`%LOCALAPPDATA%\dsh-pocket`、`~\.dsh` 都不在本文件的面上）。
-// 唯一 spawn 出去的子进程是 ⑧ 的 `tools/fetch-cloudflared.mjs --print`：那条分支
+// 本文件 spawn 的子进程有两类：① ⑧ 的 `tools/fetch-cloudflared.mjs --print`，那条分支
 // （脚本里的 `printOnly`）只打印契约、`process.exit(0)`，不下载、不落盘；本文件另外
-// 钉了「跑完 `vendor/` 的存在性与跑前一致」，所以它连目录都不会建。
+// 钉了「跑完 `vendor/` 的存在性与跑前一致」，所以它连目录都不会建。② 文件末尾 ⑭ 的
+// cookie jar 输入契约用例只以缺参/坏路径/坏格式调用 `tools/verify-entry-tunnel-priority.mjs`，
+// 这些分支在输入校验阶段同步退出，不起浏览器、不连 CDP、不发网络请求；临时目录只落 os.tmpdir 并回收。
 //
 // 每条 test 头上都有一行「钉的是哪句语义」，那是这条断言的**存在理由**。
 // 本仓已有教训：一条只写数字的源级计数断言，下一个 worker 的第一反应是删断言。
@@ -25,9 +27,11 @@
 //     「工具 ↔ 运行时」，红的时候两边都归仓库面读者管，且 tunnel 侧当前无人改写。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -418,4 +422,179 @@ test('⑬ test/lib/tools 三树禁钉 HEAD 相对引用（只准钉不可变 sha
   // 扫描面非空断言：walk 坏掉而返回空集时，本条会静默假绿（本仓三树常驻上百档）。
   assert(scanned.length >= 10, `扫描面异常：三树合计仅 ${scanned.length} 档，疑似 walk 未走到树上`)
   assert.deepEqual(offenders, [], `这三处源码钉了会随提交漂移的 HEAD 相对引用：\n${offenders.join('\n')}`)
+})
+
+// ⑭（2026-12-28）cookie jar 输入契约：tools/verify-entry-tunnel-priority.mjs 随 tools/ 进入 npm 包，
+// 不得再内置本机 cookie 文件位置。路径只由调用方提供：CLI 第二位置参数 > POCKET_COOKIE_JAR；
+// 两者都缺失/空白 ⇒ stderr 给用法并退出 2，不读默认路径、不发 CDP/网络请求；读不到文件或无有效
+// Netscape 行 ⇒ 明确报错退出；失败路径与输出语句都不打印 cookie 值或文件内容。
+// 以下用例只走输入错误分支：不启动浏览器、不连 CDP；临时目录只落 os.tmpdir 并回收。
+const PROBE_TOOL = join(root, 'tools', 'verify-entry-tunnel-priority.mjs')
+const PROBE_SOURCE = read('tools/verify-entry-tunnel-priority.mjs')
+// 旧版默认 cookie 文件名只作禁串；拆开构造，避免它本身以字面量随包发布。
+const LEGACY_COOKIE_NAME = ['pk', 'cookies'].join('_')
+const LEGACY_COOKIE_RE = new RegExp(LEGACY_COOKIE_NAME, 'i')
+
+// 去掉宿主环境里可能存在的 POCKET_COOKIE_JAR，再由各用例显式注入，避免测试互相污染。
+function probeEnv(overrides = {}) {
+  const env = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.toUpperCase() === 'POCKET_COOKIE_JAR') continue
+    env[key] = value
+  }
+  for (const [key, value] of Object.entries(overrides)) env[key] = value
+  return env
+}
+
+function runProbe(args = [], envOverrides = {}) {
+  return spawnSync(process.execPath, [PROBE_TOOL, ...args], {
+    cwd: root,
+    env: probeEnv(envOverrides),
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 15000,
+  })
+}
+
+function makeProbeTempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'pocket-verify-entry-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('⑭a 无 env 且无第二参数：退出码 2，stderr 给用法与 POCKET_COOKIE_JAR 提示，stdout 为空', () => {
+  for (const args of [[], ['127.0.0.1:43128']]) {
+    const res = runProbe(args)
+    assert.equal(res.error, undefined, '输入缺失必须自己退出，不得超时或发起连接')
+    assert.equal(res.signal, null)
+    assert.equal(res.status, 2)
+    assert.equal(res.stdout, '', 'stdout 不得有输出，更不得有 cookie 值')
+    assert.match(res.stderr, /Usage:/)
+    assert.ok(res.stderr.includes('node tools/verify-entry-tunnel-priority.mjs [host] <cookie-jar>'), '用法必须给出 [host] <cookie-jar> 形式')
+    assert.ok(res.stderr.includes('POCKET_COOKIE_JAR=<path> node tools/verify-entry-tunnel-priority.mjs [host]'), '用法必须给出环境变量形式')
+    assert.match(res.stderr, /missing cookie jar path/)
+    assert.ok(!LEGACY_COOKIE_RE.test(res.stderr), 'stderr 不得出现旧版默认 cookie 文件或旧硬编码路径')
+  }
+})
+
+test('⑭b 空白 CLI 第二参数与空白 env 都视为未提供：同样给用法并退出 2', () => {
+  const cases = [
+    { args: ['127.0.0.1:43128', '   '], env: {} },
+    { args: [], env: { POCKET_COOKIE_JAR: '   ' } },
+    { args: ['127.0.0.1:43128', '\t'], env: { POCKET_COOKIE_JAR: '' } },
+  ]
+  for (const { args, env } of cases) {
+    const res = runProbe(args, env)
+    assert.equal(res.error, undefined)
+    assert.equal(res.status, 2)
+    assert.equal(res.stdout, '')
+    assert.match(res.stderr, /Usage:/)
+    assert.match(res.stderr, /POCKET_COOKIE_JAR/)
+    assert.match(res.stderr, /missing cookie jar path/)
+    assert.ok(!LEGACY_COOKIE_RE.test(res.stderr))
+  }
+})
+
+test('⑭c CLI 第二参数为空白时按未提供处理，回退到 env', (t) => {
+  const dir = makeProbeTempDir(t)
+  const envPath = join(dir, 'env-fallback-missing.jar')
+  const res = runProbe(['127.0.0.1:43128', '   '], { POCKET_COOKIE_JAR: envPath })
+  assert.equal(res.status, 2)
+  assert.equal(res.stdout, '')
+  assert.match(res.stderr, /environment variable POCKET_COOKIE_JAR/)
+  assert.ok(res.stderr.includes(envPath), '回退到 env 后错误应指向 env 路径')
+  assert.doesNotMatch(res.stderr, /CLI argument/)
+  assert.ok(!LEGACY_COOKIE_RE.test(res.stderr))
+})
+
+test('⑭d 仅 env 指向不存在文件：非零退出，错误只提 env 路径，不出现旧默认', (t) => {
+  const dir = makeProbeTempDir(t)
+  const envPath = join(dir, 'env-missing.jar')
+  assert.equal(existsSync(envPath), false)
+  const res = runProbe([], { POCKET_COOKIE_JAR: envPath })
+  assert.equal(res.error, undefined)
+  assert.equal(res.status, 2)
+  assert.equal(res.signal, null)
+  assert.equal(res.stdout, '')
+  assert.ok(res.stderr.includes(envPath), `错误应点名 env 路径：${res.stderr}`)
+  assert.match(res.stderr, /environment variable POCKET_COOKIE_JAR/)
+  assert.match(res.stderr, /cannot read cookie jar/)
+  assert.ok(!LEGACY_COOKIE_RE.test(res.stderr), '不得回退或提及旧硬编码 cookie 文件/路径')
+  assert.doesNotMatch(res.stderr, /CLI argument/)
+})
+
+test('⑭e 同时给 env 与 CLI 第二参数（都指向不同不存在路径）：只报 CLI 路径，不提 env 路径', (t) => {
+  const dir = makeProbeTempDir(t)
+  const envPath = join(dir, 'env-loses.jar')
+  const cliPath = join(dir, 'cli-wins.jar')
+  const res = runProbe(['127.0.0.1:43128', cliPath], { POCKET_COOKIE_JAR: envPath })
+  assert.equal(res.error, undefined)
+  assert.equal(res.status, 2)
+  assert.equal(res.stdout, '')
+  assert.match(res.stderr, /CLI argument/)
+  assert.ok(res.stderr.includes(cliPath), `CLI 优先，错误应点名 CLI 路径：${res.stderr}`)
+  assert.ok(!res.stderr.includes(envPath), '选择了 CLI 时不得提及 env 路径')
+  assert.doesNotMatch(res.stderr, /POCKET_COOKIE_JAR/)
+  assert.ok(!LEGACY_COOKIE_RE.test(res.stderr))
+})
+
+test('⑭f env 指向存在且格式有效的 jar，而 CLI 第二参数不存在：仍按 CLI 路径报错，不读取也不泄露 env jar', (t) => {
+  const dir = makeProbeTempDir(t)
+  const envPath = join(dir, 'valid-env.jar')
+  const cliPath = join(dir, 'cli-missing.jar')
+  const sentinel = `cookie-${randomUUID()}`
+  writeFileSync(envPath, ['# Netscape HTTP Cookie File', `.example.test\tTRUE\t/\tFALSE\t0\tpocket_session\t${sentinel}`, ''].join('\n'), 'utf8')
+  const res = runProbe(['127.0.0.1:43128', cliPath], { POCKET_COOKIE_JAR: envPath })
+  assert.equal(res.error, undefined, 'CLI 路径优先且不存在，必须直接退出而不是改用 env 去连 CDP')
+  assert.equal(res.status, 2)
+  assert.equal(res.stdout, '')
+  assert.match(res.stderr, /CLI argument/)
+  assert.ok(res.stderr.includes(cliPath))
+  assert.ok(!res.stderr.includes(envPath), '不得提及被 CLI 压过的 env 路径')
+  assert.ok(!res.stderr.includes(sentinel), '不得打印 env jar 里的 cookie 值')
+  assert.ok(!res.stdout.includes(sentinel))
+})
+
+test('⑭g jar 无有效 Netscape 行：明确格式错误并退出，错误与输出都不含文件内容或哨兵值', (t) => {
+  const dir = makeProbeTempDir(t)
+  const jarPath = join(dir, 'malformed.jar')
+  const sentinel = `cookie-${randomUUID()}`
+  writeFileSync(jarPath, [
+    '# Netscape HTTP Cookie File',
+    `# ${sentinel} in a comment`,
+    `not-a-cookie-line ${sentinel}`,
+    `only\tsix\tfields\t${sentinel}\tFALSE\t0`,
+    `\tTRUE\t/\tFALSE\t0\t\t${sentinel}`,
+    '',
+  ].join('\n'), 'utf8')
+  const res = runProbe(['127.0.0.1:43128', jarPath])
+  assert.equal(res.error, undefined)
+  assert.equal(res.status, 2)
+  assert.equal(res.signal, null)
+  assert.equal(res.stdout, '')
+  assert.match(res.stderr, /no valid Netscape cookie line/)
+  assert.ok(res.stderr.includes(jarPath))
+  assert.ok(!res.stderr.includes(sentinel), '失败路径不得回显 jar 内容')
+  assert.ok(!res.stdout.includes(sentinel))
+  assert.ok(!LEGACY_COOKIE_RE.test(res.stderr))
+})
+
+test('⑭h 静态断言：工具不再内置本机 cookie 路径，路径只来自 CLI 第二参数或 POCKET_COOKIE_JAR', () => {
+  assert.ok(!LEGACY_COOKIE_RE.test(PROBE_SOURCE), '工具源码不得含旧 cookie 文件名或旧硬编码路径')
+  assert.doesNotMatch(PROBE_SOURCE, /\b[A-Za-z]:[\\/]/, '工具源码不得含盘符绝对路径（如 Windows 本机路径）')
+  assert.doesNotMatch(PROBE_SOURCE, /readFileSync\(\s*['"`]/, 'readFileSync 只能接调用方给的路径变量，不得接字面量')
+  assert.match(PROBE_SOURCE, /process\.env\.POCKET_COOKIE_JAR/)
+  assert.match(PROBE_SOURCE, /process\.argv\[3\]/)
+  assert.ok(PROBE_SOURCE.includes('node tools/verify-entry-tunnel-priority.mjs [host] <cookie-jar>'))
+  assert.ok(PROBE_SOURCE.includes('POCKET_COOKIE_JAR=<path> node tools/verify-entry-tunnel-priority.mjs [host]'))
+  assert.match(PROBE_SOURCE, /CLI second positional argument wins over POCKET_COOKIE_JAR/)
+  assert.match(PROBE_SOURCE, /contents are never printed/)
+})
+
+test('⑭i 静态断言：工具的所有输出语句都不引用 cookie 名称或值', () => {
+  const outputLines = PROBE_SOURCE.split('\n').filter((line) => /\b(?:console\.\w+|fs\.writeSync)\s*\(/.test(line))
+  assert.ok(outputLines.length > 0, '工具应有输出语句，扫描面不能为空')
+  for (const line of outputLines) {
+    assert.doesNotMatch(line, /\bcValue\b|\bcName\b/, `输出语句不得带 cookie 名称或值：${line}`)
+  }
 })
