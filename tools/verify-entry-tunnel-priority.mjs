@@ -1,13 +1,60 @@
+// Drive a local headless-Edge CDP session as a paired phone and measure entry latency.
+//
+// Usage:
+//   node tools/verify-entry-tunnel-priority.mjs [host] <cookie-jar>
+//   POCKET_COOKIE_JAR=<path> node tools/verify-entry-tunnel-priority.mjs [host]
+//
+// host is optional and defaults to 127.0.0.1:43128. The cookie jar path is required:
+// the second positional argument wins over the POCKET_COOKIE_JAR environment variable,
+// and blank values count as not provided. The jar must be a Netscape cookie jar file;
+// its path comes only from the caller and its contents are never printed.
 import fs from 'node:fs'
+
+const USAGE = [
+  'Usage:',
+  '  node tools/verify-entry-tunnel-priority.mjs [host] <cookie-jar>',
+  '  POCKET_COOKIE_JAR=<path> node tools/verify-entry-tunnel-priority.mjs [host]',
+  '',
+  'host is optional and defaults to 127.0.0.1:43128. The cookie jar path is required:',
+  'the CLI second positional argument wins over POCKET_COOKIE_JAR. The jar must be in',
+  'Netscape cookie jar format; its contents are never printed.',
+].join('\n')
+
+function exitWithError(message, code = 2) {
+  fs.writeSync(2, message.endsWith('\n') ? message : message + '\n')
+  process.exit(code)
+}
+
+const cliJar = (process.argv[3] || '').trim()
+const envJar = (process.env.POCKET_COOKIE_JAR || '').trim()
+if (!cliJar && !envJar) {
+  exitWithError(USAGE + '\nerror: missing cookie jar path; pass it as the second positional argument or set POCKET_COOKIE_JAR.')
+}
+const jarPath = cliJar || envJar
+const jarSource = cliJar ? 'CLI argument' : 'environment variable POCKET_COOKIE_JAR'
+
+let rawJar
+try {
+  rawJar = fs.readFileSync(jarPath, 'utf8').replace(/\r/g, '')
+} catch (err) {
+  exitWithError(`error: cannot read cookie jar from ${jarSource} at "${jarPath}": ${err.code || err.message}`)
+}
+const cookieLine = rawJar.split('\n').find((line) => {
+  if (!line || (line.startsWith('#') && !line.startsWith('#HttpOnly_'))) return false
+  const cols = line.split('\t')
+  return cols.length >= 7 && cols[0].length > 0 && cols[5].length > 0
+})
+if (!cookieLine) {
+  exitWithError(`error: cookie jar from ${jarSource} at "${jarPath}" has no valid Netscape cookie line (need at least 7 tab-separated fields with a cookie name); contents are not shown.`)
+}
+const parts = cookieLine.split('\t')
+const cName = parts[5], cValue = parts[6]
 
 const CDP = 'http://127.0.0.1:9224'
 const HOST = process.argv[2] || '127.0.0.1:43128'
 const isLocal = HOST.startsWith('127.0.0.1')
 const URL = (isLocal ? 'http://' : 'https://') + HOST
 const DOMAIN = HOST.split(':')[0]
-const jar = fs.readFileSync('C:/tmp/pk_cookies.txt', 'utf8').replace(/\r/g, '')
-const parts = jar.split('\n').find((l) => l.split('\t').length >= 7).split('\t')
-const cName = parts[5], cValue = parts[6]
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 class Cdp {
