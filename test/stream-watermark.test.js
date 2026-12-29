@@ -527,10 +527,13 @@ test('W taskState never reports running for a blank session', () => {
 
 test('W the sync wait is a centred full-screen overlay, not a wait row in the transcript', () => {
   const fn = extractFunction(js, 'syncOverlayHtml')
+  const markup = extractFunction(js, 'bootStepsMarkup')
   const esc = (s) => s
-  const L = { syncingMessages: '正在同步最新的消息' }
-  const row = new Function('esc', 'L', `${fn}; return syncOverlayHtml()`)(esc, L)
-  assert.match(row, /class="boot-step is-active"/, 'the pending sync renders as an active boot step')
-  assert.ok(row.includes(L.syncingMessages), 'and its label is L.syncingMessages, escaped')
+  const L = { syncingMessages: '正在同步最新的消息', bootList: '同步对话列表', bootLatest: '同步最新消息' }
+  const row = new Function('esc', 'L', `${markup}\n${fn}; return syncOverlayHtml()`)(esc, L)
+  assert.match(row, /class="boot-step is-active"/, 'the pending sync shares the two-row boot skeleton')
+  assert.equal((row.match(/class="boot-step(?: is-active| is-done)?"/g) || []).length, 2, 'two rows, same as #bootOverlay')
+  assert.ok(row.includes(L.bootList) && row.includes(L.bootLatest), 'both row labels come from the shared copy table')
+  assert.ok(row.includes(L.syncingMessages), 'and the card title stays L.syncingMessages, escaped')
   assert.match(row, /class="switch-overlay|class="card"/, 'inside a full-screen card, not an inline wait row in #messages')
 })

@@ -293,6 +293,8 @@ function harness({ bootPayload, keepFallback = false, bootState = null }) {
     helperS('bootLatestReady'),
     helperS('bootLatestN'),
     helperS('bootReceived'),
+    helperS('bootKn'),
+    helperS('bootRows'),
     tSaySrc,
     cardSource({ keepFallback }),
     'return {ovFail,tS,bootMark,tSay}',

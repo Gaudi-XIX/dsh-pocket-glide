@@ -266,7 +266,7 @@ function createBridge(options = {}) {
 const REAL_FUNCTIONS = [
   'esc', 'eventSeq', 'mergeEntries', 'windowEvents', 'rowStampOf',
   'transcriptHasContent', 'contentUp', 'odSet',
-  'syncOverlayHtml', 'setChatSyncState', 'showSyncOverlay', 'hideSyncOverlay', 'hideOverlayIfContent', 'showSyncOverlayFor',
+  'bootStepsMarkup', 'syncOverlayHtml', 'setChatSyncState', 'showSyncOverlay', 'hideSyncOverlay', 'hideOverlayIfContent', 'showSyncOverlayFor',
   'clearTranscript', 'showTranscriptRetry', 'retryTranscriptLoad', 'transcriptSlotLabel',
   'paintMessages', 'paintInstantHistory', 'paintInstantSession',
   'clearSkeletonWatchdog', 'armSkeletonWatchdog',
@@ -275,6 +275,7 @@ const REAL_FUNCTIONS = [
 
 const SANDBOX_SRC = `
   const $ = (id) => els[id] || null
+  const chatSyncRows=()=>{}
   const startTurnStatusTimer=()=>{},stopTurnStatusTimer=()=>{}
   let activeSession=null, poll=null, streamConnected=false, streamEvents=[], olderEvents=[], streamProjections={}
   let streamRevision=0, streamSnapshotReady=opts.streamSnapshotReady||Promise.resolve(true)
@@ -615,7 +616,8 @@ test('验收4 永不返回：20s 在统一遮罩给失败态与重试，点重�
   assert.equal(sb.bridge.historyEntries.length, requestsBefore, 'retry while the old job runs reuses it: no new request')
   assert.equal(sb.bridge.pendingHistory.size, 1, 'pending session.history stays at 1')
   assert.equal(sb.els.syncOverlay.hidden, false, 'retry stays in the unified overlay')
-  assert.equal(visiblePanel(sb), 'loading', 'retry returns the overlay to its loading panel')
+  assert.equal(visiblePanel(sb), undefined, 'retry hides all extra panels and returns to the shared two-row waiting state')
+  assert.ok(sb.els.syncOverlay.innerHTML.includes(L.bootList) && sb.els.syncOverlay.innerHTML.includes(L.bootLatest), 'the two-row rail carries the waiting state')
   assert.equal(sb.timers.pending(), 1, 'retry re-arms the same watchdog chain')
   assert.equal(sb.getState().lastTranscriptErr, null, 'the retry branch clears the stored transcript error')
   assert.equal(sb.getState().clearCalls, 1, 'the retry branch clears the transient chat error')

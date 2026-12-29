@@ -1,5 +1,5 @@
-// 收卡门验收（2026-12-24 ui-sync-flow-ready；2026-12-26 两行卡口径）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
-// 冷启动卡只有两行 .boot-step：行1「同步对话列表→已同步」、行2「同步最新消息→已同步 N 条消息」。
+// 收卡门验收（2026-12-24 ui-sync-flow-ready；2026-12-30 K/N 口径）：真出货卡段 + 真尾巴模块函数 + 假桥/假时钟/假 DOM。
+// 冷启动卡只有两行 .boot-step：行1「同步对话列表→已同步 K/N 个对话」、行2「同步最新消息→已同步 X 条消息」。
 // 放行只认 visibleRowsReady（gR）：每个 bootVisible 行都有最新批（tFresh 不要求 full 或 tailSettled）即完成，
 // gR 成立后约 350ms dwell 收卡；不再有四行 n/m、fillTotal、阶梯满格。
 import test from 'node:test'
@@ -8,6 +8,7 @@ import { renderMobilePage, bootPocketRows, bootStepsMarkup } from '../lib/pages.
 
 const SHIPPED = renderMobilePage({ locale: 'zh', boot: null })
 const L = JSON.parse(SHIPPED.match(/^const L=(\{.*\});/m)[1])
+const KNL = (k, n) => L.receivedKn.replace('{k}', String(k)).replace('{n}', String(n))
 
 function extractFunction(source, name) {
   const start = source.indexOf(`function ${name}(`)
@@ -175,11 +176,11 @@ test('冷开 84 行：两行固定首帧都在；10 预载不够，补 60+14 全
     assert.equal(h.overlay.hidden, false, '卡出生可见')
     assert.equal(h.steps.length, 2, '主位固定两行')
     assert.deepEqual(h.steps.map((s) => s.spec.key), ['list', 'latest'], '两行：同步对话列表 / 同步最新消息')
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), ['已同步', '已同步 10 条消息'], '首帧：行1 已同步；行2 进行中已同步 10 条消息')
-    assert.equal(h.steps[0].row._done, true, '行 1 完成')
-    assert.equal(h.steps[1].row._active, true, '行 2 唯一 is-active')
-    assert.equal(h.steps.filter((s) => s.row._active).length, 1, '同一刻最多一行 is-active')
-    const staticMarkup = bootStepsMarkup(true)
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [KNL(10, 84), '已同步 10 条消息'], '首帧：行1 10/84；行2 进行中已同步 10 条消息')
+    assert.equal(h.steps[0].row._done, false, '行 1 进行中')
+    assert.equal(h.steps[1].row._active, true, '行 2 is-active')
+    assert.equal(h.steps.filter((s) => s.row._active).length, 2, '名单落地后两行同刻 is-active')
+    const staticMarkup = bootStepsMarkup([L.bootList, L.bootLatest], (s) => s)
     assert.equal((staticMarkup.match(/class="boot-step[ "]/g) || []).length, 2, '静态骨架也是两行 .boot-step')
     assert.equal((staticMarkup.match(/is-active/g) || []).length, 1, '静态首帧只有行 1 is-active')
     assert.equal((staticMarkup.match(/>—</g) || []).length, 2, '静态首帧两行都是 —')
@@ -201,7 +202,7 @@ test('冷开 84 行：两行固定首帧都在；10 预载不够，补 60+14 全
     h.tick(350)
     assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
     assert.equal(h.releaseFrames.length, 1, '只放行一次')
-    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行同格式、无 active')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(84, 84), L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行同格式、无 active')
     assert.equal(h.steps.every((s) => s.row._done), true, '两行都 is-done（旧版删除线，无对勾）')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.ok(rel, '收卡必须上报 bootRelease')
@@ -234,7 +235,7 @@ test('热开缓存命中（ovInHand 真）但只有 10/84 尾巴：一样补到 
     assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 350ms dwell')
     h.tick(350)
     assert.equal(h.overlay.hidden, true, '全新鲜并稳定后 dwell 收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '暖开放行帧同样两行')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(84, 84), L.receivedN.replace('{n}', '84')], active: 0 }, '暖开放行帧同样两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'inhand', '统一门保留暖开来源作为诊断触发出口')
     assert.equal(rel.detail.fresh, 84)
@@ -280,7 +281,7 @@ test('逐行非终态失败累计 3 次：卡内出现唯一 #bootFail 失败块
     assert.equal(h.overlay.hidden, false, '重试后先稳定定稿')
     h.tick(350)
     assert.equal(h.overlay.hidden, true, '84 行就绪并稳定 → dwell 后收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '重试放行帧两行')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(84, 84), L.receivedN.replace('{n}', '84')], active: 0 }, '重试放行帧两行')
     assert.equal(h.failureDiv, null, '离开失败态后失败块被移除，按钮不可再命中')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true)
@@ -343,7 +344,7 @@ test('小数据集真同步完：首帧即收卡（不等阶梯拍子），不�
     assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
     h.tick(350)
     assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '3')], active: 0 }, '放行帧两行同格式')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(3, 3), L.receivedN.replace('{n}', '3')], active: 0 }, '放行帧两行同格式')
     h.tick(1000)
     assert.equal(h.overlay.hidden, true, '无后续重开')
   } finally { h.stop() }
@@ -362,7 +363,7 @@ test('夹具：84 行全预载即全部新鲜 → gR 成立、350ms dwell 收卡
     assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
     h.tick(350)
     assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(84, 84), L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
     const rel = h.beacons.find((b) => b.tag === 'bootRelease')
     assert.equal(rel.detail.trigger, 'ladder')
     h.tick(5000)
@@ -378,14 +379,14 @@ test('夹具（门循环路径）：10 预载 → 补完 74 行即收卡，不�
     await start(h)
     await micro(80)
     assert.equal(h.calls.length, 8, '门照常补完 6+2 批')
-    assert.deepEqual(initial, ['已同步', '已同步 10 条消息'], '首帧：行1 已同步；行2 进行中已同步 10 条消息')
+    assert.deepEqual(initial, [KNL(10, 84), '已同步 10 条消息'], '首帧：行1 10/84；行2 进行中已同步 10 条消息')
     assert.equal(h.tStat().m, 0)
     assert.equal(h.overlay.hidden, false, '完成后先留 350ms dwell')
     h.tick(350)
     assert.equal(h.overlay.hidden, false, '稳定定稿后仍在 dwell')
     h.tick(350)
     assert.equal(h.overlay.hidden, true, 'gR 成立并稳定 → dwell 后收卡')
-    assert.deepEqual(h.releaseFrames[0], { rows: [L.received, L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(84, 84), L.receivedN.replace('{n}', '84')], active: 0 }, '放行帧两行')
     h.tick(5000)
     assert.equal(h.overlay.hidden, true)
   } finally { h.stop() }
@@ -455,12 +456,12 @@ test('行2 全生命周期：出生→点亮→N 9→11→稳定定稿→收卡�
   const record = (tag) => { const sn = snap(); snaps.push({ tag, row1: { ...sn[0] }, row2: { ...sn[1] }, hidden: h.overlay.hidden }); return sn }
   try {
     // 静态首帧（行1 is-active、行2 暗占位）由既有首帧测试钉住；这里记录脚本初始化后、首轮尾巴落定前的运行态出生点。
-    assert.deepEqual(snap(), [{ cls: 'is-done', text: '已同步', opacity: 0.6 }, { cls: 'is-active', text: '已同步 9 条消息', opacity: 1 }], '运行态出生：第一批预载 9 条已到，行1 已同步，行2 首次点亮写 9')
+    assert.deepEqual(snap(), [{ cls: 'is-active', text: KNL(2, 3), opacity: 1 }, { cls: 'is-active', text: '已同步 9 条消息', opacity: 1 }], '运行态出生：N=3、预载 2 个会话就绪写 2/3，行2 首次点亮写 9')
     record('birth')
     await start(h)
     await micro(40)
     let sn = record('first-batch-9')
-    assert.deepEqual(sn[0], { cls: 'is-done', text: '已同步', opacity: 0.6 }, '行1 保持完成')
+    assert.deepEqual(sn[0], { cls: 'is-active', text: KNL(2, 3), opacity: 1 }, '行1 保持进行中（s2 未到，K=2/3）')
     assert.deepEqual(rowLine(sn), { cls: 'is-active', text: '已同步 9 条消息', opacity: 1 }, '第一批到：仍是同一条 active 行，N 从 — 变 9')
     assert.equal(h.overlay.hidden, false, 's2 未到，不全成不收卡')
     for (const ms of [300, 300, 300, 5000]) h.tick(ms)
@@ -488,10 +489,10 @@ test('行2 全生命周期：出生→点亮→N 9→11→稳定定稿→收卡�
     h.tick(1)
     sn = record('hidden-700')
     assert.deepEqual(rowLine(sn), { cls: 'is-done', text: '已同步 11 条消息', opacity: 0.6 }, '收卡帧仍是定稿完成态')
-    assert.deepEqual(sn[0], { cls: 'is-done', text: '已同步', opacity: 0.6 })
+    assert.deepEqual(sn[0], { cls: 'is-done', text: KNL(3, 3), opacity: 0.6 })
     assert.equal(h.overlay.hidden, true, '稳定定稿 + dwell 合计 700ms 后收卡')
     assert.equal(h.releaseFrames.length, 1)
-    assert.deepEqual(h.releaseFrames[0], { rows: ['已同步', '已同步 11 条消息'], active: 0 }, '放行帧唯一：两行完成、零 active')
+    assert.deepEqual(h.releaseFrames[0], { rows: [KNL(3, 3), '已同步 11 条消息'], active: 0 }, '放行帧唯一：两行完成、零 active')
     h.tick(5000)
     sn = record('after-release')
     assert.deepEqual(rowLine(sn), { cls: 'is-done', text: '已同步 11 条消息', opacity: 0.6 }, '收卡后不再写、不再动状态')
@@ -515,10 +516,11 @@ test('行2 全生命周期：出生→点亮→N 9→11→稳定定稿→收卡�
     assert.equal(h.api.tS.frozenN, 11)
     const writes = h.bootTails.filter((e) => e.key === 'latest').map((e) => e.v)
     assert.deepEqual(writes, ['已同步 9 条消息', '已同步 11 条消息'], '行2 文本仅两次写入：9 到 11；完成/收卡不重复改写')
-    // 行1 运行态出生已完成（静态首帧亮态见首帧测试），此后始终完成不回头。
+    // 行1：出生起与行2 同刻 active，K 从 2 涨到 3，定稿后 done 并写 N/N，此后不回头。
     const r1 = snaps.map((x) => x.row1)
-    assert.deepEqual(r1.map((x) => x.cls), ['is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done', 'is-done'])
-    assert.deepEqual(r1.map((x) => x.opacity), [0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6])
+    assert.deepEqual(r1.map((x) => x.cls), ['is-active', 'is-active', 'is-active', 'is-active', 'is-active', 'is-done', 'is-done', 'is-done', 'is-done'])
+    assert.deepEqual(r1.map((x) => x.opacity), [1, 1, 1, 1, 1, 0.6, 0.6, 0.6, 0.6])
+    assert.deepEqual(r1.map((x) => x.text), [KNL(2, 3), KNL(2, 3), KNL(2, 3), KNL(3, 3), KNL(3, 3), KNL(3, 3), KNL(3, 3), KNL(3, 3), KNL(3, 3)], 'K 只增：2→3，定稿写 3/3')
     assert.equal(snaps.findIndex((x) => x.hidden), snaps.length - 2, '直到收卡帧才首次 hidden，之前全程可见')
     assert.equal(snaps[snaps.length - 1].hidden, true)
   } finally { h.stop() }
@@ -579,7 +581,7 @@ test('race-1 完整 84 行先落、迟到的 fast partial/deferred 7 行后到�
     assert.equal(h.api.tS.row1Done, true)
     assert.equal(h.api.tS.row2Done, true, '行2已定稿')
     assert.equal(h.api.tS.frozenN, 84)
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [L.received, L.receivedN.replace('{n}', '84')], '两行已完成同格式')
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [KNL(84, 84), L.receivedN.replace('{n}', '84')], '两行已完成同格式')
     const beforeTails = h.bootTails.slice()
     // 公网失败现场：慢的 fast boot 此刻才回包，内容仍是旧的 7 行 partial/deferred 快照。
     releaseFast({ ok: true, json: async () => fastSnapshot(rows, 7) })
@@ -594,7 +596,7 @@ test('race-1 完整 84 行先落、迟到的 fast partial/deferred 7 行后到�
     assert.equal(h.api.tS.row1Done, true, '行1保持完成')
     assert.equal(h.api.tS.row2Done, true, '行2定稿不回退')
     assert.equal(h.api.tS.frozenN, 84, '冻结读数不被清空')
-    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [L.received, L.receivedN.replace('{n}', '84')], '两行文本不回落为 —')
+    assert.deepEqual(h.steps.map((s) => s.cell.textContent), [KNL(84, 84), L.receivedN.replace('{n}', '84')], '两行文本不回落为 —')
     assert.deepEqual(h.bootTails, beforeTails, '迟到快照不产生任何行文本改写（无回退闪烁）')
     assert.equal(h.overlay.hidden, false, '仍在第二段 dwell，不因旧包提前收卡')
     assert.equal(h.beacons.filter((b) => b.tag === 'bootRelease').length, 0)

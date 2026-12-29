@@ -9,7 +9,7 @@
 // 的失败面。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mobilePageAssets } from '../lib/pages.js'
+import { bootStepsMarkup, mobilePageAssets } from '../lib/pages.js'
 
 const zh = mobilePageAssets({ locale: 'zh' })
 const en = mobilePageAssets({ locale: 'en' })
@@ -129,8 +129,8 @@ function fakeTimers() {
 }
 
 const PANEL_HTML = [
-  '<div data-chat-panel="loading"><div class="boot-step is-active"><span class="boot-step-label">' + L.syncingMessages + '</span></div></div>',
-  '<div data-chat-panel="slow" hidden><div class="boot-step is-active"><span class="boot-step-label">' + L.slowSyncing + '</span></div></div>',
+  '<div id="chatSyncRail" class="boot-steps show">' + bootStepsMarkup([L.bootList, L.bootLatest], (s) => s) + '</div>',
+  '<div data-chat-panel="slow" hidden><p>' + L.slowSyncing + '</p></div>',
   '<div data-chat-panel="error" hidden><p class="sync-error">' + L.chatFail + '</p><button type="button" class="older-row" data-reload="1">' + L.retry + '</button></div>',
   '<div data-chat-panel="stale" hidden><p class="sync-error">' + L.chatStale + '</p><button type="button" class="older-row" data-reload="1">' + L.retry + '</button></div>',
 ].join('')
@@ -143,7 +143,7 @@ function buildSlotSandbox(opts = {}) {
     innerHTML: OVERLAY_HTML,
     hidden: false,
     hasContent: false,
-    _panels: { loading: false, slow: true, error: true, stale: true },
+    _panels: { slow: true, error: true, stale: true },
     title: L.syncingMessages,
     querySelector(selector) {
       if (selector === '.message:not(.earlier-msg)') return box.hasContent ? { painted: true } : null
@@ -174,6 +174,7 @@ function buildSlotSandbox(opts = {}) {
     const $=()=>box;
     const markStreamSnapshot=()=>{};
     const hideSyncOverlay=()=>{box.hidden=true};
+    const chatSyncRows=()=>{};
     const odSet=()=>{};
     // The real loadHistory returns a promise, so the watchdog re-arms from a microtask.
     // The fake clock here is synchronous, so the stub's finally() runs inline: the chain
@@ -225,7 +226,7 @@ test('T4.1 stage 0 holds until 15s, then reveals the slow panel in place', () =>
   assert.ok(js.includes('esc(L.syncingMessages)'), 'stage 0 is still rendered by syncOverlayHtml')
   sandbox.armSkeletonWatchdog('s1')
   timers.advance(14999)
-  assert.equal(visiblePanel(box), 'loading', 'under 15s the loading panel stays visible')
+  assert.equal(visiblePanel(box), undefined, 'under 15s no extra panel appears; the shared two-row rail carries waiting')
   assert.equal(box.title, L.syncingMessages, 'and the title stays neutral')
   assert.equal(box.innerHTML, OVERLAY_HTML, 'the overlay markup is never rebuilt')
   timers.advance(1)

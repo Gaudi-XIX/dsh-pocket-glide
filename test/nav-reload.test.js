@@ -447,7 +447,7 @@ const syncOverlayWorld = (opts = {}) => {
     'subagentView', 'subagentCatalog', 'subagentExpanded', 'stopSubagentTicker',
     'resetOptimisticMessages', 'renderSubagentBar', 'syncPendingQuestion', 'streamDownNoticeShown',
     'noteStreamRecovery', 'titleRowsOnScreen', 'titleMissing', 'titlesWithin', 'renderWorkspaces', 'rt',
-    'resumeOnReturn', 'startListPoll', 'syncOverlayHtml', 'transcriptHasContent',
+    'resumeOnReturn', 'startListPoll', 'syncOverlayHtml', 'transcriptHasContent', 'chatSyncRows',
   ]
   const args = [
     0, document, $, noop, null, null, noop,
@@ -455,7 +455,7 @@ const syncOverlayWorld = (opts = {}) => {
     null, null, false, noop,
     noop, noop, noop, false,
     noop, () => [], () => [], () => Promise.resolve(), noop, noop,
-    noop, noop, () => '<div class="boot-steps"><div class="boot-step is-active"></div></div>', () => false,
+    noop, noop, () => "<div id=\"chatSyncRail\" class=\"boot-steps show\"><div class=\"boot-step is-active\"><span class=\"boot-step-label\">同步对话列表</span><span class=\"boot-tail\">—</span></div><div class=\"boot-step\"><span class=\"boot-step-label\">同步最新消息</span><span class=\"boot-tail\">—</span></div></div>", () => false, noop,
   ]
   const body = [
     sliceTo('function setChatSyncState(', 'function showSyncOverlay('),
@@ -473,7 +473,8 @@ test('W2 a session switch that has not painted shows the overlay at once', () =>
   api.setOwner('s1')
   api.showSyncOverlayFor('s2')
   assert.equal(overlay.hidden, false, 'the transcript belongs to the previous session, so the overlay lights up with no clock')
-  assert.match(overlay.innerHTML, /boot-steps/, 'the shipped-empty box is filled with the sync copy, never left blank')
+  assert.equal((overlay.innerHTML.match(/class="boot-step(?: is-active)?"/g) || []).length, 2, 'two-row shared skeleton')
+  assert.ok(overlay.innerHTML.includes('同步对话列表') && overlay.innerHTML.includes('同步最新消息'), 'filled with both row labels, never left blank')
 })
 
 test('W2 a same-session re-entry never covers a painted transcript', () => {

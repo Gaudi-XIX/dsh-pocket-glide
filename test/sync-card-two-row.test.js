@@ -120,7 +120,7 @@ function fakeClock() {
   }
   return { set, clear, tick }
 }
-function renderSandbox() {
+function renderSandbox(rowsArg) {
   const tSdecl = JS.match(/const tS=(\{[^;]*\});/)[1]
   const body = [
     'const L=LBL;',
@@ -140,11 +140,13 @@ function renderSandbox() {
     extractFunction(JS, 'bootLatestReady'),
     extractFunction(JS, 'bootLatestN'),
     extractFunction(JS, 'bootReceived'),
+    extractFunction(JS, 'bootKn'),
+    extractFunction(JS, 'bootRows'),
     extractFunction(JS, 'seedLatestKeys'),
     'const tailFailed={};let connectionMode="lan",tNet=false,bwp=false,bootListPartial=false,tListDeferred=false,tHold=false,tGate=true;const ovPendIds=[];',
     extractFunction(JS, 'tStat'), extractFunction(JS, 'tSyncNow'),
     extractFunction(JS, 'tSay'),
-    'return { tS, tSay, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys };',
+    'return { tS, tSay, tSyncNow, tailCache, tailArmedAt, tailReadyAt, tailSettled, latestKeys, setLr:(v)=>{lr=v}, addRow:(x)=>{ROWS.push(x)}, dropRow:(id)=>{const i=ROWS.findIndex(r=>r.sessionId===id);if(i>=0)ROWS.splice(i,1)} };',
   ].join('\n')
   const mkRow = () => {
     const tail = { textContent: '—' }
@@ -156,40 +158,132 @@ function renderSandbox() {
   const r1 = mkRow(), r2 = mkRow()
   const ov = { querySelectorAll: (sel) => (sel === '.boot-step' ? [r1, r2] : []) }
   const $ = (id) => (id === 'bootOverlay' ? ov : null)
-  const rows = [{ sessionId: 'a', updatedAt: 1, projections: { asOfSeq: 10 } }]
+  const rows = rowsArg || [{ sessionId: 'a', updatedAt: 1, projections: { asOfSeq: 10 } }]
   const clock = fakeClock()
   const api = new Function('$', 'ROWS', 'LBL', 'setTimeout', 'clearTimeout', body)($, rows, L, clock.set, clock.clear)
   return { api, r1, r2, rows, tick: clock.tick }
 }
 
-test('tSay：行1「已同步」、行2「已同步 N 条消息」，N 只增、行2定稿后冻结；同刻最多一行 active', () => {
+const kn = (k, n) => L.receivedKn.replace('{k}', String(k)).replace('{n}', String(n))
+
+test('tSay：名单落地前只行1亮；落地冻结 N、行1 报 K/N，行2 报 X；稳定 350ms 后两行一起 done', () => {
   const s = renderSandbox()
   s.api.tS.on = 1
-  s.api.latestKeys.set('a', new Set(['k1', 'k2', 'k3']))
+  // 名单未落地（landing rows 还没齐）：两行都 —，只有行1 active
+  s.api.setLr(-1)
   s.api.tSay()
-  assert.equal(s.r1.done, true, '行1（landing 已渲染）定稿')
-  assert.equal(s.r1._tail.textContent, L.received, '行1 写「已同步」')
-  assert.equal(s.r2.active, true, '行2 进行中亮着')
-  assert.equal(s.r2.done, false)
-  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '行2 显示已同步 3 条消息')
-  assert.ok(!(s.r1.active && s.r2.active), '同刻最多一行 active')
-  // 最新批到达：先连续稳定 350ms 才把行2定稿（不稳定中间读数不当完成承诺）
+  assert.equal(s.r1.active, true, '行1 出生即亮')
+  assert.equal(s.r1.done, false)
+  assert.equal(s.r1._tail.textContent, '—', '名单落地前行1 是 —')
+  assert.equal(s.r2.active, false, '行2 未开始')
+  assert.equal(s.r2._tail.textContent, '—')
+  // 名单落地：N 冻结为本次可见会话数（1），K 从 0 起，两行同刻 active
+  s.api.setLr(1)
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 1), '行1 报 K/N')
+  assert.equal(s.r2.active, true, '行2 同时进行中')
+  assert.equal(s.r2._tail.textContent, '—', 'X=0 时行2 仍是 —')
+  assert.ok(s.r1.active && s.r2.active, '两行可同刻 active')
+  // K 随 bootLatestReady 递增；X 同时报已同步消息数
+  s.api.latestKeys.set('a', new Set(['k1', 'k2', 'k3']))
   s.api.tailCache.set('a', { filled: true })
   s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
   s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(1, 1), 'K 涨到 1')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), 'X 报已同步消息数')
   assert.equal(s.r2.done, false, '刚齐还未稳定，不立即划完成')
-  assert.equal(s.r2.active, true, '确认期间仍是同一条 active 行')
   s.tick(349)
   assert.equal(s.r2.done, false, '349ms 未满不稳')
   s.tick(1)
-  assert.equal(s.r2.done, true, '稳定 350ms 后行2定稿')
-  assert.equal(s.r2.active, false, '定稿后不再 active')
-  // 定稿后迟到消息不改变 N、不回 active
+  assert.equal(s.r1.done, true, '稳定后行1 与行2 一起完成')
+  assert.equal(s.r2.done, true)
+  assert.equal(s.r1.active || s.r2.active, false, '完成后两行都不再 active')
+  assert.equal(s.r1._tail.textContent, kn(1, 1), '行1 完成时写 N/N')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'))
+  // 完成后迟到消息不改变两行读数
   for (const k of ['k4', 'k5']) s.api.latestKeys.get('a').add(k)
   s.api.tSay()
-  assert.equal(s.r2.done, true, '定稿后不回 active')
-  assert.equal(s.r2.active, false)
-  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), 'N 冻结，迟到消息不涨')
+  assert.equal(s.r1._tail.textContent, kn(1, 1), 'N/N 不回退也不变')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), 'X 冻结，迟到消息不涨')
+})
+
+test('冻结 N：名单落地后行变多、重试都不涨 N；K 只数冻结名单', () => {
+  const s = renderSandbox()
+  s.api.tS.on = 1
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 1), '落地即冻结 N=1')
+  s.api.addRow({ sessionId: 'b', updatedAt: 1, projections: { asOfSeq: 20 } })
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 1), '行变多 N 不涨')
+  // 名单外的行就绪不算 K
+  s.api.latestKeys.set('b', new Set(['x']))
+  s.api.tailCache.set('b', { filled: true }); s.api.tailArmedAt.b = 20; s.api.tailReadyAt.b = 20
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 1), '名单外的就绪不涨 K')
+  // 重试：清本轮账本、K 归零，N 不动
+  s.api.latestKeys.clear(); s.api.tailCache.clear()
+  delete s.api.tailArmedAt.a; delete s.api.tailArmedAt.b
+  s.api.tS.row1Done = false; s.api.tS.row2Done = false; s.api.tS.frozenN = null
+  s.api.tS.latestN = 0; s.api.tS.tK = 0; s.api.tS.hold1 = 1
+  s.api.tSay(); s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 1), '重试后 N 仍 1、K 归零')
+})
+
+test('异常消失的冻结行不卡死显示：其余行就绪稳定后两行一起 done，行1 仍写冻结 N/N', () => {
+  const s = renderSandbox()
+  s.api.tS.on = 1
+  s.api.addRow({ sessionId: 'b', updatedAt: 1, projections: { asOfSeq: 20 } })
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 2), '落地冻结 N=2')
+  s.api.latestKeys.set('a', new Set(['k1']))
+  s.api.tailCache.set('a', { filled: true }); s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(1, 2), '只有 a 就绪时 K=1')
+  s.api.dropRow('b')
+  s.api.tSay()
+  s.tick(350)
+  assert.equal(s.r2.done, true, '消失的冻结行不卡住放行')
+  assert.equal(s.r1.done, true)
+  assert.equal(s.r1._tail.textContent, kn(2, 2), '完成写冻结 N/N')
+})
+
+test('N=0：没有可见会话时行1 报 0/0，稳定后两行一起完成', () => {
+  const s = renderSandbox([])
+  s.api.tS.on = 1
+  s.api.tSay()
+  assert.equal(s.r1._tail.textContent, kn(0, 0), '空名单写 0/0')
+  assert.equal(s.r2.active, true)
+  assert.equal(s.r2._tail.textContent, '—')
+  s.tick(350)
+  assert.equal(s.r1.done, true)
+  assert.equal(s.r2.done, true)
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '0'), '0 条消息是真读数')
+})
+
+test('放行门不读显示计数：tSyncNow().all 与 K/N 冻结账本无关', () => {
+  const s = renderSandbox()
+  s.api.tS.on = 1
+  s.api.latestKeys.set('a', new Set(['k1']))
+  s.api.tailCache.set('a', { filled: true }); s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
+  assert.equal(s.api.tSyncNow().all, true, '行就绪即放行门成立')
+  s.api.tS.tK = 0
+  s.api.tS.tIds = []
+  assert.equal(s.api.tSyncNow().all, true, '把显示账本清空，放行门照样成立')
+})
+
+test('完成后条件回退：撤回 done，N 不回退、X 重新累计', () => {
+  const s = renderSandbox()
+  s.api.tS.on = 1
+  s.api.latestKeys.set('a', new Set(['k1']))
+  s.api.tailCache.set('a', { filled: true }); s.api.tailArmedAt.a = 10; s.api.tailReadyAt.a = 10
+  s.api.tSay(); s.tick(350)
+  assert.equal(s.r2.done, true)
+  s.api.addRow({ sessionId: 'b', updatedAt: 1, projections: { asOfSeq: 20 } })
+  s.api.tSay()
+  assert.equal(s.r2.done, false, '出现未就绪新行，撤回完成')
+  assert.equal(s.r1.done, false)
+  assert.equal(s.r1._tail.textContent, kn(1, 1), 'N 不回退、K 仍 1')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '1'), 'X 仍按已收到报数')
 })
 
 // ── §三 4：打开对话不再等满屏 ──────────────────────────────────────────────
@@ -213,7 +307,7 @@ function absorbSandbox() {
     extractFunction(JS, 'visibleMessages'), extractFunction(JS, 'orderUserBubblesByTime'), extractFunction(JS, 'isMessageRow'), extractFunction(JS, 'messageKeys'),
     'const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=40;',
     'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailFailed={},tailSettled={};let latestKeys=new Map();',
-    'let tHold=false,tGate=false;const sessionSummaries=ROWS;const trimTo=p=>p;const saveTailBase=()=>{};const tailBaseHas=()=>false;const noteSessionMessageAt=()=>{};const syncRowClock=()=>{};const refreshUnreadBadges=()=>{};',
+    'let tHold=false,tGate=false,activeSession=null;const sessionSummaries=ROWS;const trimTo=p=>p;const saveTailBase=()=>{};const tailBaseHas=()=>false;const noteSessionMessageAt=()=>{};const syncRowClock=()=>{};const refreshUnreadBadges=()=>{};',
     extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'extractTail'), extractFunction(JS, 'tailPack'), extractFunction(JS, 'seedLatestKeys'), extractFunction(JS, 'absorbTail'),
     'return { absorbTail, tailCache, tailArmedAt, tailReadyAt, latestKeys };',
   ].join('\n')
@@ -263,8 +357,8 @@ test('bootVisibleIds：与 tStat 同一套过滤，noSync 只排非 BOT，st<=0 
 })
 
 // ── §三 6：重试清空本轮计数与行状态，回到 —，重新取数 ───────────────────────
-test('重试：清空 latestKeys/行状态，两行回到 —、行1重新点亮；再取数后 N 从 0 重新累计', () => {
-  for (const needle of ['latestKeys=new Map()', 'tS.hold1=1', 'tS.row2Done=false', 'tS.row1Done=false', 'tailCache.delete(_id)']) {
+test('重试：清空 latestKeys/K，两行回到 —、行1重新点亮；N 冻结不动，X 从 0 重新累计', () => {
+  for (const needle of ['latestKeys=new Map()', 'tS.tK=0', 'tS.hold1=1', 'tS.row2Done=false', 'tS.row1Done=false', 'tailCache.delete(_id)']) {
     assert.ok(JS.indexOf(needle) > -1, '重试处理器必须清账：' + needle)
   }
   const s = renderSandbox()
@@ -275,16 +369,17 @@ test('重试：清空 latestKeys/行状态，两行回到 —、行1重新点亮
   // 模拟重试：清空本轮账本与可见行缓存，hold1 让本次 tSay 不把行1直接判完成
   s.api.latestKeys.clear()
   s.api.tailCache.clear(); delete s.api.tailArmedAt.a; delete s.api.tailReadyAt.a
-  s.api.tS.row1Done = false; s.api.tS.row2Done = false; s.api.tS.frozenN = null; s.api.tS.latestN = 0; s.api.tS.hold1 = 1
+  s.api.tS.row1Done = false; s.api.tS.row2Done = false; s.api.tS.frozenN = null; s.api.tS.latestN = 0; s.api.tS.tK = 0; s.api.tS.hold1 = 1
   s.api.tSay()
   assert.equal(s.r1.active, true, '行1 重新点亮')
   assert.equal(s.r1.done, false)
   assert.equal(s.r1._tail.textContent, '—', '行1 回到 —')
   assert.equal(s.r2.active, false, '行2 不亮')
   assert.equal(s.r2._tail.textContent, '—', '行2 回到 —')
-  // 下一拍重新取数：行1 完成，行2 亮起但 N=0 仍显示 —
+  // 下一拍重新取数：名单已落过，N 沿用冻结值，K 从 0 起
   s.api.tSay()
-  assert.equal(s.r1.done, true, '行1 再次完成')
+  assert.equal(s.r1.done, false, '行1 要等行2 定稿才 done')
+  assert.equal(s.r1._tail.textContent, kn(0, 1), '行1 报 K/N（N 不因重试上涨）')
   assert.equal(s.r2.active, true, '行2 重新点亮')
   assert.equal(s.r2._tail.textContent, '—', '尚无新消息时行2 仍 —')
   // 新一批到达：N 从 0 重新累计；稳定 350ms 后定稿
@@ -306,13 +401,13 @@ function hydrationSandbox(cached) {
   const ls = { getItem: (k) => (k === 'dsh_pocket_tail_base' ? JSON.stringify(cached) : null), setItem() {} }
   const tSdecl = JS.match(/const tS=(\{[^;]*\});/)[1]
   const body = [
-    'const L={};const turnRetryMax=new Map();const jr=new Set();',
+    'const L=' + JSON.stringify(L) + ';const turnRetryMax=new Map();const jr=new Set();',
     extractFunction(JS, 'turnKeyOf'), extractFunction(JS, 'stepKey'), extractFunction(JS, 'contentBlocks'), extractFunction(JS, 'eventSeq'),
     extractFunction(JS, 'visibleMessages'), extractFunction(JS, 'orderUserBubblesByTime'), extractFunction(JS, 'isMessageRow'), extractFunction(JS, 'messageKeys'),
     'const TAIL_CACHE_MAX=128,TAIL_TEXT_LIMIT=160,TAIL_PACK_MAX=40,TAIL_BASE_KEY="dsh_pocket_tail_base";',
     'const tailCache=new Map(),tailArmedAt={},tailReadyAt={},tailDom={},tailSettled={};let latestKeys=new Map();let lr=1;',
     'const sessionSummaries=ROWS;const noSyncIds=new Set();const titleRowsOnScreen=(bot)=>bot?[]:ROWS;const localStorage=LS;',
-    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'tFresh'), extractFunction(JS, 'tCan'), extractFunction(JS, 'bootVisibleIds'), extractFunction(JS, 'bootLatestReady'), extractFunction(JS, 'bootLatestN'), extractFunction(JS, 'bootReceived'), extractFunction(JS, 'seedLatestKeys'),
+    extractFunction(JS, 'rowStampOf'), extractFunction(JS, 'tFresh'), extractFunction(JS, 'tCan'), extractFunction(JS, 'bootVisibleIds'), extractFunction(JS, 'bootLatestReady'), extractFunction(JS, 'bootLatestN'), extractFunction(JS, 'bootReceived'), extractFunction(JS, 'bootKn'), extractFunction(JS, 'bootRows'), extractFunction(JS, 'seedLatestKeys'),
     'const tS=' + tSdecl + ';',
     'const tailFailed={};let connectionMode="lan",tNet=false,bwp=false,bootListPartial=false,tListDeferred=false,tHold=false,tGate=true;const ovPendIds=[];',
     extractFunction(JS, 'tStat'), extractFunction(JS, 'tSyncNow'),

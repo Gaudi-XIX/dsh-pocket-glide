@@ -63,8 +63,11 @@ test('会话内同步遮罩四态文案与旧 .boot-step 转圈', () => {
   assert.ok(js.indexOf('function syncOverlayHtml(){') > -1)
   assert.ok(js.indexOf('chatSyncTitle') > -1)
   assert.ok(js.indexOf('data-chat-panel') > -1)
-  assert.ok(js.indexOf('Curiouser and curiouser!') > -1)
-  assert.ok(js.indexOf('class="boot-step is-active"') > -1)
+  assert.ok(BOOT.indexOf('Curiouser and curiouser!') > -1, '唯一一枚 Logo 台词留在冷启动卡 DOM')
+  assert.equal(js.indexOf('Curiouser and curiouser!'), -1, '会话内同步页不生成第二枚 Logo')
+  assert.ok(js.indexOf('function bootStepsMarkup(') > -1 && js.indexOf('function bootRows(') > -1 && js.indexOf('function chatSyncRows(') > -1, '两处同步卡共用行骨架与行状态')
+  assert.ok(js.indexOf('bootStepsMarkup([L.bootList,L.bootLatest],esc)') > -1, '会话内同步页复用冷启动行骨架')
+  assert.ok(js.indexOf("querySelector('.brand')") > -1, '显示时搬移同一枚 Logo DOM')
   assert.equal(/#syncOverlay\{[^}]*pointer-events:none/.test(ASSETS.css), false, '#syncOverlay 显示时挡住下面交互')
 })
 

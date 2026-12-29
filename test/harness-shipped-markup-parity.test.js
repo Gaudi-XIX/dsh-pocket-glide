@@ -65,6 +65,8 @@ function injectionHarness(html, initialHtml) {
   const L = JSON.parse(script.match(/^const L=(\{.*\});/m)[1])
   const body = [
     extractFunction(script, 'esc'),
+    extractFunction(script, 'bootStepsMarkup'),
+    'const chatSyncRows=()=>{};',
     extractFunction(script, 'syncOverlayHtml'),
     extractFunction(script, 'setChatSyncState'),
     'const transcriptHasContent=()=>false;',
@@ -105,7 +107,8 @@ test('出货回退成自带 card 时：解析桩被守卫挡住，旧手写空�
   const ok = injectionHarness(HTML, innerHtmlOf('syncOverlay', HTML))
   ok.api.showSyncOverlay()
   assert.equal(ok.box.writes.length, 1, '出货为空时注入照常发生')
-  assert.match(ok.box.innerHTML, /class="boot-step is-active"/, '转圈步必须是激活态')
+  assert.match(ok.box.innerHTML, /class="boot-step is-active"/, '共享骨架首行是激活态')
+  assert.ok(ok.box.innerHTML.includes(ok.L.bootList) && ok.box.innerHTML.includes(ok.L.bootLatest), '两行名从共享骨架来')
 })
 
 // 源码守卫：把「整函数替换」「手写空串初值」这两种回退挡在提交前。

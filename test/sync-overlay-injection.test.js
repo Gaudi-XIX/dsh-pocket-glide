@@ -74,7 +74,29 @@ function overlayElement() {
 
 function overlayHarness(initialHtml) {
   let current = initialHtml
-  const box = { hidden: true, writes: [], querySelector: () => null }
+  const brand = { className: 'brand' }
+  const bootOverlay = { querySelector: (sel) => (sel === '.brand' ? brand : null) }
+  const tails = [{ textContent: '—' }, { textContent: '—' }]
+  const rows = tails.map((tail, i) => {
+    const row = { _active: i === 0, _done: false,
+      querySelector: (sel) => (sel === '.boot-tail' ? tail : null),
+      classList: { toggle(n, on) { if (n === 'is-active') row._active = !!on; else if (n === 'is-done') row._done = !!on } } }
+    return row
+  })
+  const panels = { slow: true, error: true, stale: true }
+  const box = {
+    hidden: true, writes: [], children: [],
+    insertBefore(node) { this.children.unshift(node) },
+    querySelector(sel) { return sel === '.brand' ? this.children.find((c) => c.className === 'brand') || null : null },
+    querySelectorAll(sel) {
+      if (sel === '.boot-step') return rows
+      if (sel === '[data-chat-panel]') return Object.keys(panels).map((name) => ({
+        getAttribute: (k) => (k === 'data-chat-panel' ? name : null),
+        get hidden() { return panels[name] }, set hidden(v) { panels[name] = !!v },
+      }))
+      return []
+    },
+  }
   // 真实 DOM 的 innerHTML 初值就是出货 markup 里读出来的那一串；setter 顺带记写入次数。
   Object.defineProperty(box, 'innerHTML', {
     get: () => current,
@@ -83,21 +105,31 @@ function overlayHarness(initialHtml) {
   const labels = SCRIPT.match(/^const L=(\{.*\});/m)
   assert.ok(labels, 'the shipped script must carry the `const L={...}` label table')
   const L = JSON.parse(labels[1])
+  const state = {
+    activeSession: 's1', latestKeys: new Map(), sessionSummaries: [{ sessionId: 's1', stamp: 1 }],
+    tailSettled: {}, tailArmedAt: {}, tailReadyAt: {}, tailCache: new Map(),
+    rowStampOf: (s) => (s && s.stamp) || 0, tFresh: () => null,
+  }
   const body = [
     extractFunction(SCRIPT, 'esc'),
+    extractFunction(SCRIPT, 'bootStepsMarkup'),
+    extractFunction(SCRIPT, 'bootKn'), extractFunction(SCRIPT, 'bootReceived'),
+    extractFunction(SCRIPT, 'bootRows'), extractFunction(SCRIPT, 'bootLatestReady'),
+    extractFunction(SCRIPT, 'chatSyncRows'),
     extractFunction(SCRIPT, 'syncOverlayHtml'),
     extractFunction(SCRIPT, 'setChatSyncState'),
     'const transcriptHasContent=()=>false;',
     extractFunction(SCRIPT, 'contentUp'),
     extractFunction(SCRIPT, 'showSyncOverlay'),
     extractFunction(SCRIPT, 'hideSyncOverlay'),
-    "const $=(id)=>(id==='syncOverlay'?box:null);",
-    'return {showSyncOverlay,hideSyncOverlay};',
+    "const $=(id)=>(id==='syncOverlay'?box:id==='bootOverlay'?bootOverlay:null);",
+    'return {showSyncOverlay,hideSyncOverlay,setChatSyncState,chatSyncRows,rows,tails,brand,state};',
   ].join('\n')
-  return { box, L, api: new Function('box', 'L', body)(box, L) }
+  const api = new Function('box', 'bootOverlay', 'L', 'state', 'rows', 'tails', 'brand', `with(state){${body}}`)(box, bootOverlay, L, state, rows, tails, brand)
+  return { box, L, api, rows, tails, brand, panels }
 }
 
-test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与转圈写进去', () => {
+test('出货 #syncOverlay 初始为空，显示时复用冷启动同一枚 Logo DOM 与两行共享骨架', () => {
   const { openTag, inner } = overlayElement()
   assert.match(openTag, /class="switch-overlay"/, 'the overlay keeps the full-screen switch-overlay styling')
   assert.match(openTag, /\shidden[\s>]/, 'the overlay ships hidden')
@@ -106,21 +138,27 @@ test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与�
     '',
     'shipped #syncOverlay must start empty: showSyncOverlay only fills it when innerHTML is falsy',
   )
+  // 两处走同一套行骨架与行状态函数，不再各自复制一份 HTML/文案逻辑。
+  assert.ok(SCRIPT.indexOf('function bootStepsMarkup(') > -1, 'two-row markup builder ships once')
+  assert.ok(SCRIPT.indexOf('function bootRows(') > -1, 'two-row state updater ships once')
+  assert.ok(extractFunction(SCRIPT, 'syncOverlayHtml').indexOf('bootStepsMarkup(') > -1, 'syncOverlayHtml reuses bootStepsMarkup')
+  assert.ok(extractFunction(SCRIPT, 'tSay').indexOf('bootRows(') > -1, 'tSay reuses bootRows')
+  assert.ok(extractFunction(SCRIPT, 'chatSyncRows').indexOf('bootRows(') > -1, 'chatSyncRows reuses bootRows')
+  assert.equal(extractFunction(SCRIPT, 'syncOverlayHtml').indexOf('transitionBrandRow'), -1, 'no second logo image is generated')
 
-  const { box, L, api } = overlayHarness(inner)
+  const { box, L, api, rows, tails, brand } = overlayHarness(inner)
+  assert.equal(L.bootList, '同步对话列表')
   assert.equal(L.syncingMessages, '正在同步最新消息')
 
   api.showSyncOverlay()
   assert.equal(box.hidden, false, 'showSyncOverlay must reveal the overlay')
-  assert.ok(
-    box.innerHTML.includes(L.syncingMessages),
-    `the revealed overlay must carry the syncing copy (${L.syncingMessages})`,
-  )
-  assert.match(box.innerHTML, /class="boot-step is-active"/, 'the spinner step must be active')
-  assert.ok(
-    box.innerHTML.includes('<span class="boot-step-label">' + L.bootLatest + '</span>'),
-    'loading row label reuses the task name (同步最新消息), not the panel title',
-  )
+  assert.ok(box.innerHTML.includes(L.syncingMessages), 'the revealed overlay carries the syncing copy')
+  assert.ok(box.innerHTML.includes(L.bootList) && box.innerHTML.includes(L.bootLatest), 'both row labels come from bootPocketRows')
+  assert.equal(box.innerHTML.indexOf('<img'), -1, 'no second <img> is injected')
+  assert.equal(box.children[0], brand, 'the one brand DOM node is moved from #bootOverlay, reused verbatim')
+  assert.equal((box.innerHTML.match(/class="boot-step(?: is-active| is-done)?"/g) || []).length, 2, 'two rows on the shared skeleton')
+  assert.equal(rows[0]._active && rows[1]._active, true, 'both rows active in loading')
+  assert.deepEqual(tails.map((t) => t.textContent), ['—', '—'], 'both tails start blank')
   const railToSlow = box.innerHTML.slice(
     box.innerHTML.indexOf('<div id="chatSyncRail"'),
     box.innerHTML.indexOf('<div data-chat-panel="slow"'),
@@ -140,16 +178,50 @@ test('出货 #syncOverlay 初始为空，showSyncOverlay 真把同步文案与�
     'the slow panel must close before the error panel: all three panels are direct children of .card',
   )
   assert.match(box.innerHTML, /class="card"/, 'the copy must sit in the full-screen card')
-  assert.match(box.innerHTML, /class="brand"/, 'the first row is the unified brand')
-  assert.match(box.innerHTML, /Curiouser and curiouser!/, 'the second row is the unified quote')
   assert.equal(box.writes.length, 1, 'injection happens once')
+
+  // 单会话作用域：X 只数当前会话真实消息键，K/N 与冷启动同一套格式（N=1）。
+  api.state.latestKeys.set('s1', new Set(['m1', 'm2', 'm3']))
+  api.state.tailSettled.s1 = 1
+  api.chatSyncRows()
+  assert.deepEqual(tails.map((t) => t.textContent), ['已同步 1/1 个对话', '已同步 3 条消息'], 'single-session K/N + X')
+  assert.equal(rows[0]._done && rows[1]._done, true, 'both rows done when ready')
+  assert.equal(rows[0]._active || rows[1]._active, false)
 
   api.showSyncOverlay()
   assert.equal(box.writes.length, 1, 'a second show must not rewrite the card')
+  assert.equal(box.children[0], brand, 'second show reuses the same brand node')
 
   api.hideSyncOverlay()
   assert.equal(box.hidden, true, 'hideSyncOverlay must hide it again')
   assert.ok(box.innerHTML.includes(L.syncingMessages), 'hiding keeps the injected card for the next open')
+})
+
+test('会话内慢速/失败/地址失效保留两行与重试，行计数只跟真实单会话数据走', () => {
+  const { inner } = overlayElement()
+  const { box, L, api, rows, tails, panels } = overlayHarness(inner)
+  api.showSyncOverlay()
+  api.state.latestKeys.set('s1', new Set(['m1', 'm2']))
+  api.chatSyncRows()
+  assert.deepEqual(tails.map((t) => t.textContent), ['—', '已同步 2 条消息'], '未就绪时行1 仍 —、行2 报真实 X')
+  assert.equal(rows[0]._active && rows[1]._active, true, '两行同刻进行中')
+  api.setChatSyncState('slow')
+  assert.equal(panels.slow, false, 'slow 面板出现')
+  assert.equal(panels.error && panels.stale, true, '慢速不提前显示重试面板')
+  assert.deepEqual(tails.map((t) => t.textContent), ['—', '已同步 2 条消息'])
+  api.setChatSyncState('error')
+  assert.equal(panels.error, false, 'error 面板出现')
+  assert.ok(box.innerHTML.includes(L.chatFail) && box.innerHTML.includes('data-reload="1"'), '失败有文案与重试')
+  api.setChatSyncState('stale')
+  assert.equal(panels.stale, false, 'stale 面板出现')
+  assert.ok(box.innerHTML.includes(L.chatStale) && box.innerHTML.includes('data-reload="1"'), '地址失效有文案与重试')
+  // 重试回到 loading：两行与真实 X 不回退
+  api.setChatSyncState('loading')
+  assert.equal(panels.slow && panels.error && panels.stale, true, '重试隐藏附加面板，回到两行等待')
+  api.state.tailSettled.s1 = 1
+  api.chatSyncRows()
+  assert.deepEqual(tails.map((t) => t.textContent), ['已同步 1/1 个对话', '已同步 2 条消息'])
+  assert.equal(rows[0]._done && rows[1]._done, true)
 })
 
 // openSession 的 finally 块原文（从 `}finally{` 起按大括号配平）。
