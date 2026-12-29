@@ -53,7 +53,7 @@ function makeHistoryBridge({ collector = null, hasMore = false } = {}) {
   const pageCalls = []
   bridge._pageCalls = pageCalls
   bridge.invokeHarness = async (endpoint, args) => {
-    assert.equal(endpoint, 'session/page')
+    assert.equal(endpoint, 'session/events')
     pageCalls.push(args.request)
     return { ok: true, value: { records: [userRecord('hello', Date.now())], hasMore } }
   }

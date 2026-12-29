@@ -386,7 +386,7 @@ test('buildMobileBoot includes tails for visible rows', async () => {
       { sessionId: 's2', updatedAt: now - 2000, projections: { asOfSeq: 8 } }
     ],
     invokeHarness: async (endpoint, args) => {
-      if (endpoint === 'session/page') {
+      if (endpoint === 'session/events') {
         const id = args.request.address.sessionId
         return {
           ok: true,
@@ -416,7 +416,7 @@ test('buildMobileBoot skips subagent rows from boot tail fetch', async () => {
       { sessionId: 'sub1', origin: 'subagent', updatedAt: now - 500, projections: { asOfSeq: 3 } }
     ],
     invokeHarness: async (endpoint, args) => {
-      if (endpoint === 'session/page') {
+      if (endpoint === 'session/events') {
         const id = args.request.address.sessionId
         if (id === 'sub1') pageCalledForSubagent = true
         return {
@@ -428,7 +428,7 @@ test('buildMobileBoot skips subagent rows from boot tail fetch', async () => {
     }
   })
   const payload = await bridge.buildMobileBoot()
-  assert.equal(pageCalledForSubagent, false, 'subagent session must not trigger session/page RPC')
+  assert.equal(pageCalledForSubagent, false, 'subagent session must not trigger session/events RPC')
   assert.ok(payload.tails.s1, 'visible row s1 is still fetched')
 })
 
@@ -438,7 +438,7 @@ test('collectSessionTails hits memory cache on repeated calls without RPC', asyn
   const bridge = makeBridge({
     items: [{ sessionId: 's1', updatedAt: now - 1000, projections: { asOfSeq: 5 } }],
     invokeHarness: async (endpoint) => {
-      if (endpoint === 'session/page') {
+      if (endpoint === 'session/events') {
         rpcCount++
         return {
           ok: true,
@@ -467,7 +467,7 @@ test('the tail cache is bounded and drops the oldest entry first', async () => {
   const bridge = makeBridge({
     items: [{ sessionId: 's1', updatedAt: now - 1000, projections: { asOfSeq: 5 } }],
     invokeHarness: async (endpoint) => {
-      if (endpoint === 'session/page') {
+      if (endpoint === 'session/events') {
         return {
           ok: true,
           value: { records: [{ seq: 1, type: 'assistant/message', data: { message: { content: [{ kind: 'text', text: 'hi' }] } } }] }
@@ -500,7 +500,7 @@ test('boot tail keeps the row seq and the newest message time of the preview pag
   const bridge = makeBridge({
     items: [{ sessionId: 's1', updatedAt: Date.now() - 5000, running: false, projections: { asOfSeq: 5000 } }],
     invokeHarness: async (endpoint, args) => {
-      if (endpoint !== 'session/page') return { ok: false }
+      if (endpoint !== 'session/events') return { ok: false }
       const max = Number(args?.request?.maxMessages ?? 0)
       return { ok: true, value: { records: max <= 24 ? records.slice(-2) : records, hasMore: false } }
     }

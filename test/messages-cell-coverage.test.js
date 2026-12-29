@@ -35,7 +35,7 @@ function makeBridge({ items = [], subCalled = null } = {}) {
   bridge.cachedSettings = async () => ({ ok: true, value: {} })
   bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
   bridge.invokeHarness = async (endpoint, args) => {
-    if (endpoint === 'session/page') {
+    if (endpoint === 'session/events') {
       const id = args?.request?.address?.sessionId
       if (subCalled && id === 'sub1') subCalled.called = true
       return {

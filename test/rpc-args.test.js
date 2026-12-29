@@ -3,7 +3,7 @@
 //
 // Root cause this file exists to keep fixed: `typeof NaN === 'number'` is true.
 // `session.history` used to read `maxMessages` / `beforeSeq` with that check and
-// nothing else, so NaN, -1, 1e9 and 1.5 all went out to the Host's `session/page`
+// nothing else, so NaN, -1, 1e9 and 1.5 all went out to the Host's `session/events`
 // verbatim (and the third fallback widened one again with `Math.max(max, 60)`) —
 // one RPC from a paired phone was enough to make the desktop serialise an
 // unbounded page.
@@ -29,7 +29,7 @@ const harnessWithCursor = {
     if (pathname === '/api/session/list') {
       return { ok: true, value: { items: [{ sessionId: 's1', projections: { asOfSeq: 10 } }] } }
     }
-    if (pathname === '/api/session/page') return { ok: true, value: { records: [], hasMore: false } }
+    if (pathname === '/api/session/events') return { ok: true, value: { records: [], hasMore: false } }
     return undefined
   },
 }
@@ -98,7 +98,7 @@ test('session.history out-of-window paging is a 400 and never reaches the Harnes
       assert.equal(body.ok, false)
       assert.equal(body.errorCode, '__bridge/invalid-arguments', 'a distinct code, not host prose')
       assert.deepEqual(
-        t.harness.records.calls.slice(before).filter((call) => call.url === '/api/session/page'),
+        t.harness.records.calls.slice(before).filter((call) => call.url === '/api/session/events'),
         [],
         `no Host page call for ${JSON.stringify(payload)}`
       )
@@ -118,7 +118,7 @@ test('JSON has no NaN: the wire sends null, and null keeps the documented defaul
     const cookie = await t.pairMobile()
     const res = await rpc(t, cookie, { method: 'session.history', payload: { sessionId: 's1', maxMessages: null } })
     assert.equal(res.status, 200)
-    const pages = t.harness.records.calls.filter((call) => call.url === '/api/session/page')
+    const pages = t.harness.records.calls.filter((call) => call.url === '/api/session/events')
     assert.ok(pages.length >= 1)
     assert.equal(pages[0].args.request.maxMessages, HISTORY_PAGE_DEFAULT_MESSAGES, 'default, not NaN, not unbounded')
     assert.ok(Number.isInteger(pages[0].args.request.maxMessages))
@@ -128,7 +128,7 @@ test('JSON has no NaN: the wire sends null, and null keeps the documented defaul
     assert.equal(withNullCursor.status, 200)
     assert.ok(
       t.harness.records.calls
-        .filter((call) => call.url === '/api/session/page')
+        .filter((call) => call.url === '/api/session/events')
         .every((call) => call.args.request.beforeSeq === undefined || Number.isInteger(call.args.request.beforeSeq)),
       'a null cursor never becomes a numeric one'
     )
@@ -144,7 +144,7 @@ test('a well-formed session.history still reaches the Harness with the same numb
     const cookie = await t.pairMobile()
     const res = await rpc(t, cookie, { method: 'session.history', payload: { sessionId: 's1', maxMessages: 25 } })
     assert.equal(res.status, 200)
-    const page = t.harness.records.calls.filter((call) => call.url === '/api/session/page')
+    const page = t.harness.records.calls.filter((call) => call.url === '/api/session/events')
     assert.ok(page.length >= 1, 'the accepted call does go through')
     assert.equal(page[0].args.request.maxMessages, 25)
     // The widened fallback is bounded too, whatever the client asked for.

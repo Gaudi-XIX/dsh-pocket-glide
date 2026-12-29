@@ -21,7 +21,7 @@ const respondOk = (pathname) => {
       },
     }
   }
-  if (pathname === '/api/session/page') {
+  if (pathname === '/api/session/events') {
     return {
       ok: true,
       value: {

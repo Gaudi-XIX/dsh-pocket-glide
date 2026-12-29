@@ -6,7 +6,7 @@
 //
 // 判据：
 //   ① 取不到标题的行不推（`sessionTitleOf` 四级字段全空 → 兜底「会话」）。
-//   ② Bot 会话只在它这一回合真的回给用户时才推：读 `session/page`，窗口内**存在**
+//   ② Bot 会话只在它这一回合真的回给用户时才推：读 `session/events`，窗口内**存在**
 //      `source.kind==='user'` 的 `user/message` 才推。判据是「存在」不是「最后一条」——
 //      同一回合里注入行（runtime-context / time-context / plugin:memory）可能排在用户行
 //      之后，位置说明不了任何事（`lib/bridge.js:801`：「The decision is the role,
@@ -73,7 +73,7 @@ function startWith(sent, items, clock, respond, botStatePath) {
     harnessOptions: {
       respond: (pathname) => {
         if (pathname === '/api/session/list') return { ok: true, value: { items } }
-        if (pathname === '/api/session/page') return respond ? respond() : undefined
+        if (pathname === '/api/session/events') return respond ? respond() : undefined
         return undefined
       }
     },
@@ -605,13 +605,13 @@ test('没被任何可见工作区认领的行不推（已归档也一样）', as
 })
 
 // ---------------------------------------------------------------------------
-// 回归（2026-12-23）：botTurnReachedUser 的 session/page 请求形状与 fail-open 口径。
+// 回归（2026-12-23）：botTurnReachedUser 的 session/events 请求形状与 fail-open 口径。
 // 旧实现 `{ ...base, ...window }` 缺 request 包裹，宿主一律回 gateway/arguments-invalid；
 // 且 anyReadSuccess 在 ok 检查之前就置真，导致全部读失败时误判成 false，重启后每次都
 // 记 `notify skipped (bot turn did not reach the user)`，所有 Bot 完成通知被跳过
 // （pocket 日志自 2026-12-23T11:45:51 起可见该现象）。
 // ---------------------------------------------------------------------------
-test('botTurnReachedUser：session/page 请求必须带 request 包裹、首请求为整轮窗形状', async () => {
+test('botTurnReachedUser：session/events 请求必须带 request 包裹、首请求为整轮窗形状', async () => {
   const sent = []
   const clock = { at: 1_000_000 }
   const t = await startWith(sent, [], clock, () => ({
@@ -628,8 +628,8 @@ test('botTurnReachedUser：session/page 请求必须带 request 包裹、首请�
   try {
     const result = await t.bridge.botTurnReachedUser({ sessionId: 's1', projections: { asOfSeq: 50 } })
     assert.equal(result, true, '读到 user/message 返回 true')
-    const pageCalls = t.harness.records.calls.filter((c) => c.url === '/api/session/page')
-    assert.ok(pageCalls.length >= 1, '至少发了一次 session/page')
+    const pageCalls = t.harness.records.calls.filter((c) => c.url === '/api/session/events')
+    assert.ok(pageCalls.length >= 1, '至少发了一次 session/events')
     const first = pageCalls[0].args
     assert.deepEqual(Object.keys(first), ['request'], 'args 只有 request 一层包裹（不再裸传 base/window）')
     const req = first.request

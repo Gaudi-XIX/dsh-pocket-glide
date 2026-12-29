@@ -42,7 +42,7 @@ const walkHarness = (count) => ({
         },
       }
     }
-    if (pathname === '/api/session/page') return { ok: true, value: { records: [], hasMore: false } }
+    if (pathname === '/api/session/events') return { ok: true, value: { records: [], hasMore: false } }
     return undefined
   },
 })

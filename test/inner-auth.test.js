@@ -128,7 +128,7 @@ function startFakeHost(credential) {
       res.writeHead(200, { 'content-type': 'application/json' })
       const value = u.pathname === '/api/session/list'
         ? { items: [{ sessionId: 'sess-inner', updatedAt: 1, projections: { asOfSeq: 7 } }] }
-        : u.pathname === '/api/session/page'
+        : u.pathname === '/api/session/events'
           ? { records: [{ seq: 1, type: 'user/message', data: {} }], hasMore: false }
           : u.pathname === '/api/settings/describe'
             ? { namespaces: [] }

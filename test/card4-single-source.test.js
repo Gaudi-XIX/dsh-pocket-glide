@@ -41,7 +41,7 @@ async function readyBridge({ tailsFail = false } = {}) {
     harnessOptions: {
       respond: (pathname) =>
         pathname === '/api/session/list' ? { ok: true, value: { items: ROSTER_ROWS } }
-        : pathname === '/api/session/page' ? (tailsFail ? { ok: false, error: { code: 'boom' } } : { ok: true, value: { records: [pageRecord()], hasMore: false } })
+        : pathname === '/api/session/events' ? (tailsFail ? { ok: false, error: { code: 'boom' } } : { ok: true, value: { records: [pageRecord()], hasMore: false } })
         : undefined,
       botRespond: (endpoint) => (endpoint === 'state' ? { ok: true, value: ROSTER_VALUE } : undefined),
     },

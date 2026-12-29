@@ -60,7 +60,7 @@ function makeBridge({ items = [], failFor = null } = {}) {
   bridge.cachedSettings = async () => ({ ok: true, value: {} })
   bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
   bridge.invokeHarness = async (endpoint, args) => {
-    if (endpoint === 'session/page') {
+    if (endpoint === 'session/events') {
       const id = args?.request?.address?.sessionId
       if (failFor && id === failFor) return { ok: false }
       return { ok: true, value: { records: twoUserRecords(id) } }

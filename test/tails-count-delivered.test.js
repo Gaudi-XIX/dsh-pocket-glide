@@ -41,7 +41,7 @@ function makeBridge() {
   bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
   let pulls = 0
   bridge.invokeHarness = async (endpoint, args) => {
-    assert.equal(endpoint, 'session/page')
+    assert.equal(endpoint, 'session/events')
     pulls += 1
     return { ok: true, value: { records: [userRecord('tail-' + args.request.address.sessionId, Date.now() - MIN)] } }
   }

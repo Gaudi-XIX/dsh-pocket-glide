@@ -72,7 +72,7 @@ function makeFixture() {
   bridge.cachedSettings = async () => ({ ok: true, value: {} })
   bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
   bridge.invokeHarness = async (endpoint) => {
-    if (String(endpoint).includes('session/page')) {
+    if (String(endpoint).includes('session/events')) {
       return { ok: true, value: { records: Array.from({ length: 12 }, (_, i) => pageRecord(i + 1)), hasMore: false } }
     }
     return { ok: false, error: 'not stubbed' }

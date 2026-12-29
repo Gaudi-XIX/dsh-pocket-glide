@@ -1,7 +1,7 @@
 // 2026-12-24 完成通知 Bot 回合门回归（判据见仓库通知回归记录 §四）。
 // 只判定 throughSeq 覆盖的最后一轮：逐页从新到旧找 seq 最大的 turn/start，只认它之后
 // 的合格操作员输入；不再把旧页/上一轮的用户消息算进本轮。另锁 DSBOT 缺位时普通会话
-// 不进入 Bot 回合门、不发 session/page。
+// 不进入 Bot 回合门、不发 session/events。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { startBridge } from './helpers.js'
@@ -38,7 +38,7 @@ function startWith({ sent, items, clock, respond, botStatePath }) {
     harnessOptions: {
       respond: (pathname, args) => {
         if (pathname === '/api/session/list') return { ok: true, value: { items } }
-        if (pathname === '/api/session/page') return respond ? respond(args) : undefined
+        if (pathname === '/api/session/events') return respond ? respond(args) : undefined
         return undefined
       }
     },
@@ -90,7 +90,7 @@ const toolEvent = (seq, type = 'tool/result') => ({ type, seq, time: timeOf(seq)
 const wrap = (events) => events.map((event) => ({ type: 'event', event }))
 
 /**
- * 宿主 session/page 的分页形状（判据 §2.3）：从 throughSeq 向旧扫，遇 turn/start 时
+ * 宿主 session/events 的分页形状（判据 §2.3）：从 throughSeq 向旧扫，遇 turn/start 时
  * 仅当计数消息与轮数都够 turnWindow 才切在轮起点；计数只算 append 的 user/assistant
  * 消息，达到 maxMessages 立即切在触发计数的那条。回包是连续事件流 {type:'event',event}。
  */
@@ -343,7 +343,7 @@ test('超长纯 BOT 轮（220 条 append 消息）：越过旧 8 页上限仍返
     const result = await h.bridge.botTurnReachedUser(item)
     const elapsedMs = performance.now() - startedAt
     const directPages = pageRequests.length
-    ctx.diagnostic(`超长纯 BOT 假桥直读：session/page=${directPages} 页，耗时 ${elapsedMs.toFixed(1)} ms`)
+    ctx.diagnostic(`超长纯 BOT 假桥直读：session/events=${directPages} 页，耗时 ${elapsedMs.toFixed(1)} ms`)
     assert.equal(result, false, '不是 null：超过旧 8 页也不得 fail-open')
     assert.ok(directPages > 8, `须翻过旧 8 页上限，实际 ${directPages} 页`)
     for (const req of pageRequests.slice(1)) {
@@ -390,7 +390,7 @@ test('超长真人触发轮（220 条 append 消息）：旧上限之外命中�
     const result = await h.bridge.botTurnReachedUser(item)
     const elapsedMs = performance.now() - startedAt
     const directPages = pageRequests.length
-    ctx.diagnostic(`超长真人假桥直读：session/page=${directPages} 页，耗时 ${elapsedMs.toFixed(1)} ms`)
+    ctx.diagnostic(`超长真人假桥直读：session/events=${directPages} 页，耗时 ${elapsedMs.toFixed(1)} ms`)
     assert.equal(result, true)
     assert.ok(directPages > 8)
     assert.ok(
@@ -573,7 +573,7 @@ test('fail-open：多页中途某页读失败/空页/游标不前进，不凭已
   }
 })
 
-test('DSBOT 缺位：无 botName 的普通会话照推一次，不调用 botTurnReachedUser、无 session/page、不报错', async () => {
+test('DSBOT 缺位：无 botName 的普通会话照推一次，不调用 botTurnReachedUser、无 session/events、不报错', async () => {
   const sent = []
   const clock = { at: 1_000_000 }
   const items = [
@@ -611,9 +611,9 @@ test('DSBOT 缺位：无 botName 的普通会话照推一次，不调用 botTurn
     assert.ok(sent[0].includes(encodeURIComponent('已完成')))
     assert.equal(botGateCalls, 0, 'Bot 专属门不被调用')
     assert.equal(
-      h.harness.records.calls.filter((call) => call.url === '/api/session/page').length,
+      h.harness.records.calls.filter((call) => call.url === '/api/session/events').length,
       0,
-      '普通会话不产生任何额外 session/page 请求'
+      '普通会话不产生任何额外 session/events 请求'
     )
     assert.ok(
       !h.logs.some(({ message }) => message.includes('notify skipped (bot turn did not reach the user)')),

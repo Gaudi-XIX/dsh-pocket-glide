@@ -507,7 +507,7 @@ test('B1: an unpaired request has no path to the Host RPC surface', async () => 
     harnessOptions: {
       respond: (pathname) => {
         if (pathname === '/api/session/list') return { ok: true, value: { items: [] } }
-        if (pathname === '/api/session/page') return { ok: true, value: { records: [], hasMore: false } }
+        if (pathname === '/api/session/events') return { ok: true, value: { records: [], hasMore: false } }
         return undefined
       },
     },

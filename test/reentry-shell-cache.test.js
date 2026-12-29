@@ -50,7 +50,7 @@ async function readyBridge() {
     harnessOptions: {
       respond: (pathname) =>
         pathname === '/api/session/list' ? { ok: true, value: { items: ROSTER_ROWS } }
-        : pathname === '/api/session/page' ? { ok: true, value: { records: [pageRecord()], hasMore: false } }
+        : pathname === '/api/session/events' ? { ok: true, value: { records: [pageRecord()], hasMore: false } }
         : undefined,
       botRespond: (endpoint) => (endpoint === 'state' ? { ok: true, value: ROSTER_VALUE } : undefined),
     },
@@ -455,7 +455,7 @@ async function heavyListBridge() {
     harnessOptions: {
       respond: (pathname) =>
         pathname === '/api/session/list' ? { ok: true, value: { items: fixture.rows } }
-        : pathname === '/api/session/page' ? { ok: true, value: { records: [pageRecord()], hasMore: false } }
+        : pathname === '/api/session/events' ? { ok: true, value: { records: [pageRecord()], hasMore: false } }
         : undefined,
       botRespond: (endpoint) => (endpoint === 'state' ? { ok: true, value: ROSTER_VALUE } : undefined),
     },

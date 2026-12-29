@@ -263,7 +263,7 @@ test('B2 X4④: every history attempt is logged with its bounds and its duration
             },
           }
         }
-        if (pathname === '/api/session/page') {
+        if (pathname === '/api/session/events') {
           emptyPages.push(args.request)
           return { ok: true, value: { records: [], hasMore: false } }
         }
@@ -322,7 +322,7 @@ test('B2 X4④: a fast accepted first attempt is not logged', async () => {
             },
           }
         }
-        if (pathname === '/api/session/page') {
+        if (pathname === '/api/session/events') {
           return { ok: true, value: { records: [{ seq: 12, type: 'user/message', data: {} }], hasMore: false } }
         }
         return undefined

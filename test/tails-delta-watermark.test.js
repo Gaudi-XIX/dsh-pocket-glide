@@ -37,7 +37,7 @@ function makeBridge({ ids = ['s1'], per = PER, missing = [] } = {}) {
   bridge.cachedSessionList = async () => ({ ok: true, value: { items } })
   let pulls = 0
   bridge.invokeHarness = async (endpoint, args) => {
-    assert.equal(endpoint, 'session/page')
+    assert.equal(endpoint, 'session/events')
     pulls += 1
     const id = args.request.address.sessionId
     const records = []

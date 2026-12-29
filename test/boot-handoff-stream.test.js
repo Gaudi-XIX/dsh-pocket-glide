@@ -185,7 +185,7 @@ test('R4.1 a clean tail pack ships its own count unconditionally', async () => {
       respond: (pathname) =>
         pathname === '/api/session/list'
           ? { ok: true, value: { items: [{ sessionId: 's-clean', updatedAt: Date.now() - 60_000, projections: { asOfSeq: 5 } }] } }
-          : pathname === '/api/session/page'
+          : pathname === '/api/session/events'
             ? { ok: true, value: { records: [{ seq: 1, event: { type: 'user/message', time: Date.now(), data: { message: { source: { kind: 'user' }, content: [{ type: 'text', text: 'clean' }] }, stream: 'x', header: 'h', meta: 'm' } } }], hasMore: false } }
             : undefined,
     },

@@ -43,7 +43,7 @@ function makeBridge({ items = [], pages = null, pageDelay = 0, refreshed = null 
     return { ok: true, value: { items: source } }
   }
   bridge.invokeHarness = async (endpoint, args) => {
-    assert.equal(endpoint, 'session/page')
+    assert.equal(endpoint, 'session/events')
     calls.push(args.request)
     active += 1
     if (active > maxActive) maxActive = active

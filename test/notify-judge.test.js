@@ -528,7 +528,7 @@ test('bridge storm: one push per storm, silent cooldown, fresh bookkeeping after
     harnessOptions: {
       respond: (pathname) => {
         if (pathname === '/api/session/list') return { ok: true, value: { items } }
-        if (pathname === '/api/session/page') {
+        if (pathname === '/api/session/events') {
           pageCalls += 1
           // Times are cut relative to the CURRENT clock: a storm keeps failing
           // now, and a static stamp would age out of the window mid-test.
@@ -606,7 +606,7 @@ test('bridge storm: a clean tail never pushes, and an unreadable probe is a skip
     harnessOptions: {
       respond: (pathname) => {
         if (pathname === '/api/session/list') return { ok: true, value: { items } }
-        if (pathname === '/api/session/page') {
+        if (pathname === '/api/session/events') {
           pageCalls += 1
           return pageAnswer
         }

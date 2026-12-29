@@ -109,7 +109,7 @@ const tailSandbox = () => {
 }
 
 // Records arrive in the two shapes the transcript leg already accepts: wrapped
-// ({seq, event:{type,time,data}} — what session/page ships, see
+// ({seq, event:{type,time,data}} — what session/events ships, see
 // test/pages-image-file.test.js:278) or flat ({type,time,data}).
 const userRec = (text, time) => ({
   seq: 1,
@@ -379,7 +379,7 @@ const packSandbox = () => {
 }
 
 // eventSeq reads the seq off the inner event (pages.js eventSeq), which is the
-// shape session/page ships, so the pack fixtures use that shape, not the flat
+// shape session/events ships, so the pack fixtures use that shape, not the flat
 // one the extractTail fixtures above use.
 const rec = (seq) => ({ seq, event: { seq, type: 'assistant/message', time: seq, data: { message: { content: [{ type: 'text', text: 'm' + seq }] } } } })
 

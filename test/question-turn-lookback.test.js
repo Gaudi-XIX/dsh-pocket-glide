@@ -64,7 +64,7 @@ function makeBridge(records, calls) {
   bridge.tailsMemoryCache = new Map()
   bridge.now = () => Date.now()
   bridge.invokeHarness = async (endpoint, args) => {
-    if (endpoint !== 'session/page') return { ok: false, error: 'unexpected ' + endpoint }
+    if (endpoint !== 'session/events') return { ok: false, error: 'unexpected ' + endpoint }
     calls.push(args.request)
     const request = args.request
     const before = typeof request.beforeSeq === 'number' ? request.beforeSeq : Infinity
