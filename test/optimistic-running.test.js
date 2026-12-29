@@ -41,6 +41,9 @@ function buildSandbox() {
     let now = 1000000;
     const Date = { now: () => now };
     let pendingSendAt = new Map();
+    // 2026-12-29: the optimistic claim is tracked separately from the row stamp,
+    // so the turn/end authority can tell "host says running" from "we just sent".
+    let optimisticRunning = new Set();
     let pendingSend = new Map();
     let sessionSummaries = [];
     let activeSession = null;

@@ -190,6 +190,10 @@ function makeHarness() {
     turnRunningSeenSeq: -1,
     turnRunningTimer: null,
     turnRunningConfirming: false,
+    turnRunningClosedSeq: -1,
+    turnRunningClosedAt: 0,
+    optimisticRunning: new Set(),
+    pendingSendAt: new Map(),
     awaitingTurnSeq: null,
     awaitingTurnTimer: null,
     pendingQuestion: null,
@@ -308,7 +312,7 @@ function makeHarness() {
   })
   const names = [
     'eventSeq', 'eventTimeOf', 'noteHostClock', 'hostNowAt', 'hostSpanSince', 'runningElapsedMs', 'formatElapsed', 'pad2',
-    'statusLabel', 'noteTurnBoundary', 'updateRunning', 'clearAwaitingTurn', 'armAwaitingTurn', 'expireAwaitingTurn',
+    'statusLabel', 'noteTurnBoundary', 'updateRunning', 'rowOutranksTurnEnd', 'clearAwaitingTurn', 'armAwaitingTurn', 'expireAwaitingTurn',
     'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning',
     'contentBlocks', 'turnKeyOf', 'stepKey', 'orderUserBubblesByTime', 'rowStampOf', 'lastMessageAtOf', 'sortAtOf', 'pinRank', 'cardTasks', 'ungroupedCards', 'titleRowsOnScreen',
     'bootRangeCap', 'botStage', 'applyBootData', 'extractTail', 'tailPack', 'mergeEntries', 'tailHave', 'absorbTail', 'applyBootTails',

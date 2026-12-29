@@ -162,16 +162,16 @@ function renderSandbox() {
   return { api, r1, r2, rows, tick: clock.tick }
 }
 
-test('tSay：行1「已取回」、行2「已取回 N 条消息」，N 只增、行2定稿后冻结；同刻最多一行 active', () => {
+test('tSay：行1「已同步」、行2「已同步 N 条消息」，N 只增、行2定稿后冻结；同刻最多一行 active', () => {
   const s = renderSandbox()
   s.api.tS.on = 1
   s.api.latestKeys.set('a', new Set(['k1', 'k2', 'k3']))
   s.api.tSay()
   assert.equal(s.r1.done, true, '行1（landing 已渲染）定稿')
-  assert.equal(s.r1._tail.textContent, L.received, '行1 写「已取回」')
+  assert.equal(s.r1._tail.textContent, L.received, '行1 写「已同步」')
   assert.equal(s.r2.active, true, '行2 进行中亮着')
   assert.equal(s.r2.done, false)
-  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '行2 显示已取回 3 条消息')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '行2 显示已同步 3 条消息')
   assert.ok(!(s.r1.active && s.r2.active), '同刻最多一行 active')
   // 最新批到达：先连续稳定 350ms 才把行2定稿（不稳定中间读数不当完成承诺）
   s.api.tailCache.set('a', { filled: true })
@@ -353,7 +353,7 @@ test('全缓存水合、零网络回包：N 等于缓存包里的消息行数（
   assert.equal(s.r2.done, true, '全缓存水合、稳定后两行完成（不需要网络的 full 证明）')
   const n = s.api.bootLatestN(['a', 'b'])
   assert.equal(n, 3, 'N = 2 + 1 = 3')
-  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '显示「已取回 3 条消息」，不是 0')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '3'), '显示「已同步 3 条消息」，不是 0')
   // 再取一次仍幂等，只增
   s.api.loadTailBase(); s.api.tSay()
   assert.equal(s.api.bootLatestN(['a', 'b']), 3, '重复水合不重复计数')
@@ -369,5 +369,5 @@ test('已有新鲜尾巴（非水合路径）也在 tSay 时并入 latestKeys', 
   s.tick(350)
   assert.equal(s.api.latestKeys.get('a').size, 2, '新鲜尾巴里的两条消息行进 latestKeys')
   assert.equal(s.r2.done, true)
-  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '2'), '行2 写已取回 2 条消息')
+  assert.equal(s.r2._tail.textContent, L.receivedN.replace('{n}', '2'), '行2 写已同步 2 条消息')
 })

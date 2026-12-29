@@ -229,6 +229,8 @@ function buildBoundarySandbox() {
     let awaitingTurnTimer=null,awaitingTurnSeq=null,turnRunningTimer=null
     let turnRunningSeq=-1,turnRunningOpen=false,turnRunningSeenSeq=-1
     let turnRunningConfirming=false
+    let turnRunningClosedSeq=-1,turnRunningClosedAt=0,turnRunningBoundaryAt=0,optimisticRunning=new Set(),pendingSendAt=new Map(),sessionSummaries=[]
+    function reconcileOpenRow(){}
     let agentRunning=true,stopPending=true,lastHistoryKey='',pendingQuestion=null,activeSession='s1'
     let turnElapsedTurn=null,turnRetry=null
     let turnElapsedHostStart=0,turnElapsedShown=0

@@ -20,11 +20,13 @@ vendor/
 *.tar
 *.tgz
 
-# Scratch: probe scripts, one-shot run logs, commit-message drafts. Workspace
-# convention puts throwaway artifacts under tmp/<yyyymmdd>-<topic>/ — they are
-# reproducible by design and carry no long-term guarantee. This tree is the
-# host's `link:` loadable target, so an untracked scratch file here is also
-# loadable surface: keeping it out of `git status` keeps real changes visible.
+# Scratch: probe scripts, one-shot run logs, commit-message drafts. 2026-12-29
+# 用户拍板一律不设 tmp：此目录已废，不得新建、不得再放任何一次性产物。一次性
+# 产物一律落工作区外的系统临时目录（Node os.tmpdir()／%LOCALAPPDATA%\Temp），
+# 用完当场删并打印绝对路径清单。下面的 tmp/ 忽略行仅作防御保留，防手滑新建被
+# 提交。This tree is the host's `link:` loadable target, so an untracked scratch
+# file here is also loadable surface: keeping it out of git status keeps real
+# changes visible.
 tmp/
 
 # Release residue (2026-12-20): legacy worktree checkouts, a stray test-created %SystemDrive%/, and pre-change backup batches — ignored, not deleted.

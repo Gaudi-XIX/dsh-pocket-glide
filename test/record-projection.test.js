@@ -427,3 +427,60 @@ test('a list with no running subagent is returned as-is', () => {
   assert.equal(applyDescendantRunning(input), input, 'no marks, same array identity')
   assert.equal(applyDescendantRunning('not-a-list'), 'not-a-list', 'non-array input passes through')
 })
+
+// ---- descendantUpdatedAt: a subagent tree's newest activity reaches every ancestor ----
+// The landing row's clock is max(own stamps, descendants' newest activity). The
+// host stamps `updatedAt` per session only, so a parent parked after handing off
+// kept showing its own old time while a child worked — and after it finished.
+
+test('a settled child still dates its parent row, and the parent host stamp is never rewritten', () => {
+  const lead = { sessionId: 'lead', running: false, updatedAt: 100 }
+  const child = { sessionId: 'child', parentSessionId: 'lead', origin: 'subagent', running: false, updatedAt: 900 }
+  const source = [lead, child]
+  const rows = compactSessionRows(applyDescendantRunning(source))
+
+  assert.equal(rows[0].descendantUpdatedAt, 900, 'the finished child keeps its stamp on the parent row (no rewind)')
+  assert.equal('descendantUpdatedAt' in lead, false, 'the input rows are never written, only copied')
+  assert.equal(source[0], lead, 'same list identity for the caller')
+  assert.equal(rows[0].updatedAt, 100, "the parent's own host stamp is not rewritten")
+  assert.equal(typeof rows[0].descendantUpdatedAt, 'number', 'a number survives compactSessionRows')
+  assert.equal(rows[1].descendantUpdatedAt, undefined, 'the child itself carries no aggregate')
+})
+
+test('three levels carry the newest stamp up, and several children take the max', () => {
+  const lead = { sessionId: 'lead', running: false, updatedAt: 10 }
+  const child = { sessionId: 'child', parentSessionId: 'lead', origin: 'subagent', running: false, updatedAt: 20 }
+  const grandA = { sessionId: 'ga', parentSessionId: 'child', origin: 'subagent', running: false, updatedAt: 500 }
+  const grandB = { sessionId: 'gb', parentSessionId: 'child', origin: 'subagent', running: true, updatedAt: 300 }
+  const rows = compactSessionRows(applyDescendantRunning([lead, child, grandA, grandB]))
+
+  assert.equal(rows[0].descendantUpdatedAt, 500, 'the root takes the max over the whole subtree')
+  assert.equal(rows[0].descendantRunning, true, 'T10 still aggregates running up the chain')
+  assert.equal(rows[1].descendantUpdatedAt, 500, 'the middle ancestor takes its subtree max')
+  assert.equal(rows[1].descendantRunning, true, 'a parked middle row still reports the running grandchild')
+  assert.equal(rows[2].descendantUpdatedAt, undefined, 'a leaf carries no aggregate')
+  assert.equal(rows[3].descendantRunning, undefined, 'a running row carries no aggregate flag of its own')
+})
+
+test('a running parent keeps the T10 flag semantics, yet its clock still takes the child stamp', () => {
+  const lead = { sessionId: 'lead', running: true, updatedAt: 5 }
+  const child = { sessionId: 'child', parentSessionId: 'lead', origin: 'subagent', running: true, updatedAt: 6 }
+  const rows = applyDescendantRunning([lead, child])
+
+  assert.equal(rows[0].descendantRunning, undefined, 'a row whose own running is true needs no flag (unchanged)')
+  assert.equal(rows[0].descendantUpdatedAt, 6, 'its activity clock still takes the child stamp')
+})
+
+test('without a subagent row the walk is not paid and the array is handed back', () => {
+  const rows = [{ sessionId: 'a', updatedAt: 100 }, { sessionId: 'b', updatedAt: 200 }]
+  assert.equal(applyDescendantRunning(rows), rows, 'same array identity: no tree, no walk')
+  assert.equal('descendantUpdatedAt' in rows[0], false, 'no field is invented for a row with no descendants')
+})
+
+test('the cycle guard bounds the activity walk as well', () => {
+  const a = { sessionId: 'a', parentSessionId: 'b', origin: 'subagent', running: false, updatedAt: 11 }
+  const b = { sessionId: 'b', parentSessionId: 'a', origin: 'subagent', running: false, updatedAt: 22 }
+  const rows = applyDescendantRunning([a, b])
+  assert.equal(rows[0].descendantUpdatedAt, 22, 'each side sees the other once and settles')
+  assert.equal(rows[1].descendantUpdatedAt, 11)
+})

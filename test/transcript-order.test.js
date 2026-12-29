@@ -506,7 +506,7 @@ function buildRunningSandbox() {
   assert(bound > 0, 'the page declares its fallback bound')
   const idle = Number((js.match(/TURN_RUNNING_IDLE_MAX_MS=(\d+)/) || [])[1])
   assert(idle > 0, 'the page declares the idle bound the run state retires on')
-  const names = ['eventSeq', 'eventTimeOf', 'noteHostClock', 'hostNowAt', 'hostSpanSince', 'clearAwaitingTurn', 'armAwaitingTurn', 'expireAwaitingTurn', 'noteTurnBoundary', 'updateRunning', 'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning']
+  const names = ['eventSeq', 'eventTimeOf', 'noteHostClock', 'hostNowAt', 'hostSpanSince', 'clearAwaitingTurn', 'armAwaitingTurn', 'expireAwaitingTurn', 'noteTurnBoundary', 'updateRunning', 'rowOutranksTurnEnd', 'clearTurnRunningWatch', 'expireTurnRunning', 'confirmTurnRunning', 'finishTurnConfirm', 'watchTurnRunning']
   const body = names.map((name) => extractFunction(js, name)).join('\n')
   return new Function(`
     const AWAITING_TURN_MAX_MS=${bound}
@@ -516,6 +516,10 @@ function buildRunningSandbox() {
     // The turn clock the run-state functions now write to: the elapsed stamps and
     // the retry counter live in page globals, so the sandbox hands them a home.
     let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
+    // 2026-12-29 turn-end authority: the row snapshot, the optimistic send claim and
+    // the turn/end stamps live in page globals; the sandbox hands them a home.
+    let optimisticRunning=new Set(),pendingSendAt=new Map(),sessionSummaries=[],turnRunningClosedSeq=-1,turnRunningClosedAt=0,turnRunningBoundaryAt=0
+    function reconcileOpenRow(){}
     const turnElapsedByTurn=new Map(),turnRetryMax=new Map()
     const stopTurnStatusTimer=()=>{}
     const calls=[]

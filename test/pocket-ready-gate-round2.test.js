@@ -579,7 +579,7 @@ test('BOT 行没有 asOfSeq 时，session.tails 的 seq 不得盖成行戳', asy
 // tStat 却把 5 个占位当缺尾巴（entry tl c=2/7），visibleRowsReady 永不成立，没有 bootRelease、没有尾巴 RPC。
 // 本档走真 applyBootData / titleRowsOnScreen / cardTasks / renderWorkspaces / tStat / visibleRowsReady /
 // requestVisibleTails / absorbTail / bootVisibleIds / tSay，以及真 boot 门 gL→gP→350ms→gD→gK。
-test('真机回归：2 真实行 + 5 无戳占位行，真实行到齐即放行，行2 显示已取回 11 条消息，bootRelease 触发', async () => {
+test('真机回归：2 真实行 + 5 无戳占位行，真实行到齐即放行，行2 显示已同步 11 条消息，bootRelease 触发', async () => {
   const h = makeHarness({ botCount: 0, normalCount: 2, placeholderCount: 5 })
   const { api, state, workspacesHost, beacons, tailsCalls } = h
   api.applyBootData({ ...h.fastBoot, tails: {} })
@@ -612,13 +612,13 @@ test('真机回归：2 真实行 + 5 无戳占位行，真实行到齐即放行�
   assert.equal(h.bootRows[0].row._done, true, '行1完成')
   assert.equal(h.bootRows[1].row._done, false, '行2刚齐还未稳定，不立即承诺完成')
   assert.equal(h.bootRows[1].row._active, true, '行2仍是同一条 active 行')
-  assert.equal(h.bootRows[1].tail.textContent, '已取回 11 条消息', '进行中实时读数已到 11')
+  assert.equal(h.bootRows[1].tail.textContent, '已同步 11 条消息', '进行中实时读数已到 11')
   assert.equal(api.tS.row2Done, false)
   assert.equal(api.tS.latestN, 11)
   assert.equal(api.tS.frozenN, null)
   const latestHistory = h.bootTails.filter((e) => e.key === 'latest').map((e) => e.v)
-  assert.ok(latestHistory.includes('已取回 9 条消息'), '第一份真实批到账先报 9 条')
-  assert.ok(latestHistory.includes('已取回 11 条消息'), '第二份到齐后报 11 条')
+  assert.ok(latestHistory.includes('已同步 9 条消息'), '第一份真实批到账先报 9 条')
+  assert.ok(latestHistory.includes('已同步 11 条消息'), '第二份到齐后报 11 条')
 
   // 真 boot 门：gL 见 gR 成立；行2 先稳定定稿 350ms，再 dwell 350ms → gD 复核收卡并 gK 发 bootRelease。
   await api.gL()
@@ -631,7 +631,7 @@ test('真机回归：2 真实行 + 5 无戳占位行，真实行到齐即放行�
   assert.equal(h.bootRows[1].row._done, true, '行2完成态写回 DOM')
   assert.equal(h.bootRows[1].row._active, false, '定稿后离开 active')
   assert.equal(api.tS.frozenN, 11)
-  assert.equal(h.bootRows[1].tail.textContent, '已取回 11 条消息', '完成态读数为 11')
+  assert.equal(h.bootRows[1].tail.textContent, '已同步 11 条消息', '完成态读数为 11')
   assert.equal(state.bootOv.hidden, false, '定稿后再停留 350ms dwell')
   assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 0, '停留期间还没发 bootRelease')
   h.tick(349)
@@ -837,13 +837,13 @@ test('同步页不变量：BOT 资料 bwp 未落定 → 行1 不划完成，不�
   api.setBlocker('bwp', false)
   api.renderWorkspaces()
   await settle()
-  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已取回', opacity: 0.6 }, '资料落定后行1 完成')
-  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '行2 此刻才点亮，同刻只有一行亮')
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已同步', opacity: 0.6 }, '资料落定后行1 完成')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已同步 9 条消息', opacity: 1 }, '行2 此刻才点亮，同刻只有一行亮')
   assert.equal(state.bootOv.hidden, false, '刚全成先稳定，不立即收卡')
   h.tick(349)
   assert.equal(api.tS.row2Done, false, '349ms 未定稿')
   h.tick(1)
-  assert.deepEqual(rowSnap(h, 1), { cls: 'is-done', text: '已取回 9 条消息', opacity: 0.6 }, '稳定 350ms 后行2 定稿')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-done', text: '已同步 9 条消息', opacity: 0.6 }, '稳定 350ms 后行2 定稿')
   assert.equal(api.tS.frozenN, 9)
   assert.equal(state.bootOv.hidden, false, '定稿后仍有 350ms dwell')
   h.tick(349)
@@ -872,7 +872,7 @@ test('同步页不变量：待创建会话未现身、名单仅部分到达 → 
   api.setBlocker('bootListPartial', false)
   api.tSay()
   await settle()
-  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已取回', opacity: 0.6 }, '名单补齐后行1 才完成')
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已同步', opacity: 0.6 }, '名单补齐后行1 才完成')
   assert.equal(rowSnap(h, 1).cls, 'is-active', '行2 接力点亮')
   h.tick(350)
   assert.equal(api.tS.row2Done, true)
@@ -888,8 +888,8 @@ test('同步页不变量：失败 hold 显示为行2 未完成；两行已定稿
   // 失败 hold 是运行中条件：到齐后一旦 hold 亮起，不得继续显示完成态/悄悄收卡。
   api.setBlocker('tHold', true)
   api.tSay()
-  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已取回', opacity: 0.6 }, '行1 完成')
-  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '失败 hold 不藏在完成杠后：行2 仍亮着写实时 N')
+  assert.deepEqual(rowSnap(h, 0), { cls: 'is-done', text: '已同步', opacity: 0.6 }, '行1 完成')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已同步 9 条消息', opacity: 1 }, '失败 hold 不藏在完成杠后：行2 仍亮着写实时 N')
   assert.equal(api.visibleRowsReady(), false)
   h.tick(10000)
   assert.equal(state.bootOv.hidden, false, 'hold 未解除绝不假放行')
@@ -897,7 +897,7 @@ test('同步页不变量：失败 hold 显示为行2 未完成；两行已定稿
   api.setBlocker('tHold', false)
   api.tSay()
   h.tick(350)
-  assert.deepEqual(rowSnap(h, 1), { cls: 'is-done', text: '已取回 9 条消息', opacity: 0.6 }, '解除 hold 并稳定 350ms 后行2 定稿')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-done', text: '已同步 9 条消息', opacity: 0.6 }, '解除 hold 并稳定 350ms 后行2 定稿')
   assert.equal(api.tS.row2Done, true)
   assert.equal(state.bootOv.hidden, false, '已排好 350ms dwell')
   // 刚排收卡但还没到点，隐藏条件回退：到点的收卡器必须复核并撤手。
@@ -906,7 +906,7 @@ test('同步页不变量：失败 hold 显示为行2 未完成；两行已定稿
   assert.equal(state.bootOv.hidden, false, '条件回退后到点不收卡')
   assert.equal(beacons.filter((b) => b && b.tag === 'bootRelease').length, 0, 'bootRelease 零次')
   assert.equal(api.tS.row2Done, false, '完成承诺撤回')
-  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已取回 9 条消息', opacity: 1 }, '行2 回到未完成亮态，不冒充双完成')
+  assert.deepEqual(rowSnap(h, 1), { cls: 'is-active', text: '已同步 9 条消息', opacity: 1 }, '行2 回到未完成亮态，不冒充双完成')
   assert.equal(rowSnap(h, 0).cls, 'is-done')
   api.setBlocker('tHold', false)
   api.tSay()

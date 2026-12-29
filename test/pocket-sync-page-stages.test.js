@@ -1,5 +1,5 @@
-// 冷启动同步卡两行版（2026-12-26）：只有两行 .boot-step——行1「同步对话列表」→「已取回」，
-// 行2「同步最新消息」→「已取回 N 条消息」。首帧两行都在、初始都「—」，同一刻最多一行 is-active；
+// 冷启动同步卡两行版（2026-12-26）：只有两行 .boot-step——行1「同步对话列表」→「已同步」，
+// 行2「同步最新消息」→「已同步 N 条消息」。首帧两行都在、初始都「—」，同一刻最多一行 is-active；
 // 行2 完成＝每个可见行 st>0 且（tFresh 非空，不要求 full；或 tailSettled===st）；N=latestKeys 之和。
 // 放行只认 visibleRowsReady（gR），gP 先 tSay 写两行再 halt/gD；不再有 4 行阶梯 / n/m / fillTotal / tS.ready。
 // 被驳回的 .syn / .sy / .bd / bootDetail 一律不得回归；旧分类不得出现在主页卡上。
@@ -63,7 +63,7 @@ function cardSandbox() {
   const overlay = { querySelectorAll: (sel) => (sel === '.boot-step' ? rows.map((r) => r.row) : []) }
   const world = { sessions: [], fresh: new Set(), settled: {}, latestKeys: new Map() }
   const body = [
-    'const L=' + JSON.stringify({ received: '已取回', receivedN: '已取回 {n} 条消息' }) + ';',
+    'const L=' + JSON.stringify({ received: '已同步', receivedN: '已同步 {n} 条消息' }) + ';',
     'const tS=' + tSDecl + ';',
     'const $=(id)=>document.getElementById(id);',
     'let lr=-1;',
@@ -125,9 +125,9 @@ test('主页卡固定两行真实阶段：与行表同源、首帧两行都在�
   assert.match(css.match(/\.boot-steps{[^}]*}/)[0], /margin:18px auto 0;text-align:left/, '阶梯区容器未动')
 })
 
-test('读数口径钉死：N=latestKeys 之和（bootLatestN），行1「已取回」、行2「已取回 N 条消息」，不再读 stageSummary.messages 上屏', () => {
+test('读数口径钉死：N=latestKeys 之和（bootLatestN），行1「已同步」、行2「已同步 N 条消息」，不再读 stageSummary.messages 上屏', () => {
   assert.ok(js.indexOf('function bootLatestN(ids){let n=0;') >= 0, 'N 只由 latestKeys 归并')
-  assert.ok(js.indexOf('function bootReceived(n)') >= 0, '「已取回 N 条消息」由唯一函数生成')
+  assert.ok(js.indexOf('function bootReceived(n)') >= 0, '「已同步 N 条消息」由唯一函数生成')
   assert.ok(js.indexOf('function bootLatestReady(id)') >= 0, '行2 完成是纯函数')
   assert.ok(js.indexOf('latestKeys.set(id,set)') >= 0, 'latestKeys 只随吸收尾巴并入')
   assert.ok(js.indexOf('bootReceived(tS.latestN)') >= 0, '行2 写的是 latestN')
@@ -147,8 +147,8 @@ test('tSay 行为：行2 完成认 tFresh 或 tailSettled（不要求 full），
   s.tS.on = 1
   s.setLr(1)
   s.tSay()
-  assert.equal(s.rows[0].tail.textContent, '已取回')
-  assert.equal(s.rows[1].tail.textContent, '已取回 3 条消息', 'N=1+2')
+  assert.equal(s.rows[0].tail.textContent, '已同步')
+  assert.equal(s.rows[1].tail.textContent, '已同步 3 条消息', 'N=1+2')
   assert.equal(s.rows[1].row._done, false, '还有未就绪行')
   s.world.fresh.add('a')
   s.tSay()
@@ -158,7 +158,7 @@ test('tSay 行为：行2 完成认 tFresh 或 tailSettled（不要求 full），
   assert.equal(s.rows[1].row._done, false, '刚齐先稳定 350ms，不立即完成')
   s.tick(350)
   assert.equal(s.rows[1].row._done, true, 'tFresh 或 tailSettled 同盖行戳都算就绪，稳定后定稿')
-  assert.equal(s.rows[1].tail.textContent, '已取回 3 条消息', '完成后 N 冻结')
+  assert.equal(s.rows[1].tail.textContent, '已同步 3 条消息', '完成后 N 冻结')
 })
 
 test('行2 完成不要求 full：bootLatestReady 只看 tFresh 非空或 tailSettled 同行戳', () => {

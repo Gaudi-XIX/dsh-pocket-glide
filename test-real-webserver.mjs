@@ -31,10 +31,10 @@
  *
  * Requirements:
  *   - an unpacked official payload. Default root:
- *     <this repo>/tmp/official-files/dsh/node_modules
+ *     <os.tmpdir()>/dsh-pocket-glide-official-files/dsh/node_modules
  *     Override with DSH_OFFICIAL_MODULES. If the entry files are missing the probe
  *     exits non-zero naming the path it wanted — it never fakes a pass.
- *   - that root sits under this repo's tmp/ by convention: re-creatable, not kept
+ *   - that root sits in the system temp dir by convention: re-creatable, not kept
  *     forever, so a red run here may simply mean the payload extraction is gone.
  *
  * Side effect worth knowing: loading lib/index.js builds the file logger, which
@@ -46,6 +46,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -55,7 +56,7 @@ const libDir = path.join(pluginRoot, 'lib')
 // The official payload this probe reads the webserver source from.
 const OFFICIAL_ROOT =
   process.env.DSH_OFFICIAL_MODULES?.trim() ||
-  path.join(pluginRoot, 'tmp', 'official-files', 'dsh', 'node_modules')
+  path.join(os.tmpdir(), 'dsh-pocket-glide-official-files', 'dsh', 'node_modules')
 const WEBSERVER_ENTRY = path.join(OFFICIAL_ROOT, '@deepseek-ai', 'dsh-host-webserver', 'lib', 'index.js')
 const CORDIS_ENTRY = path.join(OFFICIAL_ROOT, '@deepseek-ai', 'cordis', 'lib', 'index.js')
 

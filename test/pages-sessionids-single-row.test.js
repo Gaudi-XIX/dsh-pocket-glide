@@ -49,6 +49,8 @@ function buildSandbox({ active = 's-active', items = [], summaries = [], rows = 
     let subagentView=false
     let sessionSummaries=summaries
     let subagentRowsByParent=rows
+    let optimisticRunning=new Set()
+    let turnRunningSeq=-1,turnRunningBoundaryAt=0
     let bars=0
     const rpc=(method,payload)=>{calls.push({method,payload});return Promise.resolve({items})}
     const projectSessionRows=(list)=>list.filter(item=>item&&item.origin!=='subagent')
@@ -56,6 +58,10 @@ function buildSandbox({ active = 's-active', items = [], summaries = [], rows = 
     const renderSubagentBar=()=>{bars++}
     const syncSettingsControls=()=>{}
     const finishTurnConfirm=(seen,busy)=>confirmed.push({seen,busy})
+    ${extractFunction(js, 'rowStampOf')}
+    ${extractFunction(js, 'rowBeforeBoundary')}
+    ${extractFunction(js, 'rowReadOlder')}
+    ${extractFunction(js, 'mergeActiveRowState')}
     ${extractFunction(js, 'splitSubagentRows')}
     ${extractFunction(js, 'refreshActiveSessionSummary')}
     ${extractFunction(js, 'confirmTurnRunning')}
@@ -83,14 +89,37 @@ test('B1 the active-session read asks for that session only, and no fingerprint'
   assert.equal(box.calls[0].payload.fingerprint, undefined, 'no fingerprint on the page-side call — the bridge window owns that')
 })
 
-test('B2 the single-row answer never rewrites the projected list', async () => {
+test('B2 the single-row answer syncs status only — never the projected list', async () => {
+  // 2026-12-29: the narrowed read now also writes the active row's status back
+  // (running/descendantRunning + stamps), because the page never reloads the
+  // catalogue while the chat is open and the snapshot row otherwise resurrected
+  // a run the log had already ended. Everything else stays boot's/loadListData's:
+  // the row set and every other row are untouched, and the active row keeps the
+  // projection it was given — only status fields and stamps may move.
   const other = { sessionId: 's-other', title: 'Other', running: true, updatedAt: 11 }
-  const stale = { sessionId: 's-active', title: 'Old', running: false }
-  const fresh = { sessionId: 's-active', title: 'Fresh', running: true }
+  const stale = { sessionId: 's-active', title: 'Old', running: false, updatedAt: 5 }
+  const fresh = { sessionId: 's-active', title: 'Fresh', running: true, updatedAt: 9, projections: { asOfSeq: 4 } }
   const box = buildSandbox({ items: [fresh], summaries: [other, stale] })
-  const before = JSON.stringify(box.summaries)
+  const otherBefore = JSON.stringify(box.summaries[0])
   await box.refreshActiveSessionSummary()
-  assert.equal(JSON.stringify(box.summaries), before, 'the list keeps every row byte-identical; boot/loadListData own it')
+  assert.equal(JSON.stringify(box.summaries[0]), otherBefore, 'every other row stays byte-identical')
+  assert.deepEqual(box.summaries.map((row) => row.sessionId), ['s-other', 's-active'], 'the row set is never rewritten or extended')
+  const active = box.summaries[1]
+  assert.equal(active.title, 'Old', 'the active row keeps the projection boot gave it')
+  assert.equal(active.running, true, 'the host answer is the fresher status and is written back')
+  assert.equal(active.updatedAt, 9, 'the row stamp only moves forward')
+  assert.equal(active.projections.asOfSeq, 4, 'the watermark only moves forward')
+})
+
+test('B2b a host read stamped older than the row already held moves nothing', async () => {
+  const held = { sessionId: 's-active', title: 'Held', running: true, updatedAt: 900, projections: { asOfSeq: 90 } }
+  const older = { sessionId: 's-active', title: 'Older', running: false, updatedAt: 100, projections: { asOfSeq: 9 } }
+  const box = buildSandbox({ items: [older], summaries: [held] })
+  await box.refreshActiveSessionSummary()
+  const row = box.summaries[0]
+  assert.equal(row.running, true, 'a stale read cannot end a run the row already postdates')
+  assert.equal(row.updatedAt, 900, 'nor walk the stamp backwards')
+  assert.equal(row.projections.asOfSeq, 90, 'nor the watermark')
 })
 
 test('B2 a missing active row is not inserted by this read either', async () => {

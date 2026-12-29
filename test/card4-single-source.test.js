@@ -95,7 +95,7 @@ test('card4 the page script has no second fill for the messages cell', async () 
     const src = doc.match(/<script[^>]*src="([^"]+app\.js[^"]*)"/)
     assert.ok(src, '文档带 app.js 资产')
     const appJs = await (await httpFetch(t.base + src[1], { headers: { cookie } })).text()
-    // 两行卡不再有「第四格」：行2「已取回 N 条消息」的 N 只由 latestKeys 归并（bootLatestN）算出，
+    // 两行卡不再有「第四格」：行2「已同步 N 条消息」的 N 只由 latestKeys 归并（bootLatestN）算出，
     // 旧的 n/m 自算（blk.f+e / tailsD）已撤，页内只有一套真实阶段读数 tS。
     assert.equal((appJs.match(/const tS=\{/g) || []).length, 1, '页内只有一套真实阶段读数')
     assert.equal((appJs.match(/ovState\[3\]=/g) || []).length, 0, '旧静态计数槽已撤，不再有第二套读数')

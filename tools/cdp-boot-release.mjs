@@ -3,7 +3,7 @@
 // 另 7 条已补（fillDoneN=7/fillTotal=10）——visibleRowsReady 成立时必须立刻放行收卡。
 // 探针从出货页面脚本原样切出：真 tS/tSay/tStat/visibleRowsReady + 真冷启动卡段（gP/gL/gD/ladderRun）+
 // 真 .boot-step DOM；只替换网络/RPC 与计时外的存储。严禁 PIN 配对（不连本地桥）。
-// 用法：node tools/cdp-boot-release.mjs [--rev <sha>] [--shot] [--expect-hang] [--out <file>]
+// 用法：node tools/cdp-boot-release.mjs [--rev <sha>] [--shot] [--expect-hang] [--out <file>]；未给 --out 时 JSON 与 --shot 截图都落系统临时目录 os.tmpdir()/pocket-cdp-boot-out/（不写仓内 tmp/）
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,6 +11,9 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+// 产物（截图 / probe / JSON）落系统临时目录 os.tmpdir()/pocket-cdp-boot-out/，不再写仓内 tmp/。
+const OUT_DIR = path.join(os.tmpdir(), 'pocket-cdp-boot-out')
+const outPath = (name) => { fs.mkdirSync(OUT_DIR, { recursive: true }); return path.join(OUT_DIR, name) }
 const argv = process.argv.slice(2)
 let rev = null, shot = false, expectHang = false, outFile = null
 for (let i = 0; i < argv.length; i += 1) {
@@ -136,7 +139,7 @@ if (revDir) cleanupDirs.push(revDir)
 try {
   const pages = await loadPages()
   const { html, probe } = buildProbe(pages)
-  try { new Function(probe) } catch (e) { fs.writeFileSync(path.join(REPO, 'tmp', 'cdp-boot-probe-debug.js'), probe); throw new Error('probe syntax: ' + e.message) }
+  try { new Function(probe) } catch (e) { fs.writeFileSync(outPath('cdp-boot-probe-debug.js'), probe); throw new Error('probe syntax: ' + e.message) }
   edge = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=' + PORT, '--user-data-dir=' + PROFILE, '--window-size=390,900', 'about:blank'], { stdio: 'ignore' })
   const wsUrl = await waitForTarget()
   ws = new WebSocket(wsUrl)
@@ -150,7 +153,7 @@ try {
   if (shot) {
     await sleep(480)
     const img = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
-    fs.writeFileSync(path.join(REPO, 'tmp', 'cdp-boot-release-' + LABEL + '-mid.png'), Buffer.from(img.data, 'base64'))
+    fs.writeFileSync(outPath('cdp-boot-release-' + LABEL + '-mid.png'), Buffer.from(img.data, 'base64'))
     await sleep(3200)
   } else {
     await sleep(3700)
@@ -197,7 +200,7 @@ try {
     check('放行后帧保持满格不回退', frames.filter((f) => f.hidden).every((f) => f.rows.every(full)), 'hiddenFrames=' + frames.filter((f) => f.hidden).length)
   }
   const out = { ...data, checks }
-  const target = outFile || path.join(REPO, 'tmp', 'cdp-boot-release-' + LABEL + '.json')
+  const target = outFile || outPath('cdp-boot-release-' + LABEL + '.json')
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, JSON.stringify(out, null, 2))
   console.log('CDP boot-release [' + LABEL + '] frames=' + frames.length + ' release=' + (data.release ? data.release.t + 'ms' : 'null') + ' hidden=' + (data.state ? data.state.hidden : '?'))

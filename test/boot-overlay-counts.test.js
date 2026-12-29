@@ -1,5 +1,5 @@
-// 冷启动同步卡（2026-12-26 两行版）：只有两行 .boot-step——行1「同步对话列表」右侧「已取回」，
-// 行2「同步最新消息」右侧「已取回 N 条消息」。首帧两行都在、初始都写「—」，同一刻最多一行 is-active，
+// 冷启动同步卡（2026-12-26 两行版）：只有两行 .boot-step——行1「同步对话列表」右侧「已同步」，
+// 行2「同步最新消息」右侧「已同步 N 条消息」。首帧两行都在、初始都写「—」，同一刻最多一行 is-active，
 // 完成行沿用旧版删除线、无对勾。不再有 4 行、不再有 n/m、不再有 syncFill/syncHome/bootDetail、不再有 tS.ready/fillTotal。
 // 行2 完成＝每个参与同步的可见行 st>0 且（tFresh 非空，不要求 full；或 tailSettled===st）。
 // 放行只认 visibleRowsReady（gR），gP 先 tSay 写两行再 halt/gD（完成后约 350ms dwell 再收）。
@@ -64,7 +64,7 @@ function cardSandbox() {
   const overlay = { querySelectorAll: (sel) => (sel === '.boot-step' ? rows.map((r) => r.row) : []) }
   const world = { sessions: [], fresh: new Set(), settled: {}, latestKeys: new Map() }
   const body = [
-    'const L=' + JSON.stringify({ received: '已取回', receivedN: '已取回 {n} 条消息' }) + ';',
+    'const L=' + JSON.stringify({ received: '已同步', receivedN: '已同步 {n} 条消息' }) + ';',
     'const tS=' + tSDecl + ';',
     'const $=(id)=>document.getElementById(id);',
     'let lr=-1;',
@@ -135,15 +135,15 @@ test('行2 计数：N=各可见会话 latestKeys 之和，只增不减；两行�
   assert.equal(s.rows[1].row._active, false, '行1没完成前行2不亮')
   s.setLr(1)
   s.tSay()
-  assert.equal(s.rows[0].tail.textContent, '已取回', '行1到手即写「已取回」')
+  assert.equal(s.rows[0].tail.textContent, '已同步', '行1到手即写「已同步」')
   assert.equal(s.rows[0].row._done, true)
   assert.equal(s.rows[0].row._active, false)
-  assert.equal(s.rows[1].tail.textContent, '已取回 3 条消息', '行2实时 N=2+1')
+  assert.equal(s.rows[1].tail.textContent, '已同步 3 条消息', '行2实时 N=2+1')
   assert.equal(s.rows[1].row._done, false, '还有会话未就绪，行2未完成')
   assert.equal(s.rows[1].row._active, true)
   s.world.latestKeys.get('b').add('b:u:2')
   s.tSay()
-  assert.equal(s.rows[1].tail.textContent, '已取回 4 条消息', 'N 只增不减')
+  assert.equal(s.rows[1].tail.textContent, '已同步 4 条消息', 'N 只增不减')
   s.world.fresh.add('a')
   s.world.settled.b = 1
   s.tSay()
@@ -154,12 +154,12 @@ test('行2 计数：N=各可见会话 latestKeys 之和，只增不减；两行�
   s.tick(1)
   assert.equal(s.rows[1].row._done, true, '每个可见行就绪稳定 350ms 后行2完成')
   assert.equal(s.rows[1].row._active, false, '完成即离 active，不重播转圈')
-  assert.equal(s.rows[1].tail.textContent, '已取回 4 条消息', '完成时 N 冻结')
+  assert.equal(s.rows[1].tail.textContent, '已同步 4 条消息', '完成时 N 冻结')
   s.world.latestKeys.get('a').add('a:u:3')
   s.tSay()
   assert.equal(s.rows[1].row._done, true, '完成后不回 active')
   assert.equal(s.rows[1].row._active, false)
-  assert.equal(s.rows[1].tail.textContent, '已取回 4 条消息', '完成后 N 不再变')
+  assert.equal(s.rows[1].tail.textContent, '已同步 4 条消息', '完成后 N 不再变')
 })
 
 test('放行统一判据：两行真实完成（稳定定稿）才 dwell 350ms；gD 到点复核当前门，不再有阶梯/bootFull 旁路', () => {

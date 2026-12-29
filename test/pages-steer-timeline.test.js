@@ -179,6 +179,7 @@ function buildClockSandbox(startNow) {
     'expireAwaitingTurn',
     'noteTurnBoundary',
     'updateRunning',
+    'rowOutranksTurnEnd',
     'clearTurnRunningWatch',
     'expireTurnRunning',
     'confirmTurnRunning',
@@ -191,6 +192,8 @@ function buildClockSandbox(startNow) {
      const AWAITING_TURN_MAX_MS=9000,TURN_RUNNING_IDLE_MAX_MS=60000
      let awaitingTurnSeq=null,awaitingTurnTimer=null,agentRunning=false,lastHistoryKey='',activeSession='s1'
      let turnRunningSeq=-1,turnRunningOpen=false,turnRunningSeenSeq=-1,turnRunningTimer=null,turnRunningConfirming=false,pendingQuestion=null
+     let optimisticRunning=new Set(),pendingSendAt=new Map(),sessionSummaries=[],turnRunningClosedSeq=-1,turnRunningClosedAt=0,turnRunningBoundaryAt=0
+     function reconcileOpenRow(){}
      let stopPending=false,hostClockAt=0,hostClockLocalAt=0,turnElapsedHostStart=0,turnElapsedShown=0,turnElapsedTurn=null,turnRetry=null
      const turnRetryMax=new Map()
      const setTimeout=()=>1,clearTimeout=()=>{}
