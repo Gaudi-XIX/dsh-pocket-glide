@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { startBridge, httpFetch } from './helpers.js'
 
@@ -266,6 +267,7 @@ test('force=true proceeds with restart even if session cancel fails or subagent 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url))
 const REVIVE_PS1 = fileURLToPath(new URL('../tools/dsh-revive.ps1', import.meta.url))
 const RESTART_NOW_PS1 = fileURLToPath(new URL('../tools/dsh-restart-now.ps1', import.meta.url))
+const SESSION_LIST_HOOK_PS1 = fileURLToPath(new URL('../tools/dsh-session-list-window-patch/register-upgrade-hook.ps1', import.meta.url))
 const idleHarness = {
   respond: (pathname) => (pathname === '/api/session/list' ? { ok: true, value: { items: [] } } : undefined),
 }
@@ -337,14 +339,38 @@ Write-Output "PARSE_ERRORS=$($errs.Count)"`
   assert.match(out, /PARSE_ERRORS=0\b/, `the revive script must parse cleanly: ${out}`)
 })
 
+// 2026-12-30 回归（0.4.66 cd010b70）：嵌套 postkill 钩子丢了 UTF-8 BOM，旧断言只扫 tools/ 顶层，
+// 子目录里的脚本逃过检查。递归扫 tools/**/*.ps1，并显式钉「嵌套钩子在扫描集里」。
 test('every shipped powershell script keeps its utf-8 BOM', () => {
   const toolsDir = fileURLToPath(new URL('../tools', import.meta.url))
-  const ps1 = readdirSync(toolsDir).filter((name) => name.toLowerCase().endsWith('.ps1'))
-  assert.ok(ps1.length >= 3, `tools/ ships at least three .ps1 scripts: ${ps1.join(', ')}`)
-  for (const name of ps1) {
-    const head = readFileSync(fileURLToPath(new URL('../tools/' + name, import.meta.url))).subarray(0, 3)
+  const ps1 = readdirSync(toolsDir, { recursive: true })
+    .filter((name) => name.toLowerCase().endsWith('.ps1'))
+    .map((name) => join(toolsDir, name))
+  const shipped = ps1.map((file) => relative(toolsDir, file))
+  assert.ok(shipped.includes(join('dsh-session-list-window-patch', 'register-upgrade-hook.ps1')),
+    `the nested postkill hook must be in the scanned set: ${shipped.join(', ')}`)
+  assert.ok(ps1.length >= 5, `tools/ ships at least five .ps1 scripts: ${shipped.join(', ')}`)
+  for (const file of ps1) {
+    const name = relative(toolsDir, file)
+    const head = readFileSync(file).subarray(0, 3)
     assert.deepEqual([...head], [0xef, 0xbb, 0xbf], `${name} must keep its UTF-8 BOM (PowerShell 5.1 reads code pages without it)`)
   }
+})
+
+// 上一条只管 BOM 字节，这条守「丢了 BOM 时 PS 5.1 Parser 必红」：无 BOM 时 5.1 按 ANSI/GBK 解 UTF-8，
+// line 7 报 UnexpectedToken、line 77 报字符串缺终止符，postkill 只记最后 3 行、真因被吞（exit=1）。
+// 解析 0 错误＝BOM 与语法双保险，BOM 一丢这条就红。
+test('the postkill session-list hook parses with zero errors under Windows PowerShell 5.1', (t) => {
+  if (process.platform !== 'win32') return t.skip('powershell.exe 5.1 exists only on Windows')
+  const psProbe = `$tokens = $null; $errs = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('${SESSION_LIST_HOOK_PS1}', [ref]$tokens, [ref]$errs)
+Write-Output "PARSE_ERRORS=$($errs.Count)"
+foreach ($e in $errs) { Write-Output ("ERR@" + $e.Extent.StartLineNumber + ":" + $e.ErrorId) }`
+  const buf = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psProbe], {
+    encoding: 'buffer', timeout: 60000, windowsHide: true,
+  })
+  const out = new TextDecoder('gbk').decode(buf)
+  assert.match(out, /PARSE_ERRORS=0\b/, `the postkill hook must parse with zero errors (BOM regression): ${out}`)
 })
 
 test('revive -DryRun recognises the host by exe path even when the process name differs', (t) => {
