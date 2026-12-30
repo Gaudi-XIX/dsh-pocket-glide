@@ -1,7 +1,7 @@
 {
   "name": "dsh-pocket-glide",
   "version": "0.4.68",
-  "description": "从点开链接到看见消息，现在只需要 1 秒。顺滑、迅速、极简、跟手。做中转层嘛，最要紧的就是快。它最大的功能是满足查看、对话。针对 DSBOT 专项优化。",
+  "description": "从点开链接到看见消息，现在只需要 1 秒。顺滑、迅速、极简、跟手。DSH 手机插件，做中转层，最要紧的就是快。它最大的功能是满足查看、对话。针对 DSBOT 专项优化。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
