@@ -21,6 +21,7 @@
 //        [--host-exe <path>] [--data-root <dir>] [--check] [--json] [--quiet]
 
 import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile, open } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -31,8 +32,41 @@ import { pathToFileURL } from 'node:url'
 export const PACKAGE_NAME = '@deepseek-ai/dsh-client-connection'
 /** asar 内包成员的路径前缀（官方安装布局：asar 根下的 dsh/ 子树）。 */
 export const ASAR_PACKAGE_PREFIX = 'dsh/node_modules/'
-/** 宿主可执行文件默认位置：没有 --asar / --host-exe 时用来推出 asar 路径；优先读 DSH_HOST_EXE，否则为通用 Windows 安装目录。 */
+/** 宿主可执行文件默认位置：所有候选都不存在时的最后兜底（不写死单一安装盘）。 */
 export const DEFAULT_HOST_EXE = process.env.DSH_HOST_EXE?.trim() || join(process.env.ProgramFiles || 'C:\\Program Files', 'DeepSeek Harness', 'DeepSeek Harness.exe')
+
+/** 常见安装布局的宿主 exe 候选；只作候选，按实际存在与否选用。 */
+function hostExeCandidates() {
+  return [
+    join(process.env.ProgramFiles || 'C:\\Program Files', 'DeepSeek Harness', 'DeepSeek Harness.exe'),
+    join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'DeepSeek Harness', 'DeepSeek Harness.exe'),
+    join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'Programs', 'DeepSeek Harness', 'DeepSeek Harness.exe'),
+  ]
+}
+
+/**
+ * 从当前用户的卸载注册项读出宿主 exe（DisplayIcon 形如 `<安装目录>\DeepSeek Harness.exe,0`）。
+ * 安装器只写 DisplayIcon/UninstallString，不写 InstallLocation；不沿用 %ProgramFiles%
+ * 默认路径猜安装位置（2026-12-30 postkill 实测 exit=1）。
+ * @returns {string} 读不到返回空串
+ */
+function hostExeFromRegistry() {
+  if (process.platform !== 'win32') return ''
+  try {
+    const out = execFileSync('reg', [
+      'query',
+      'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall',
+      '/s',
+      '/f',
+      'DeepSeek Harness',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })
+    const match = out.match(/DisplayIcon\s+REG_[A-Z_]\s+(.+)$/im)
+    if (!match) return ''
+    return match[1].trim().replace(/^"|"$/g, '').replace(/,\d+$/, '')
+  } catch {
+    return ''
+  }
+}
 /** 整份替换时旧副本的固定落点（覆盖式，不按时间戳堆积）。 */
 export const PREVIOUS_DIR_NAME = '.dsh-client-connection.previous'
 /** 安装中使用的临时目录前缀（成功后改名到位，失败清理）。 */
@@ -50,14 +84,28 @@ export function resolveDataRoot(env = process.env) {
 }
 
 /**
- * asar 路径解析：显式 `--asar` 优先；否则由宿主 exe 目录推出
- * `<exeDir>/resources/app.asar`（Electron 安装布局）。
- * @param {{ asarPath?: string, hostExePath?: string }} [options]
+ * asar 路径解析，按可信度依次尝试：
+ * 1. 显式 `--asar`；2. `DSH_APP_ASAR`；3. 显式/环境宿主 exe 推出 `<exeDir>/resources/app.asar`；
+ * 4. 卸载注册项里的 DisplayIcon 推出；5. 常见安装布局候选。
+ * 每一步都以「文件真实存在」为准；全部落空才回落到 %ProgramFiles% 默认布局（由调用方降级 skipped）。
+ * @param {{ asarPath?: string, hostExePath?: string, env?: Record<string, string | undefined> }} [options]
  * @returns {string}
  */
 export function resolveAsarPath(options = {}) {
   if (options.asarPath) return options.asarPath
-  return join(dirname(options.hostExePath || DEFAULT_HOST_EXE), 'resources', 'app.asar')
+  const env = options.env || process.env
+  const envAsar = typeof env.DSH_APP_ASAR === 'string' ? env.DSH_APP_ASAR.trim() : ''
+  if (envAsar && existsSync(envAsar)) return envAsar
+  const asarFromExe = (exePath) => (exePath ? join(dirname(exePath), 'resources', 'app.asar') : '')
+  const explicitExe = options.hostExePath || (typeof env.DSH_HOST_EXE === 'string' ? env.DSH_HOST_EXE.trim() : '')
+  const candidates = [
+    asarFromExe(explicitExe),
+    asarFromExe(hostExeFromRegistry()),
+    ...hostExeCandidates().map(asarFromExe),
+  ]
+  const found = candidates.find((candidate) => candidate && existsSync(candidate))
+  if (found) return found
+  return asarFromExe(explicitExe || DEFAULT_HOST_EXE)
 }
 
 /**

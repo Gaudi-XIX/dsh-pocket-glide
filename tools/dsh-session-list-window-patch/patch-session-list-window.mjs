@@ -7,33 +7,77 @@ import { fileURLToPath } from 'node:url';
 
 const INDEX_PATH = 'dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js';
 const TYPERT_PATH = 'dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js';
-const DEFAULT_ASAR = process.env.DSH_APP_ASAR?.trim() || path.join(process.env.ProgramFiles || 'C:\\Program Files', 'DeepSeek Harness', 'resources', 'app.asar');
+// 默认 asar：--asar 显式 > DSH_APP_ASAR > 常见布局，取第一个真实存在的文件；
+// 2026-12-30：旧默认只认 %ProgramFiles% 会让手动 --status 读不到非默认安装目录的 asar。
+const ASAR_CANDIDATES = [
+  process.env.DSH_APP_ASAR?.trim(),
+  path.join(process.env.ProgramFiles || 'C:\\Program Files', 'DeepSeek Harness', 'resources', 'app.asar'),
+  path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'DeepSeek Harness', 'resources', 'app.asar'),
+  path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'DeepSeek Harness', 'resources', 'app.asar'),
+].filter(Boolean);
+const DEFAULT_ASAR = ASAR_CANDIDATES.find((candidate) => fs.existsSync(candidate)) || ASAR_CANDIDATES[ASAR_CANDIDATES.length - 1];
 const MARKER = '// dsh-session-list-window-patch:v1';
 
+// 白名单按 DSH 版本分档：每个实测过的版本保留 original（安装包原样）与 patched
+// （本工具打完后的）size+sha256；两档都命中同一版本才算 missing/applied。
+// 新增版本：对未打补丁的现役 asar 副本跑 `--plan --asar <副本>`，把打印出的 patched
+// size/sha256 填进来（见 README「新增版本」）。
 const PRODUCTION_MEMBERS = Object.freeze([
   Object.freeze({
     kind: 'index',
     path: INDEX_PATH,
-    original: Object.freeze({
-      size: 149559,
-      sha256: 'b01d403a8519fe3f1b18fd7f4a1733b345c0465582776f594d8d13b3b0310c28',
-    }),
-    patched: Object.freeze({
-      size: 150410,
-      sha256: '1a4235cfbd59d3a011d4356918e4bf4b7e09ff43bd5874026920e54a5e571f76',
-    }),
+    variants: Object.freeze([
+      Object.freeze({
+        version: '0.3.0-rc.2',
+        original: Object.freeze({
+          size: 149559,
+          sha256: 'b01d403a8519fe3f1b18fd7f4a1733b345c0465582776f594d8d13b3b0310c28',
+        }),
+        patched: Object.freeze({
+          size: 150410,
+          sha256: '1a4235cfbd59d3a011d4356918e4bf4b7e09ff43bd5874026920e54a5e571f76',
+        }),
+      }),
+      Object.freeze({
+        version: '0.4.0-rc.2',
+        original: Object.freeze({
+          size: 155565,
+          sha256: '9641023b758beb5c2953a5d097bd849facbd3b8fa0519a53a165053fcdfc5ada',
+        }),
+        patched: Object.freeze({
+          size: 156416,
+          sha256: 'c90c4b58d1a6c4d8f8cbb60e8465d598edbe960d68bd5f41d1df989e9f4ce735',
+        }),
+      }),
+    ]),
   }),
   Object.freeze({
     kind: 'typert',
     path: TYPERT_PATH,
-    original: Object.freeze({
-      size: 342677,
-      sha256: 'e43cec9764bd7dd2a0e38be6e6fc342d06b1ecc39981f115f9c45d3abe5dafce',
-    }),
-    patched: Object.freeze({
-      size: 343255,
-      sha256: '9aab9c5c89e6853b79ee66d475cb903685c8b4c91a8aa8ff5b51822f102b09d3',
-    }),
+    variants: Object.freeze([
+      Object.freeze({
+        version: '0.3.0-rc.2',
+        original: Object.freeze({
+          size: 342677,
+          sha256: 'e43cec9764bd7dd2a0e38be6e6fc342d06b1ecc39981f115f9c45d3abe5dafce',
+        }),
+        patched: Object.freeze({
+          size: 343255,
+          sha256: '9aab9c5c89e6853b79ee66d475cb903685c8b4c91a8aa8ff5b51822f102b09d3',
+        }),
+      }),
+      Object.freeze({
+        version: '0.4.0-rc.2',
+        original: Object.freeze({
+          size: 352471,
+          sha256: 'b12ad304a964438e026a68ceb28a4862f0fc355a7333ae2cefe79cf5abd7ff0f',
+        }),
+        patched: Object.freeze({
+          size: 352819,
+          sha256: 'ce08f3ddbb2032305441fc0bc63e53a0fabb9d3259e26bfa3db26dd9a3bba1b7',
+        }),
+      }),
+    ]),
   }),
 ]);
 
@@ -132,6 +176,11 @@ const P6_NEW = [
   '}))',
 ].join('\n');
 
+// P7A/P7B（对外公布的 jsonSchema 字面量）故意不参与替换。每处约 +113 B，而现役
+// asar 头部 JSON 余量只有 2 B，两处都要打就必须重建 asar 头（整体移位所有绝对偏移）。
+// 宿主实际解码走 zod（P5/P6），0.4 前的实机行为也证明多余字段是被 zod strip 而不是
+// 被 jsonSchema 拒绝，所以这两行字面量保持原样。下面的常量作为死代码保留，供将来
+// 若重建头部时再启用；不要把它们接进 transformTypertHost。
 const P7A_OLD = '            jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":true},';
 const P7A_NEW = '            jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"},"sessionIds":{"type":"array","items":{"type":"string"}},"updatedSince":{"type":"number"},"limit":{"type":"number"}},"required":[],"additionalProperties":true},';
 
@@ -211,15 +260,16 @@ export function transformIndexJs(source) {
 
 export function transformTypertHost(source) {
   const markerCount = countOccurrences(source, MARKER);
+  // P7A/P7B (jsonSchema literals) are never rewritten: only their occurrence count must be preserved.
+  const p7aCount = countOccurrences(source, P7A_OLD);
+  const p7bCount = countOccurrences(source, P7B_OLD);
   if (markerCount === 1) {
     assertCount(source, P5_NEW, 1, 'P5 new anchor (already patched)');
     assertCount(source, P6_NEW, 1, 'P6 new anchor (already patched)');
-    assertCount(source, P7A_NEW, 1, 'P7a new anchor (already patched)');
-    assertCount(source, P7B_NEW, 1, 'P7b new anchor (already patched)');
     assertCount(source, P5_OLD, 0, 'P5 old anchor (already patched)');
     assertCount(source, P6_OLD, 0, 'P6 old anchor (already patched)');
-    assertCount(source, P7A_OLD, 0, 'P7a old anchor (already patched)');
-    assertCount(source, P7B_OLD, 0, 'P7b old anchor (already patched)');
+    assertCount(source, P7A_OLD, p7aCount, 'P7a untouched (never patched)');
+    assertCount(source, P7B_OLD, p7bCount, 'P7b untouched (never patched)');
     return { source, changed: false, markerCount: 1 };
   }
   if (markerCount > 1) {
@@ -229,14 +279,12 @@ export function transformTypertHost(source) {
   let next = source;
   next = replaceOnce(next, P5_OLD, P5_NEW, 'P5');
   next = replaceOnce(next, P6_OLD, P6_NEW, 'P6');
-  next = replaceOnce(next, P7A_OLD, P7A_NEW, 'P7a');
-  next = replaceOnce(next, P7B_OLD, P7B_NEW, 'P7b');
 
   assertCount(next, MARKER, 1, 'typert.host.js marker after patch');
   assertCount(next, P5_OLD, 0, 'P5 old anchor final');
   assertCount(next, P6_OLD, 0, 'P6 old anchor final');
-  assertCount(next, P7A_OLD, 0, 'P7a old anchor final');
-  assertCount(next, P7B_OLD, 0, 'P7b old anchor final');
+  assertCount(next, P7A_OLD, p7aCount, 'P7a untouched final');
+  assertCount(next, P7B_OLD, p7bCount, 'P7b untouched final');
   return { source: next, changed: true, markerCount: 1 };
 }
 
@@ -244,6 +292,30 @@ export function transformMember(kind, source) {
   if (kind === 'index') return transformIndexJs(source);
   if (kind === 'typert') return transformTypertHost(source);
   throw new Error('unknown member kind: ' + kind);
+}
+
+function normalizeVariants(member) {
+  const raw = Array.isArray(member.variants)
+    ? member.variants
+    : [{ version: 'unlabeled', original: member.original, patched: member.patched }];
+  if (raw.length === 0) throw new Error('member.variants must not be empty');
+  return raw.map((variant) => {
+    if (!variant || typeof variant !== 'object') throw new Error('member variant must be object');
+    for (const slot of ['original', 'patched']) {
+      const info = variant[slot];
+      if (!info || typeof info !== 'object') throw new Error('member variant.' + slot + ' missing');
+      if (!Number.isInteger(info.size) || info.size <= 0) throw new Error('member variant.' + slot + '.size invalid');
+      if (typeof info.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(info.sha256)) {
+        throw new Error('member variant.' + slot + '.sha256 invalid');
+      }
+    }
+    const version = typeof variant.version === 'string' && variant.version.length > 0 ? variant.version : 'unlabeled';
+    return {
+      version,
+      original: { size: variant.original.size, sha256: variant.original.sha256 },
+      patched: { size: variant.patched.size, sha256: variant.patched.sha256 },
+    };
+  });
 }
 
 export function createPatcher(members) {
@@ -258,26 +330,25 @@ export function createPatcher(members) {
     if (typeof member.path !== 'string' || member.path.length === 0) {
       throw new Error('member.path must be non-empty string');
     }
-    for (const slot of ['original', 'patched']) {
-      const info = member[slot];
-      if (!info || typeof info !== 'object') throw new Error('member.' + slot + ' missing');
-      if (!Number.isInteger(info.size) || info.size <= 0) throw new Error('member.' + slot + '.size invalid');
-      if (typeof info.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(info.sha256)) {
-        throw new Error('member.' + slot + '.sha256 invalid');
-      }
-    }
     return {
       kind: member.kind,
       path: member.path,
-      original: { size: member.original.size, sha256: member.original.sha256 },
-      patched: { size: member.patched.size, sha256: member.patched.sha256 },
+      variants: normalizeVariants(member),
     };
   });
   const kinds = new Set(normalized.map((m) => m.kind));
   if (kinds.size !== 2 || !kinds.has('index') || !kinds.has('typert')) {
     throw new Error('patcher must contain index and typert members');
   }
-  return Object.freeze({ members: Object.freeze(normalized.map((m) => Object.freeze(m))) });
+  // Both members must list the same version labels in the same order so that a
+  // matched variant index identifies one DSH version across both members.
+  const first = normalized[0];
+  for (const member of normalized) {
+    const sameShape = member.variants.length === first.variants.length
+      && member.variants.every((variant, i) => variant.version === first.variants[i].version);
+    if (!sameShape) throw new Error('members must list the same versions in the same order');
+  }
+  return Object.freeze({ members: Object.freeze(normalized.map((m) => Object.freeze({ kind: m.kind, path: m.path, variants: Object.freeze(m.variants.map((v) => Object.freeze(v))) }))) });
 }
 
 export const DEFAULT_PATCHER = createPatcher(PRODUCTION_MEMBERS);
@@ -368,8 +439,19 @@ function inspectMember(fd, meta, memberDef) {
   }
   assertIntegrity(entry, actualHash, memberDef.path);
 
-  const matchesOriginal = actualHash === memberDef.original.sha256 && actualSize === memberDef.original.size;
-  const matchesPatched = actualHash === memberDef.patched.sha256 && actualSize === memberDef.patched.size;
+  const originalIndices = [];
+  const patchedIndices = [];
+  for (let i = 0; i < memberDef.variants.length; i += 1) {
+    const variant = memberDef.variants[i];
+    if (actualSize === variant.original.size && actualHash === variant.original.sha256) originalIndices.push(i);
+    if (actualSize === variant.patched.size && actualHash === variant.patched.sha256) patchedIndices.push(i);
+  }
+  if (originalIndices.length > 1 || patchedIndices.length > 1) {
+    throw new Error(memberDef.kind + ': ambiguous whitelist variant match');
+  }
+  const originalVariantIndex = originalIndices.length === 1 ? originalIndices[0] : null;
+  const patchedVariantIndex = patchedIndices.length === 1 ? patchedIndices[0] : null;
+  const matchedIndex = originalVariantIndex !== null ? originalVariantIndex : patchedVariantIndex;
 
   return {
     kind: memberDef.kind,
@@ -380,39 +462,50 @@ function inspectMember(fd, meta, memberDef) {
     actualHash,
     actualSize,
     markerCount,
-    matchesOriginal,
-    matchesPatched,
+    originalVariantIndex,
+    patchedVariantIndex,
+    version: matchedIndex === null ? null : memberDef.variants[matchedIndex].version,
     offset: Number(entry.offset),
   };
 }
 
 function classifyState(memberInfos) {
-  const allMissing = memberInfos.every((m) => m.matchesOriginal && m.markerCount === 0);
-  if (allMissing) return { state: 'missing', reason: '' };
+  const originals = memberInfos.map((m) => m.originalVariantIndex);
+  const patcheds = memberInfos.map((m) => m.patchedVariantIndex);
+  const sameIndex = (indices) => indices.every((i) => i !== null && i === indices[0]);
 
-  const allApplied = memberInfos.every((m) => m.matchesPatched && m.markerCount === 1);
-  if (allApplied) return { state: 'applied', reason: '' };
+  if (sameIndex(originals) && memberInfos.every((m) => m.markerCount === 0)) {
+    return { state: 'missing', reason: '', variantIndex: originals[0], version: memberInfos[0].version };
+  }
+  if (sameIndex(patcheds) && memberInfos.every((m) => m.markerCount === 1)) {
+    return { state: 'applied', reason: '', variantIndex: patcheds[0], version: memberInfos[0].version };
+  }
 
   const reasons = [];
   for (const m of memberInfos) {
-    if (!m.matchesOriginal && !m.matchesPatched) {
+    if (m.originalVariantIndex === null && m.patchedVariantIndex === null) {
       reasons.push(m.kind + ':hash-or-size-not-in-whitelist(actualSize=' + m.actualSize + ',actualSha256=' + m.actualHash + ')');
-    } else if (m.matchesOriginal && m.markerCount !== 0) {
+    } else if (m.originalVariantIndex !== null && m.markerCount !== 0) {
       reasons.push(m.kind + ':marker-count-unexpected-for-original(' + m.markerCount + ')');
-    } else if (m.matchesPatched && m.markerCount !== 1) {
+    } else if (m.patchedVariantIndex !== null && m.markerCount !== 1) {
       reasons.push(m.kind + ':marker-count-unexpected-for-patched(' + m.markerCount + ')');
     }
   }
-  const mixed = memberInfos.some((m) => m.matchesOriginal) && memberInfos.some((m) => m.matchesPatched);
-  if (mixed) reasons.push('mixed-state:one-member-original-one-member-patched');
+  const mixedState = originals.some((i) => i !== null) && patcheds.some((i) => i !== null);
+  if (mixedState) reasons.push('mixed-state:one-member-original-one-member-patched');
+  const mixedVersion = originals.every((i) => i !== null) && new Set(originals).size > 1;
+  if (mixedVersion) {
+    reasons.push('mixed-version:' + memberInfos.map((m) => m.kind + '=' + m.version).join(','));
+  }
   if (reasons.length === 0) reasons.push('version-drift:unclassified-state');
-  return { state: 'version-drift', reason: reasons.join('; ') };
+  return { state: 'version-drift', reason: reasons.join('; '), variantIndex: null, version: null };
 }
 
-function makeResult(state, reason, asarPath, meta, memberInfos) {
+function makeResult(state, reason, asarPath, meta, memberInfos, version = null) {
   return {
     state,
     reason,
+    version,
     asarPath,
     dataBase: meta.dataBase,
     pickleSize: meta.pickleSize,
@@ -425,7 +518,10 @@ function makeResult(state, reason, asarPath, meta, memberInfos) {
       size: m.actualSize,
       sha256: m.actualHash,
       markerCount: m.markerCount,
-      match: m.matchesPatched ? 'patched' : (m.matchesOriginal ? 'original' : 'none'),
+      version: m.version,
+      match: m.patchedVariantIndex !== null
+        ? (m.markerCount === 1 ? 'patched' : 'patched-marker-mismatch')
+        : (m.originalVariantIndex !== null ? 'original' : 'none'),
     })),
   };
 }
@@ -437,7 +533,7 @@ export function checkState(asarPath, patcher = DEFAULT_PATCHER) {
     const meta = readAsarHeader(fd);
     const memberInfos = patcher.members.map((memberDef) => inspectMember(fd, meta, memberDef));
     const classified = classifyState(memberInfos);
-    return makeResult(classified.state, classified.reason, asarPath, meta, memberInfos);
+    return makeResult(classified.state, classified.reason, asarPath, meta, memberInfos, classified.version);
   } finally {
     if (fd !== null) fs.closeSync(fd);
   }
@@ -445,10 +541,10 @@ export function checkState(asarPath, patcher = DEFAULT_PATCHER) {
 
 function printResult(result) {
   const lines = [];
-  lines.push(result.state + ': ' + result.asarPath);
+  lines.push(result.state + ': ' + result.asarPath + (result.version ? ' version=' + result.version : ''));
   for (const m of result.members) {
     const name = m.kind === 'index' ? 'index.js' : 'typert.host.js';
-    lines.push(name + ' offset=' + m.offset + ' size=' + m.size + ' sha256=' + m.sha256 + ' marker=' + m.markerCount + ' match=' + m.match);
+    lines.push(name + ' offset=' + m.offset + ' size=' + m.size + ' sha256=' + m.sha256 + ' marker=' + m.markerCount + ' match=' + m.match + (m.version ? ' version=' + m.version : ''));
   }
   if (result.reason) lines.push('reason=' + result.reason);
   return lines.join('\n');
@@ -510,73 +606,133 @@ function setMemberEntry(header, memberPath, newEntry) {
   node.files[last] = newEntry;
 }
 
-export function buildPatchedAsar(asarPath, patcher = DEFAULT_PATCHER) {
+function collectPatchedMembers(meta, memberInfos, patcher, variantIndex, options = {}) {
+  const strict = options.strict !== false;
+  const patched = [];
+  const nextHeader = cloneHeader(meta.header);
+  let appendOffset = meta.fileSize - meta.dataBase;
+  for (const memberDef of patcher.members) {
+    const info = memberInfos.find((m) => m.kind === memberDef.kind);
+    if (!info) throw new Error('member inspection missing: ' + memberDef.kind);
+    const variant = memberDef.variants[variantIndex];
+    if (!variant) throw new Error(memberDef.kind + ': no whitelist variant at index ' + variantIndex);
+    const transformed = transformMember(memberDef.kind, info.source);
+    const patchedBuffer = Buffer.from(transformed.source, 'utf8');
+    const patchedHash = sha256(patchedBuffer);
+    const listed = patchedBuffer.length === variant.patched.size && patchedHash === variant.patched.sha256;
+    if (!listed && strict) {
+      throw new Error(
+        memberDef.kind + ': patched output not in whitelist: size=' + patchedBuffer.length
+        + ' sha256=' + patchedHash + ' (whitelist size=' + variant.patched.size
+        + ' sha256=' + variant.patched.sha256 + ')'
+      );
+    }
+    runNodeCheck(transformed.source, memberDef.kind + '-patched');
+    const originalEntry = findMember(meta.header, memberDef.path);
+    const newEntry = {
+      ...originalEntry,
+      size: patchedBuffer.length,
+      offset: String(appendOffset),
+      integrity: {
+        ...originalEntry.integrity,
+        hash: patchedHash,
+        blocks: [patchedHash],
+      },
+    };
+    // blockSize/algorithm preserved via spread above; enforce known algorithm stays sha256
+    if (!newEntry.integrity || newEntry.integrity.algorithm !== 'SHA256') {
+      throw new Error(memberDef.kind + ': integrity.algorithm changed unexpectedly');
+    }
+    setMemberEntry(nextHeader, memberDef.path, newEntry);
+    appendOffset += patchedBuffer.length;
+    patched.push({
+      kind: memberDef.kind,
+      size: patchedBuffer.length,
+      sha256: patchedHash,
+      whitelist: listed ? 'match' : 'mismatch',
+      expectedSize: variant.patched.size,
+      expectedSha256: variant.patched.sha256,
+      buffer: patchedBuffer,
+    });
+  }
+  const nextJsonBuffer = Buffer.from(JSON.stringify(nextHeader), 'utf8');
+  return { patched, nextJsonBuffer };
+}
+
+export function planPatch(asarPath, patcher = DEFAULT_PATCHER, options = {}) {
   let fd = null;
+  try {
+    fd = fs.openSync(asarPath, 'r');
+    const meta = readAsarHeader(fd);
+    const memberInfos = patcher.members.map((memberDef) => inspectMember(fd, meta, memberDef));
+    const classified = classifyState(memberInfos);
+    const capacity = meta.dataBase - 16;
+    const preState = makeResult(classified.state, classified.reason, asarPath, meta, memberInfos, classified.version);
+    const plan = {
+      preState,
+      state: classified.state,
+      version: classified.version,
+      variantIndex: classified.variantIndex,
+      meta,
+      memberInfos,
+      patched: null,
+      nextJsonBuffer: null,
+      jsonSizeAfter: meta.jsonSize,
+      capacity,
+      headroom: capacity - meta.jsonSize,
+    };
+    if (classified.variantIndex !== null) {
+      const built = collectPatchedMembers(meta, memberInfos, patcher, classified.variantIndex, { strict: options.strict !== false });
+      plan.patched = built.patched;
+      plan.nextJsonBuffer = built.nextJsonBuffer;
+      plan.jsonSizeAfter = built.nextJsonBuffer.length;
+      plan.headroom = capacity - plan.jsonSizeAfter;
+    }
+    return plan;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
+  }
+}
+
+function printPlan(plan) {
+  const lines = [];
+  lines.push('plan: ' + plan.preState.asarPath + ' state=' + plan.state + (plan.version ? ' version=' + plan.version : ''));
+  if (plan.patched) {
+    for (const patched of plan.patched) {
+      const name = patched.kind === 'index' ? 'index.js' : 'typert.host.js';
+      lines.push('plan ' + name + ' size=' + patched.size + ' sha256=' + patched.sha256 + ' whitelist=' + patched.whitelist);
+      if (patched.whitelist !== 'match') {
+        lines.push('plan ' + name + ' whitelist-expects size=' + patched.expectedSize + ' sha256=' + patched.expectedSha256);
+      }
+    }
+  }
+  lines.push('header json before=' + plan.preState.jsonSize + ' after=' + plan.jsonSizeAfter + ' capacity=' + plan.capacity + ' headroom=' + plan.headroom);
+  if (plan.preState.reason) lines.push('reason=' + plan.preState.reason);
+  return lines.join('\n');
+}
+
+export function buildPatchedAsar(asarPath, patcher = DEFAULT_PATCHER) {
   let tmpPath = null;
   let backupPath = null;
   let backupCreated = false;
 
   try {
-    fd = fs.openSync(asarPath, 'r');
-    const meta = readAsarHeader(fd);
-    const memberInfos = patcher.members.map((memberDef) => inspectMember(fd, meta, memberDef));
-    // Windows cannot rename over a file with an open handle: close the read handle before writing.
-    fs.closeSync(fd);
-    fd = null;
-    const classified = classifyState(memberInfos);
-    const preState = makeResult(classified.state, classified.reason, asarPath, meta, memberInfos);
+    // planPatch opens/closes the read handle itself (Windows cannot rename over an open handle).
+    const plan = planPatch(asarPath, patcher, { strict: true });
 
-    if (preState.state === 'applied') {
-      return { ...preState, applied: false, backupPath: null, dryRun: false };
+    if (plan.state === 'applied') {
+      return { ...plan.preState, applied: false, backupPath: null, dryRun: false };
     }
-    if (preState.state !== 'missing') {
-      const err = new Error('refusing to apply: state=' + preState.state + (preState.reason ? ' reason=' + preState.reason : ''));
+    if (plan.state !== 'missing') {
+      const err = new Error('refusing to apply: state=' + plan.state + (plan.preState.reason ? ' reason=' + plan.preState.reason : ''));
       err.code = 'VERSION_DRIFT';
-      err.state = preState;
+      err.state = plan.preState;
       throw err;
     }
 
-    const patchedBuffers = new Map();
-    for (const info of memberInfos) {
-      const memberDef = patcher.members.find((m) => m.kind === info.kind);
-      const transformed = transformMember(info.kind, info.source);
-      const patchedBuffer = Buffer.from(transformed.source, 'utf8');
-      const patchedHash = sha256(patchedBuffer);
-      if (patchedBuffer.length !== memberDef.patched.size) {
-        throw new Error(info.kind + ': patched size mismatch: ' + patchedBuffer.length + ' expected ' + memberDef.patched.size);
-      }
-      if (patchedHash !== memberDef.patched.sha256) {
-        throw new Error(info.kind + ': patched sha256 mismatch: ' + patchedHash + ' expected ' + memberDef.patched.sha256);
-      }
-      runNodeCheck(transformed.source, info.kind + '-patched');
-      patchedBuffers.set(info.kind, { buffer: patchedBuffer, hash: patchedHash, size: patchedBuffer.length });
-    }
-
-    const nextHeader = cloneHeader(meta.header);
-    let appendOffset = meta.fileSize - meta.dataBase;
-    for (const memberDef of patcher.members) {
-      const originalEntry = findMember(meta.header, memberDef.path);
-      const patched = patchedBuffers.get(memberDef.kind);
-      const newEntry = {
-        ...originalEntry,
-        size: patched.size,
-        offset: String(appendOffset),
-        integrity: {
-          ...originalEntry.integrity,
-          hash: patched.hash,
-          blocks: [patched.hash],
-        },
-      };
-      // blockSize/algorithm preserved via spread above; enforce known algorithm stays sha256
-      if (!newEntry.integrity || newEntry.integrity.algorithm !== 'SHA256') {
-        throw new Error(memberDef.kind + ': integrity.algorithm changed unexpectedly');
-      }
-      setMemberEntry(nextHeader, memberDef.path, newEntry);
-      appendOffset += patched.size;
-    }
-
-    const nextJsonBuffer = Buffer.from(JSON.stringify(nextHeader), 'utf8');
-    const capacity = meta.dataBase - 16;
+    const meta = plan.meta;
+    const nextJsonBuffer = plan.nextJsonBuffer;
+    const capacity = plan.capacity;
     if (nextJsonBuffer.length > capacity) {
       throw new Error(
         'header JSON capacity exceeded: ' + nextJsonBuffer.length + ' > ' + capacity
@@ -602,8 +758,7 @@ export function buildPatchedAsar(asarPath, patcher = DEFAULT_PATCHER) {
         fs.writeSync(tfd, Buffer.alloc(zeroFillLen, 0), 0, zeroFillLen, zeroFillStart);
       }
       let appendPos = meta.fileSize;
-      for (const memberDef of patcher.members) {
-        const patched = patchedBuffers.get(memberDef.kind);
+      for (const patched of plan.patched) {
         fs.writeSync(tfd, patched.buffer, 0, patched.buffer.length, appendPos);
         appendPos += patched.buffer.length;
       }
@@ -637,8 +792,6 @@ export function buildPatchedAsar(asarPath, patcher = DEFAULT_PATCHER) {
       err.backupKept = true;
     }
     throw err;
-  } finally {
-    if (fd !== null) fs.closeSync(fd);
   }
 }
 
@@ -649,6 +802,9 @@ function parseArgs(argv) {
     if (arg === '--check') {
       if (out.mode && out.mode !== 'check') throw new Error('conflicting modes');
       out.mode = 'check';
+    } else if (arg === '--plan') {
+      if (out.mode && out.mode !== 'plan') throw new Error('conflicting modes');
+      out.mode = 'plan';
     } else if (arg === '--apply') {
       if (out.mode && out.mode !== 'apply') throw new Error('conflicting modes');
       out.mode = 'apply';
@@ -675,11 +831,13 @@ function helpText() {
   return [
     'Usage:',
     '  node tools/dsh-session-list-window-patch/patch-session-list-window.mjs --check [--asar <path>]',
+    '  node tools/dsh-session-list-window-patch/patch-session-list-window.mjs --plan [--asar <path>]',
     '  node tools/dsh-session-list-window-patch/patch-session-list-window.mjs --apply [--asar <path>]',
     '  node tools/dsh-session-list-window-patch/patch-session-list-window.mjs --status [--asar <path>]',
     '',
     'Options:',
     '  --check       Read-only state check (missing/applied => exit 0, version-drift/error => exit 2)',
+    '  --plan        Read-only dry-run: print patched member size/sha256 and header JSON headroom; no write',
     '  --apply       Apply patch when state is missing (idempotent when applied). Refuses version-drift.',
     '  --status      Print current member offset/size/sha256 + marker count + state',
     '  --asar <p>    Target asar path (default: $DSH_APP_ASAR or %ProgramFiles%/DeepSeek Harness/resources/app.asar)',
@@ -727,6 +885,13 @@ export function main(argv = process.argv.slice(2)) {
       const result = checkState(asarPath, DEFAULT_PATCHER);
       console.log(printResult(result));
       if (result.state === 'missing' || result.state === 'applied') process.exit(0);
+      process.exit(2);
+    }
+
+    if (args.mode === 'plan') {
+      const plan = planPatch(asarPath, DEFAULT_PATCHER, { strict: false });
+      console.log(printPlan(plan));
+      if ((plan.state === 'missing' || plan.state === 'applied') && plan.headroom >= 0) process.exit(0);
       process.exit(2);
     }
 

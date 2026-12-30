@@ -23,23 +23,8 @@ const TYPERT_FIXTURE = path.join(FIXTURES, 'typert.host.fixture.js');
 const REAL_ASAR = (process.env.POCKET_REAL_ASAR || '').trim();
 const REAL_ASAR_EXISTS = !!REAL_ASAR && fs.existsSync(REAL_ASAR);
 
-const REAL_INDEX_ORIGINAL = {
-  size: 149559,
-  sha256: 'b01d403a8519fe3f1b18fd7f4a1733b345c0465582776f594d8d13b3b0310c28',
-};
-const REAL_INDEX_PATCHED = {
-  size: 150410,
-  sha256: '1a4235cfbd59d3a011d4356918e4bf4b7e09ff43bd5874026920e54a5e571f76',
-};
-const REAL_TYPERT_ORIGINAL = {
-  size: 342677,
-  sha256: 'e43cec9764bd7dd2a0e38be6e6fc342d06b1ecc39981f115f9c45d3abe5dafce',
-};
-const REAL_TYPERT_PATCHED = {
-  size: 343255,
-  sha256: '9aab9c5c89e6853b79ee66d475cb903685c8b4c91a8aa8ff5b51822f102b09d3',
-};
-const REAL_ASAR_SHA256 = 'ef29c7902881cbbc2103c3da12a6175f529b0689e4c5970f69d2cab94cc762fb';
+// 真实 asar 的期望值不写死：一律从 DEFAULT_PATCHER 的版本分档取（见 E1），
+// 这样换 DSH 版本时只需更新工具白名单，不用再改测试常量。
 
 const INDEX_PATH = 'dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js';
 const TYPERT_PATH = 'dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/typert.host.js';
@@ -252,14 +237,13 @@ test('A2 typert transform produces expected patched size/sha256 and marker/ancho
   assert.equal(countOccurrences(out, "'sessionIds': z.array(z.string()).readonly().optional(),"), 2);
   assert.equal(countOccurrences(out, "'updatedSince': z.number().readonly().optional(),"), 2);
   assert.equal(countOccurrences(out, "'limit': z.number().readonly().optional(),"), 2);
-  // P7a/P7b new strings present once each
-  assert.equal(countOccurrences(out, '"sessionIds":{"type":"array","items":{"type":"string"}},"updatedSince":{"type":"number"},"limit":{"type":"number"}},"required":[],"additionalProperties":true}'), 1);
-  assert.equal(countOccurrences(out, '"sessionIds":{"type":"array","items":{"type":"string"}},"updatedSince":{"type":"number"},"limit":{"type":"number"}},"required":[],"additionalProperties":false}'), 1);
-  // old anchors gone
+  // P7a/P7b (jsonSchema 字面量) 故意不参与替换：原样保留各 1 处
+  assert.equal(countOccurrences(out, 'jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":true},'), 1);
+  assert.equal(countOccurrences(out, 'jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":false},'), 1);
+  assert.equal(countOccurrences(out, '"sessionIds":{"type":"array"'), 0);
+  // zod 旧锚点已替换
   assert.equal(countOccurrences(out, "z.object({\n  'cursor': z.string().readonly().optional(),\n}))"), 0);
   assert.equal(countOccurrences(out, "z.strictObject({\n  'cursor': z.string().readonly().optional(),\n}))"), 0);
-  assert.equal(countOccurrences(out, 'jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":true},'), 0);
-  assert.equal(countOccurrences(out, 'jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":false},'), 0);
 });
 
 test('A3 patched fixture members pass node --check', () => {
@@ -269,7 +253,7 @@ test('A3 patched fixture members pass node --check', () => {
   assert.equal(typertCheck.status, 0, typertCheck.stderr || typertCheck.stdout);
 });
 
-// B: anchor negative cases (broken + repeated for each P1-P7b)
+// B: anchor negative cases (broken + repeated for each P1-P6); P7a/P7b must stay untouched
 
 test('B1 P1 broken/repeated => transform throws', () => {
   const old = "\tasync list(signal) {\n\t\tsignal?.throwIfAborted();\n\t\tconst records = await this.ctx.sessionQuery.listSessions(signal);\n\t\tsignal?.throwIfAborted();";
@@ -322,16 +306,144 @@ test('B6 P6 broken/repeated => transform throws', () => {
   assert.throws(() => transformMember('typert', duplicateAnchor(typertSource, old)), /P6/);
 });
 
-test('B7 P7a broken/repeated => transform throws', () => {
+test('B7 P7a is not patched: corrupted/duplicated jsonSchema literal passes through untouched', () => {
   const old = '            jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":true},';
-  assert.throws(() => transformMember('typert', corruptAnchor(typertSource, old, old.replace('additionalProperties":true', 'additionalProperties":true '))), /P7a/);
-  assert.throws(() => transformMember('typert', duplicateAnchor(typertSource, old)), /P7a/);
+  const broken = corruptAnchor(typertSource, old, old.replace('additionalProperties":true', 'additionalProperties":true '));
+  const brokenResult = transformMember('typert', broken);
+  assert.equal(brokenResult.changed, true);
+  assert.equal(countOccurrences(brokenResult.source, old), 0);
+  assert.equal(countOccurrences(brokenResult.source, old.replace('additionalProperties":true', 'additionalProperties":true ')), 1);
+  const dup = duplicateAnchor(typertSource, old);
+  const dupResult = transformMember('typert', dup);
+  assert.equal(dupResult.changed, true);
+  assert.equal(countOccurrences(dupResult.source, old), 2);
 });
 
-test('B8 P7b broken/repeated => transform throws', () => {
+test('B8 P7b is not patched: corrupted/duplicated jsonSchema literal passes through untouched', () => {
   const old = '            jsonSchema: {"type":"object","properties":{"cursor":{"type":"string"}},"required":[],"additionalProperties":false},';
-  assert.throws(() => transformMember('typert', corruptAnchor(typertSource, old, old.replace('additionalProperties":false', 'additionalProperties":false '))), /P7b/);
-  assert.throws(() => transformMember('typert', duplicateAnchor(typertSource, old)), /P7b/);
+  const broken = corruptAnchor(typertSource, old, old.replace('additionalProperties":false', 'additionalProperties":false '));
+  const brokenResult = transformMember('typert', broken);
+  assert.equal(brokenResult.changed, true);
+  assert.equal(countOccurrences(brokenResult.source, old), 0);
+  assert.equal(countOccurrences(brokenResult.source, old.replace('additionalProperties":false', 'additionalProperties":false ')), 1);
+  const dup = duplicateAnchor(typertSource, old);
+  const dupResult = transformMember('typert', dup);
+  assert.equal(dupResult.changed, true);
+  assert.equal(countOccurrences(dupResult.source, old), 2);
+});
+
+// E: multi-version whitelist
+
+const VARIANT_B_MARKER = '\n// variant-b\n';
+
+function bufferInfo(source) {
+  const buffer = Buffer.from(source, 'utf8');
+  return { size: buffer.length, sha256: sha256(buffer) };
+}
+
+function makeVariants(kind, filePath, entries) {
+  return {
+    kind,
+    path: filePath,
+    variants: entries.map(({ version, original, patched }) => ({
+      version,
+      original: bufferInfo(original),
+      patched: bufferInfo(patched),
+    })),
+  };
+}
+
+test('E1 DEFAULT_PATCHER whitelists 0.3.0-rc.2 and 0.4.0-rc.2 with measured constants', () => {
+  const expected = {
+    '0.3.0-rc.2': {
+      index: {
+        original: { size: 149559, sha256: 'b01d403a8519fe3f1b18fd7f4a1733b345c0465582776f594d8d13b3b0310c28' },
+        patched: { size: 150410, sha256: '1a4235cfbd59d3a011d4356918e4bf4b7e09ff43bd5874026920e54a5e571f76' },
+      },
+      typert: {
+        original: { size: 342677, sha256: 'e43cec9764bd7dd2a0e38be6e6fc342d06b1ecc39981f115f9c45d3abe5dafce' },
+        patched: { size: 343255, sha256: '9aab9c5c89e6853b79ee66d475cb903685c8b4c91a8aa8ff5b51822f102b09d3' },
+      },
+    },
+    '0.4.0-rc.2': {
+      index: {
+        original: { size: 155565, sha256: '9641023b758beb5c2953a5d097bd849facbd3b8fa0519a53a165053fcdfc5ada' },
+        patched: { size: 156416, sha256: 'c90c4b58d1a6c4d8f8cbb60e8465d598edbe960d68bd5f41d1df989e9f4ce735' },
+      },
+      typert: {
+        original: { size: 352471, sha256: 'b12ad304a964438e026a68ceb28a4862f0fc355a7333ae2cefe79cf5abd7ff0f' },
+        patched: { size: 352819, sha256: 'ce08f3ddbb2032305441fc0bc63e53a0fabb9d3259e26bfa3db26dd9a3bba1b7' },
+      },
+    },
+  };
+  const versions = DEFAULT_PATCHER.members[0].variants.map((variant) => variant.version);
+  assert.deepEqual(versions, ['0.3.0-rc.2', '0.4.0-rc.2']);
+  for (const member of DEFAULT_PATCHER.members) {
+    for (const variant of member.variants) {
+      const want = expected[variant.version][member.kind];
+      assert.deepEqual(variant.original, want.original, member.kind + ' ' + variant.version + ' original');
+      assert.deepEqual(variant.patched, want.patched, member.kind + ' ' + variant.version + ' patched');
+    }
+  }
+});
+
+test('E2 multi-version patcher picks the matched variant and refuses mixed versions', (t) => {
+  const indexB = indexSource + VARIANT_B_MARKER;
+  const typertB = typertSource + VARIANT_B_MARKER;
+  const members = [
+    makeVariants('index', INDEX_PATH, [
+      { version: 'variant-a', original: indexSource, patched: transformMember('index', indexSource).source },
+      { version: 'variant-b', original: indexB, patched: transformMember('index', indexB).source },
+    ]),
+    makeVariants('typert', TYPERT_PATH, [
+      { version: 'variant-a', original: typertSource, patched: transformMember('typert', typertSource).source },
+      { version: 'variant-b', original: typertB, patched: transformMember('typert', typertB).source },
+    ]),
+  ];
+  const patcher = createPatcher(members);
+  const dir = tempDir(t);
+
+  const asarA = path.join(dir, 'variant-a.asar');
+  makeFixtureAsar(asarA, { headerSlack: 64 });
+  const stateA = checkState(asarA, patcher);
+  assert.equal(stateA.state, 'missing');
+  assert.equal(stateA.version, 'variant-a');
+  const appliedA = buildPatchedAsar(asarA, patcher);
+  assert.equal(appliedA.state, 'applied');
+  assert.equal(appliedA.version, 'variant-a');
+  assert.equal(appliedA.members.find((m) => m.kind === 'index').size, members[0].variants[0].patched.size);
+  assert.equal(appliedA.members.find((m) => m.kind === 'typert').size, members[1].variants[0].patched.size);
+
+  const asarB = path.join(dir, 'variant-b.asar');
+  makeFixtureAsar(asarB, { headerSlack: 64, indexBuffer: Buffer.from(indexB, 'utf8'), typertBuffer: Buffer.from(typertB, 'utf8') });
+  const stateB = checkState(asarB, patcher);
+  assert.equal(stateB.state, 'missing');
+  assert.equal(stateB.version, 'variant-b');
+  const appliedB = buildPatchedAsar(asarB, patcher);
+  assert.equal(appliedB.version, 'variant-b');
+  assert.equal(appliedB.members.find((m) => m.kind === 'index').size, members[0].variants[1].patched.size);
+  assert.equal(appliedB.members.find((m) => m.kind === 'typert').size, members[1].variants[1].patched.size);
+
+  const mixed = path.join(dir, 'mixed.asar');
+  makeFixtureAsar(mixed, { headerSlack: 64, indexBuffer: Buffer.from(indexSource, 'utf8'), typertBuffer: Buffer.from(typertB, 'utf8') });
+  const mixedState = checkState(mixed, patcher);
+  assert.equal(mixedState.state, 'version-drift');
+  assert.match(mixedState.reason, /mixed-version:index=variant-a,typert=variant-b/);
+  const beforeMixed = hashFile(mixed);
+  assert.throws(() => buildPatchedAsar(mixed, patcher), /refusing to apply: state=version-drift/);
+  assert.equal(hashFile(mixed), beforeMixed);
+  assert.deepEqual(listArtifacts(dir, 'mixed.asar'), []);
+});
+
+test('E3 createPatcher rejects members whose version lists differ', () => {
+  const twoVariantIndex = makeVariants('index', INDEX_PATH, [
+    { version: 'variant-a', original: indexSource, patched: indexPatchedSource },
+    { version: 'variant-b', original: indexSource + VARIANT_B_MARKER, patched: transformMember('index', indexSource + VARIANT_B_MARKER).source },
+  ]);
+  const oneVariantTypert = makeVariants('typert', TYPERT_PATH, [
+    { version: 'variant-a', original: typertSource, patched: typertPatchedSource },
+  ]);
+  assert.throws(() => createPatcher([twoVariantIndex, oneVariantTypert]), /same versions in the same order/);
 });
 
 // C: whitelist / version drift
@@ -682,40 +794,47 @@ test('CLI --check reports missing on fixture asar and applied after fixture appl
   }
 });
 
-test('CLI --status prints index.js and typert.host.js lines with size= and sha256= (real asar)', { skip: !REAL_ASAR_EXISTS ? 'POCKET_REAL_ASAR not set or file missing' : false }, () => {
+test('CLI --status prints index.js and typert.host.js lines with size=/sha256= (real asar)', { skip: !REAL_ASAR_EXISTS ? 'POCKET_REAL_ASAR not set or file missing' : false }, () => {
   const script = path.resolve(HERE, '../patch-session-list-window.mjs');
+  const state = checkState(REAL_ASAR, DEFAULT_PATCHER);
   const r = spawnSync(process.execPath, [script, '--status', '--asar', REAL_ASAR], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
   assert.match(r.stdout, /^missing:/m);
   const lines = r.stdout.trim().split(/\r?\n/);
-  const indexLine = lines.find((l) => l.includes('index.js') && l.includes('size=') && l.includes('sha256='));
-  const typertLine = lines.find((l) => l.includes('typert.host.js') && l.includes('size=') && l.includes('sha256='));
-  assert.ok(indexLine, 'index.js line missing');
-  assert.ok(typertLine, 'typert.host.js line missing');
-  assert.match(indexLine, /size=149559/);
-  assert.match(indexLine, /sha256=b01d403a8519fe3f1b18fd7f4a1733b345c0465582776f594d8d13b3b0310c28/);
-  assert.match(typertLine, /size=342677/);
-  assert.match(typertLine, /sha256=e43cec9764bd7dd2a0e38be6e6fc342d06b1ecc39981f115f9c45d3abe5dafce/);
+  for (const kind of ['index', 'typert']) {
+    const member = state.members.find((m) => m.kind === kind);
+    assert.ok(member);
+    const name = kind === 'index' ? 'index.js' : 'typert.host.js';
+    const line = lines.find((l) => l.startsWith(name + ' ') && l.includes('size=') && l.includes('sha256='));
+    assert.ok(line, name + ' line missing');
+    assert.match(line, new RegExp('size=' + member.size));
+    assert.match(line, new RegExp('sha256=' + member.sha256));
+    assert.match(line, /version=/);
+  }
 });
 
 // I: real asar read-only verification (no --apply)
 
-test('I1 real asar: transform matches design constants, node --check passes, and asar sha256 unchanged', { skip: !REAL_ASAR_EXISTS ? 'POCKET_REAL_ASAR not set or file missing' : false }, () => {
+test('I1 real asar (read-only): classified version, transforms match whitelist, --plan headroom, sha256 unchanged', { skip: !REAL_ASAR_EXISTS ? 'POCKET_REAL_ASAR not set or file missing' : false }, () => {
   const before = hashFile(REAL_ASAR);
-  assert.equal(before, REAL_ASAR_SHA256);
 
   // read members via the tool's own reader by using checkState (read-only)
   const state = checkState(REAL_ASAR, DEFAULT_PATCHER);
   assert.equal(state.state, 'missing');
+  assert.ok(state.version, 'whitelisted version not classified');
 
   const indexMember = state.members.find((m) => m.kind === 'index');
   const typertMember = state.members.find((m) => m.kind === 'typert');
   assert.ok(indexMember);
   assert.ok(typertMember);
-  assert.equal(indexMember.size, REAL_INDEX_ORIGINAL.size);
-  assert.equal(indexMember.sha256, REAL_INDEX_ORIGINAL.sha256);
-  assert.equal(typertMember.size, REAL_TYPERT_ORIGINAL.size);
-  assert.equal(typertMember.sha256, REAL_TYPERT_ORIGINAL.sha256);
+  const indexVariant = DEFAULT_PATCHER.members[0].variants.find((v) => v.version === state.version);
+  const typertVariant = DEFAULT_PATCHER.members[1].variants.find((v) => v.version === state.version);
+  assert.ok(indexVariant, 'index whitelist variant for ' + state.version);
+  assert.ok(typertVariant, 'typert whitelist variant for ' + state.version);
+  assert.equal(indexMember.size, indexVariant.original.size);
+  assert.equal(indexMember.sha256, indexVariant.original.sha256);
+  assert.equal(typertMember.size, typertVariant.original.size);
+  assert.equal(typertMember.sha256, typertVariant.original.sha256);
 
   // transform the actual real-asar member sources (read-only)
   const fd = fs.openSync(REAL_ASAR, 'r');
@@ -741,21 +860,21 @@ test('I1 real asar: transform matches design constants, node --check passes, and
     const entries = [];
     collect(header, '', entries);
 
-    for (const [pathKey, kind, expectedOriginal, expectedPatched] of [
-      [INDEX_PATH, 'index', REAL_INDEX_ORIGINAL, REAL_INDEX_PATCHED],
-      [TYPERT_PATH, 'typert', REAL_TYPERT_ORIGINAL, REAL_TYPERT_PATCHED],
+    for (const [pathKey, kind, variant] of [
+      [INDEX_PATH, 'index', indexVariant],
+      [TYPERT_PATH, 'typert', typertVariant],
     ]) {
       const e = entries.find((x) => x.path === pathKey);
       assert.ok(e, 'member not found: ' + pathKey);
       const buf = Buffer.alloc(e.node.size);
       fs.readSync(fd, buf, 0, e.node.size, dataBase + Number(e.node.offset));
-      assert.equal(buf.length, expectedOriginal.size);
-      assert.equal(sha256(buf), expectedOriginal.sha256);
+      assert.equal(buf.length, variant.original.size);
+      assert.equal(sha256(buf), variant.original.sha256);
 
       const transformed = transformMember(kind, buf.toString('utf8'));
       const patchedBuf = Buffer.from(transformed.source, 'utf8');
-      assert.equal(patchedBuf.length, expectedPatched.size);
-      assert.equal(sha256(patchedBuf), expectedPatched.sha256);
+      assert.equal(patchedBuf.length, variant.patched.size);
+      assert.equal(sha256(patchedBuf), variant.patched.sha256);
 
       const chk = nodeCheckSource(transformed.source);
       assert.equal(chk.status, 0, kind + ' node --check failed: ' + (chk.stderr || chk.stdout));
@@ -764,7 +883,15 @@ test('I1 real asar: transform matches design constants, node --check passes, and
     fs.closeSync(fd);
   }
 
-  const after = hashFile(REAL_ASAR);
-  assert.equal(after, REAL_ASAR_SHA256);
-  assert.equal(after, before);
+  assert.equal(hashFile(REAL_ASAR), before);
+
+  // --plan is read-only and must agree with the whitelist and the header headroom
+  const script = path.resolve(HERE, '../patch-session-list-window.mjs');
+  const plan = spawnSync(process.execPath, [script, '--plan', '--asar', REAL_ASAR], { encoding: 'utf8' });
+  assert.equal(plan.status, 0, plan.stderr || plan.stdout);
+  assert.match(plan.stdout, /whitelist=match/);
+  assert.match(plan.stdout, new RegExp('header json before=' + state.jsonSize + ' after=' + (state.jsonSize + 2) + ' capacity=' + (state.dataBase - 16)));
+  const headroom = Number((plan.stdout.match(/headroom=(-?\d+)/) || [])[1]);
+  assert.ok(Number.isInteger(headroom) && headroom >= 0, 'headroom must stay non-negative: ' + plan.stdout);
+  assert.equal(hashFile(REAL_ASAR), before);
 });
