@@ -205,6 +205,7 @@ function paintList({ workspaces, summaries, expanded = [], pinned = [], revealed
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
     const SW16=' stroke="currentColor" stroke-width="1.6"'
+    const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'
     const store={}
     const localStorage={getItem:(key)=>store[key]||'{}',setItem:(key,value)=>{store[key]=String(value)}}
     // The ungrouped bucket (0.4.6x) is defined by ungroupedCards(); these renderer

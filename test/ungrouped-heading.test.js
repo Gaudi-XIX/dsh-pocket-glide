@@ -175,7 +175,7 @@ function ungroupedCards({ workspaces, sessionSummaries, archivedSessionIds = [],
     'archivedSessionIds',
     'serverUngroupedIds',
     'hiddenWsListed',
-    `const SCLR=' stroke-linecap="round" stroke-linejoin="round"';const SW16=' stroke="currentColor" stroke-width="1.6"';${extractFunction(source, 'unclaimedSessionIds')}\n${body};return ungroupedCards()`,
+    `const SCLR=' stroke-linecap="round" stroke-linejoin="round"';const SW16=' stroke="currentColor" stroke-width="1.6"';const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"';${extractFunction(source, 'unclaimedSessionIds')}\n${body};return ungroupedCards()`,
   )
   return make(labels(locale), workspaces, sessionSummaries, archivedSessionIds, serverUngroupedIds, hiddenWsListed)
 }
@@ -233,6 +233,7 @@ function paintPage({ workspaces, sessionSummaries, serverUngroupedIds = null, ar
     `
     const L=${JSON.stringify(L)}
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'
+    const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'
     const UNREAD_OPEN_KEY=${JSON.stringify(UNREAD_OPEN_KEY)}
     const UNREAD_RECENCY_MS=${UNREAD_RECENCY_MS}
     const LAST_MESSAGE_KEY=${JSON.stringify(LAST_MESSAGE_KEY)}

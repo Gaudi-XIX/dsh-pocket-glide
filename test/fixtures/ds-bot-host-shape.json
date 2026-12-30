@@ -1,14 +1,14 @@
 {
   "package": "ds-bot",
-  "pinnedAt": "2026-12-21",
-  "version": "0.4.15",
+  "pinnedAt": "2026-12-30",
+  "version": "0.5.0-alpha.2",
   "measuredFrom": "<DSH_HOME>/profiles/desktop/node_modules/ds-bot",
   "sources": {
-    "src/host/channel.js": "3682ea7ba907066aba9d7ed8814a186a59dcdb05aecc3467613339ad006fc52b",
-    "src/host/turns.js": "733f57e7684975ebc9942bd826d1ce26f0e222ca89b51f0043ad4d3815e45c4c",
-    "src/host/approvals.js": "182133166b10bf9b71ca5a72f59e5b309d0a99c47b59fbe3d222550d177ce475",
-    "src/host/parts.js": "8df49315010ba80660b53b775eb091cf6a56fadf80e0e9cd5f2f92f18b4bb765",
-    "src/host/store.js": "34fcf8a32a26e209d738b3861802cfad6c0282d60b448a444f4dcc44f7609406"
+    "src/host/channel.js": "4a8cba8ffe7b8ae28698ea2d2cdbe8fd0be53abde1499edb39589db296002898",
+    "src/host/turns.js": "a707a6c0f20a8be8be90ace3757759e7229e0300ae46cba6d9962db71d04e011",
+    "src/host/approvals.js": "a9a4a7371e2c766804b78c90020ba051677f81400c32803203352b61771aa1d9",
+    "src/host/parts.js": "8e2790f1ef8a15a30b7088f90b2f674d8dfcbc0236df6a23b8242352bbbb7d72",
+    "src/host/store.js": "1bf14d64bbba1aefbae62028f17b451d88fe9cb4a1ccf3f910dea907a9362c5f"
   },
   "contracts": [
     {

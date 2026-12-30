@@ -19,9 +19,6 @@ const floor = Number(/const ASSET_MIN_HEADROOM_BYTES = ([\d_]+)/.exec(budgetSour
 if (!Number.isFinite(budget) || !Number.isFinite(floor)) throw new Error('could not read shell budget constants from test/mobile-assets.test.js')
 const zhShellBytes = Buffer.byteLength(css) + Buffer.byteLength(js)
 const zhHeadroom = budget - zhShellBytes
-const headroomAboveFloor = zhHeadroom - floor
-// Measured shipped-asset increment of the relay capsule (design.md L3 decision).
-const CAPSULE_BYTES = 684
 
 function extractFunction(source, name) {
   const start = source.indexOf('function ' + name + '(')
@@ -62,22 +59,16 @@ test('B12 the divider escapes the name it is handed', () => {
   assert.equal(html, '<div class="earlier-divider"><span>&lt;Pixel &amp; Co&gt;</span></div>')
 })
 
-test('B14 the relay capsule stays deferred (L3 byte gate)', (t) => {
-  // The capsule (a .subagent-row per relaying bot, labelled by the sender and
-  // opening bots[].sessionId) was measured at ~684 B of shipped assets. Whether
-  // it fits is computed from the current zh shell and the live budget/floor
-  // constants read above; with the current shell the headroom above the floor
-  // is far below ~684 B, so design.md's L3 fallback applies: the divider ships,
-  // the capsule waits for a budget decision. Nothing here is asserted as done.
-  if (!js.includes('data-relay-peer')) {
-    const reason = headroomAboveFloor < CAPSULE_BYTES
-      ? `deferred (L3): capsule needs ~${CAPSULE_BYTES} B; zh shell ${zhShellBytes} B leaves ${zhHeadroom} B under the ${budget} B budget, only ${headroomAboveFloor} B above the ${floor} B floor — not enough to add it`
-      : `deferred (L3): capsule needs ~${CAPSULE_BYTES} B; zh shell ${zhShellBytes} B leaves ${zhHeadroom} B under the ${budget} B budget (${headroomAboveFloor} B above the ${floor} B floor), but the capsule is not implemented yet`
-    t.skip(reason)
-    return
-  }
+test('B14 the relay capsule ships inside the byte budget', () => {
+  // The capsule paints one .subagent-row per relaying bot above the relay
+  // divider: each row is labelled by the sender and opens bots[].sessionId via
+  // the data-relay-peer attribute (never the sender's own session id). The
+  // click delegate and the paint-side relayPeers rebuild are asserted on the
+  // shipped source below; the zh shell still sits at least the floor under the
+  // budget, so the capsule ships rather than waiting on a byte decision.
   assert.match(js, /data-relay-peer="'\+esc\(p\.sessionId\)\+'"/, 'the row opens bots[].sessionId, not the sender session id')
   assert.match(js, /relayPeers\.set\(row\.peer,who\)/, 'the label comes from the sender bot the row names')
+  assert.ok(zhShellBytes <= budget - floor, `zh shell ${zhShellBytes} B must stay ${floor} B under the ${budget} B budget (headroom ${zhHeadroom} B)`)
 })
 
 test('B13 the relay row carries the sender name and nothing of the body', () => {

@@ -86,9 +86,10 @@ const botTeamView = vm.runInNewContext(`(${extractFunction(BRIDGE_SOURCE, 'botTe
 // would fail on identity alone. The phone only ever sees JSON, so compare JSON.
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
-// A state answer laid out exactly like channel.js view() + live(): arrays for bots and
-// rooms, a Record for questions, live work under `work`. Field names are the ones the
-// contract test below pins to the ds-bot source.
+// A state answer laid out exactly like the 0.5.0-alpha.2 state route: the view() fields
+// with the live work domain spread onto the answer's top level. Arrays for bots and
+// rooms, a Record for questions. Field names are the ones the contract test below pins
+// to the ds-bot source.
 const stateAnswer = () => ({
   revision: 7,
   mainBotIds: ['b1'],
@@ -156,12 +157,19 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   assert.match(store, /questions: \{\}/, 'the store must still initialise questions as a Record')
 
   // The live half: work.bots[botId] / work.rooms[roomId] / work.approvals.
-  const WORK_KEYS = /work: \{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals(?:,|: rt\.approvalsView\(\)))/
+  // ds-bot 0.5.0-alpha.2 turned the live sub-views into a live domain: buildWorkBase()
+  // (channel.js) builds work from rt.workView() / rt.roomWorkView() / the approvals
+  // rows, and the state route spreads that domain onto the TOP LEVEL of the state
+  // answer — the view()-embedded `work: {...}` literal is gone. The bridge reads
+  // value.work.* off wherever the state answer carries it, so what must stay is the
+  // builder's key set; the D5 probe below executes the real builder and feeds the
+  // real botTeamView with its output.
+  const WORK_KEYS = /const buildWorkBase = \(approvals\) => \(\{(?=(?:[^{}]|\{\})*bots: rt\.workView\(\))(?=(?:[^{}]|\{\})*rooms: rt\.roomWorkView\(\))(?=(?:[^{}]|\{\})*approvals\b)/
   assert.match(channel, WORK_KEYS,
-    'live().work must keep the three keys the bridge trims')
-  assert.doesNotMatch('work: { bots: rt.workView(), rooms: rt.roomWorkView(), waiting: 1 }', WORK_KEYS, 'dropping the approvals key must fail')
-  assert.doesNotMatch('work: { bots: rt.workView(), approvals, waiting: 1 }', WORK_KEYS, 'dropping the rooms key must fail')
-  assert.doesNotMatch('work: { rooms: rt.roomWorkView(), approvals, waiting: 1 }', WORK_KEYS, 'dropping the bots key must fail')
+    'buildWorkBase must keep the three keys the bridge trims (bots/rooms/approvals)')
+  assert.doesNotMatch('const buildWorkBase = (approvals) => ({ bots: rt.workView(), rooms: rt.roomWorkView(), waiting: 1 })', WORK_KEYS, 'dropping the approvals key must fail')
+  assert.doesNotMatch('const buildWorkBase = (approvals) => ({ bots: rt.workView(), approvals, waiting: 1 })', WORK_KEYS, 'dropping the rooms key must fail')
+  assert.doesNotMatch('const buildWorkBase = (approvals) => ({ rooms: rt.roomWorkView(), approvals, waiting: 1 })', WORK_KEYS, 'dropping the bots key must fail')
   // working comes from work.bots[botId].tool — the D2 probe below pins that doingOf still emits
   // tool, so only the call site is kept here.
   assert.match(turns, /bots\[botId\] = \{ since: entry\.since, \.\.\.doingOf\(entry\b/,
@@ -263,6 +271,42 @@ test('the Bot page view keeps reading the fields ds-bot actually sends', (t) => 
   assert.equal(chatOf('b2'), 'b2', 'an empty sessionId falls back to the bot id')
   assert.equal(chatOf('b3'), 'b3', 'a Bot without sessionId falls back to the bot id')
   assert.equal(chatOf('unknown'), 'unknown', 'an unknown bot id falls back to itself')
+
+  // D5（2026-12-30，ds-bot 0.5.0-alpha.2）：live 域化后，state 应答顶层的 work 由
+  // buildWorkBase() 构造。抽出真源里的 buildWorkBase、在 vm 里喂 rt 桩执行，产物
+  // （真实的 work 域形状）直接喂真的 botTeamView——桥消费的三键在真宿主形状上必须全活。
+  const buildWorkBase = bind(channel, 'buildWorkBase', {
+    rt: {
+      workView: () => ({ b1: { since: 1, tool: 'bash', target: 'lib/bridge.js' } }),
+      agentWorkView: () => ({}),
+      roomWorkView: () => ({ r1: [{ botId: 'b1', since: 2, tool: 'grep', speaking: true }] }),
+      roomDelegationsView: () => ({}),
+      roomActive: () => false,
+      waitingView: () => ({}),
+      pausedWorksView: () => [],
+      turnsView: () => ({}),
+      steeredView: () => ({}),
+      canBackgroundView: () => ({}),
+    },
+    state: { rooms: {} },
+  })
+  const liveWork = plain(buildWorkBase([{
+    id: 'a1', sessionId: 's1', botId: 'b1', roomId: 'r1', tool: 'bash',
+    reason: 'needs to write', detail: { text: 'rm -rf build', code: 'x' }, at: 5, answerable: true,
+  }]))
+  assert.deepEqual(Object.keys(liveWork.bots), ['b1'], 'the live work domain still keys bots by botId')
+  assert.deepEqual(Object.keys(liveWork.rooms), ['r1'], 'the live work domain still keys rooms by roomId')
+  assert.equal(Array.isArray(liveWork.approvals) && liveWork.approvals.length, 1, 'the live work domain still carries the approvals array')
+  const liveView = botTeamView({
+    mainBotIds: ['b1'],
+    bots: [{ id: 'b1', name: 'Ops', sessionId: 's1' }],
+    rooms: [{ id: 'r1', name: 'Review', members: [{ id: 'b1', name: 'Ops' }] }],
+    questions: {},
+    work: liveWork,
+  })
+  assert.deepEqual(plain(liveView.bots[0].working), { tool: 'bash' }, 'botTeamView reads working off the real buildWorkBase output')
+  assert.equal(liveView.rooms[0].running, true, 'botTeamView reads room running off the real buildWorkBase output')
+  assert.equal(plain(liveView.work.approvals[0]).id, 'a1', 'botTeamView passes the real approvals rows through')
 })
 
 test('botTeamView turns a ds-bot shaped state answer into the phone view', () => {

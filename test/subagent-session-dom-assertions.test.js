@@ -125,6 +125,7 @@ function buildHistorySandbox({ rpcThrows = null, streamConnected = false } = {})
     const HISTORY_POLL_IDLE_CAP_MS=${HISTORY_IDLE_CAP}
     const L=${JSON.stringify(L)}
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'
+    const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'
     const $=(id)=>containers[id]
     function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
     function isStreamDownCopy(t){const v=String(t||'');return v===L.disconnectedRetry||v===L.streamDownTunnel||v===L.streamDownHost||v===L.streamDownBackground}
@@ -220,6 +221,7 @@ function buildRenderSandbox({ workspaces = [], summaries = [], expanded = null, 
     `
     const L=${JSON.stringify(L)}
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'
+    const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'
     const BLANK_ROW_VISIBLE_MS=${BLANK_ROW_VISIBLE_MS}
     const LIST_ROWS_MAX=${LIST_ROWS_MAX}
     const WS_FLAGS_MAX=${WS_FLAGS_MAX}

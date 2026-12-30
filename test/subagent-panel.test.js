@@ -70,6 +70,8 @@ function buildBarSandbox({ catalog = null, rows = new Map(), view = null, active
     let subagentExpanded=${JSON.stringify(expanded)}
     let subagentTicker=null
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'
+    const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'
+    const SCC='stroke="currentColor"'
     const subagentRowsByParent=initialRows
     const sessionSummaries=initialSummaries
     const $=(id)=>id==='subagentBar'?bar:null

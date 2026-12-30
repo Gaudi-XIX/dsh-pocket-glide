@@ -277,10 +277,17 @@ test('R-T8: interpolation does not pull colour out of transparent pixels', async
 })
 
 test('R-T8: a real host icon still builds into a plausible 96x96 PNG', async (t) => {
-  // Optional real-host smoke check: set POCKET_REAL_HOST_ICON to a real app icon (a 1024x1024 square with alpha).
+  // Optional real-host smoke check: POCKET_REAL_HOST_ICON names a real app icon (a 1024x1024 square with alpha)
+  // explicitly; without it the host install is probed (DSH_NODE_EXECUTABLE → resources/icon.png beside it).
   // This only checks that the icon still yields a plausible PNG data URI at 96x96; it does not lock byte-for-byte output to a baseline.
   // The pre-change baseline was about 10554 chars; the sanity floor below is only length > 8000.
   const hostIcon = (process.env.POCKET_REAL_HOST_ICON || '').trim()
+    || (() => {
+      const exe = (process.env.DSH_NODE_EXECUTABLE || '').trim()
+      if (!exe) return ''
+      const parts = exe.split(/[\\/]/)
+      return parts.length > 1 ? [...parts.slice(0, -1), 'resources', 'icon.png'].join('/') : ''
+    })()
   if (!hostIcon) return t.skip('set POCKET_REAL_HOST_ICON to run the real host icon check')
   if (!existsSync(hostIcon)) return t.skip('POCKET_REAL_HOST_ICON does not point to a readable file')
   const uri = await buildIconDataUri(hostIcon)

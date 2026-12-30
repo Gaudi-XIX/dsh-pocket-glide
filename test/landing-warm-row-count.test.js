@@ -150,7 +150,7 @@ const PAGE_NAMES = [
 // （实测 `Cannot access 'pendingSendAt' before initialization`）。
 const PAGE_PRELUDE = [
   `const L=${L}`,
-  `const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"'`,
+  `const SCLR=' stroke-linecap="round" stroke-linejoin="round"',SW16=' stroke="currentColor" stroke-width="1.6"';const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'`,
   `const UNREAD_OPEN_KEY=${JSON.stringify(UNREAD_OPEN_KEY)}`,
   `const UNREAD_RECENCY_MS=${UNREAD_RECENCY_MS}`,
   `const LAST_MESSAGE_KEY=${JSON.stringify(LAST_MESSAGE_KEY)}`,

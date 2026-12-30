@@ -608,6 +608,7 @@ const workspaceSandbox = ({ storage = {}, activeSession = null, lastMsg = {}, ex
     const WS_FLAGS_MAX=${3}
     const SCLR=' stroke-linecap="round" stroke-linejoin="round"'
     const SW16=' stroke="currentColor" stroke-width="1.6"'
+    const S13=' width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"'
     const UNREAD_OPEN_KEY='dsh-pocket-glide-opened-at',UNREAD_OPEN_MAX=200
     const UNREAD_RECENCY_MS=${Number(js.match(/UNREAD_RECENCY_MS=(\d+)/)[1])}
     // 12h 窗与未读点无关：此档钉 ledger 语义，窗口豁免防 fixture 新旧把行藏进「更多」。窗口钉在 ROWS-RECENT。

@@ -668,11 +668,30 @@ test('R-T1: a non-EXDEV landing failure is still fatal, not papered over', async
 
 test('R-T1: a real cross-volume cache root still caches the binary (needs POCKET_XVOL_ROOT)', async (t) => {
   // The injection above pins the fallback's shape; this one proves it on real
-  // volumes, and is env-gated because only the operator knows which of this
-  // machine's volumes is writable and different from `os.tmpdir()`.
-  const target = process.env.POCKET_XVOL_ROOT?.trim()
+  // volumes. POCKET_XVOL_ROOT names the cross-volume root explicitly; without it
+  // the fixed local drive roots are probed (Windows only — POSIX has no fixed
+  // second-volume convention) for a writable root on a DIFFERENT volume than
+  // `os.tmpdir()`, and the test skips only when neither path finds one.
+  const explicit = process.env.POCKET_XVOL_ROOT?.trim()
+  let target = explicit
+  if (!target && process.platform === 'win32') {
+    const tmpVolume = path.parse(path.resolve(os.tmpdir())).root.toLowerCase()
+    for (const drive of 'DEFGHIJKLMNOPQRSTUVWXYZ') {
+      const candidate = drive + ':/'
+      if (candidate.toLowerCase() === tmpVolume) continue
+      try {
+        const probe = path.join(candidate, 'dsh-pocket-xvol-probe')
+        fs.mkdirSync(probe, { recursive: true })
+        fs.rmSync(probe, { recursive: true, force: true })
+        target = candidate
+        break
+      } catch {}
+    }
+  }
   if (!target) {
-    t.skip('需要 POCKET_XVOL_ROOT 指到与 os.tmpdir() 不同卷的可写目录才验（本仓约定：环境相关验证 env-gated）')
+    t.skip(explicit
+      ? 'POCKET_XVOL_ROOT 已设但指向的目录不可用（需存在且可写）'
+      : '没有找到与 os.tmpdir() 不同卷的可写盘根，且未设 POCKET_XVOL_ROOT；设 POCKET_XVOL_ROOT 指到异卷可写目录可强制实跑')
     return
   }
   const saved = saveEnv()
@@ -690,7 +709,7 @@ test('R-T1: a real cross-volume cache root still caches the binary (needs POCKET
     assert.throws(
       () => fs.renameSync(probeFrom, path.join(root, 'probe.bin')),
       /EXDEV/,
-      `POCKET_XVOL_ROOT (${target}) must be on another volume than os.tmpdir() (${os.tmpdir()})`,
+      `the cross-volume root (${target}) must be on another volume than os.tmpdir() (${os.tmpdir()})`,
     )
     fs.rmSync(probeFrom, { force: true })
 

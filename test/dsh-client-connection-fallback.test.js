@@ -4,8 +4,10 @@
 // （[0..3]=4，[4..7]=pickleSize，[8..11]=4+jsonSize，[12..15]=jsonSize，
 // [16..)JSON，数据区自 8+pickleSize 起按 4 字节对齐），再把被读的普通文件字节
 // 接在后面。这样契约可验、不依赖 DSH 装在哪。
-// 真 asar 的两条用例是显式环境门控的可选集成验证：同时设置 POCKET_REAL_ASAR 与
-// POCKET_REAL_PROFILE 且目标存在时才跑；默认 npm test 只跑合成 asar 契约。
+// 真 asar 的两条用例是宿主环境推导的可选集成验证：POCKET_REAL_ASAR /
+// POCKET_REAL_PROFILE 显式指定优先；未设置时从宿主环境（DSH_INSTALL_DIR /
+// DSH_NODE_EXECUTABLE / DSH_PROFILE_DIR）推导默认候选，推导目标存在就实跑，
+// 找不到才 skip；默认 npm test 只跑合成 asar 契约。
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
@@ -31,8 +33,25 @@ import {
 } from '../tools/dsh-client-connection-fallback.mjs'
 
 const TOOL_PATH = fileURLToPath(new URL('../tools/dsh-client-connection-fallback.mjs', import.meta.url))
-const REAL_ASAR = (process.env.POCKET_REAL_ASAR || '').trim()
-const REAL_PROFILE = (process.env.POCKET_REAL_PROFILE || '').trim()
+// 默认候选只从宿主给出的环境变量推导，绝不写本机绝对路径：DSH_INSTALL_DIR 指
+// <安装>/resources/app.asar/dsh/... 下的包，回溯到第一个 app.asar 路径段即真实
+// asar 文件；DSH_NODE_EXECUTABLE 指安装根下的可执行文件，旁边就是 resources/。
+const asarFromHostEnv = () => {
+  const installDir = (process.env.DSH_INSTALL_DIR || '').trim()
+  if (installDir) {
+    const parts = installDir.split(/[\\/]/)
+    const at = parts.indexOf('app.asar')
+    if (at > 0) return parts.slice(0, at + 1).join('/')
+  }
+  const exe = (process.env.DSH_NODE_EXECUTABLE || '').trim()
+  if (exe) {
+    const parts = exe.split(/[\\/]/)
+    if (parts.length > 1) return [...parts.slice(0, -1), 'resources', 'app.asar'].join('/')
+  }
+  return ''
+}
+const REAL_ASAR = (process.env.POCKET_REAL_ASAR || '').trim() || asarFromHostEnv()
+const REAL_PROFILE = (process.env.POCKET_REAL_PROFILE || '').trim() || (process.env.DSH_PROFILE_DIR || '').trim()
 const PKG_MEMBER_ROOT = ASAR_PACKAGE_PREFIX + PACKAGE_NAME + '/'
 
 /**
@@ -282,10 +301,11 @@ describe('补齐安装层', () => {
   })
 })
 
-describe('真 asar 与已装副本（显式环境门控的可选集成验证）', () => {
+describe('真 asar 与已装副本（宿主环境推导的可选集成验证）', () => {
   // 默认 npm test 只跑上面的合成 asar 契约，不依赖本机安装的 DSH。
-  // 只有同时设置 POCKET_REAL_ASAR（真实 app.asar 文件）与 POCKET_REAL_PROFILE（已装 profile 目录），
-  // 且两者指向的目标都存在时才跑下面的严格校验；未设置或目标不存在就显式 skip。
+  // POCKET_REAL_ASAR（真实 app.asar 文件）与 POCKET_REAL_PROFILE（已装 profile 目录）
+  // 显式指定优先；未设置时按宿主环境变量推导候选，目标都存在才跑下面的严格校验，
+  // 推导不出或目标不存在就显式 skip。
   const isFile = async (target) => {
     try {
       return (await stat(target)).isFile()
