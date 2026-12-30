@@ -1,10 +1,10 @@
 # Pocket DSH
 
-> 手机不是第二块桌面。它是长任务的输入端，和门禁的放行口。
+> 手机是长任务的输入端，和门禁的放行口。
 
 Pocket 是 DeepSeek Harness（DSH）的手机接入插件。人离开电脑，长任务继续跑：手机上能发指令、看流式回复、点掉权限审批，还能直接管 DS Bot 团队——看谁在干活、回私聊、点工具审批卡。
 
-它跑在宿主进程里。每个手机页面由宿主按窄屏直接产出，桌面画面不往手机上搬。
+它跑在宿主进程里。每个手机页面由宿主按窄屏直接产出，桌面画面留在电脑上。
 
 本仓的包名是 `dsh-pocket-glide`，GitHub 仓库是 [Gaudi-XIX/dsh-pocket-glide](https://github.com/Gaudi-XIX/dsh-pocket-glide)；它与 GitHub 上的 `shaobeichen/dsh-pocket` 是互不相干的两个项目，而 npm 上的裸名 `dsh-pocket` 又是别人发布的第三个包（v2.12.0，GPL-2.0）——别装错。
 
